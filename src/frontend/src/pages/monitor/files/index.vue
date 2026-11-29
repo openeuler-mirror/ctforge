@@ -17,9 +17,9 @@
       <t-space>
         <t-button theme="primary" @click="refresh" :loading="loading">刷新</t-button>
         <t-button theme="default" @click="goUp" :disabled="path === '/'">上级</t-button>
-        <t-button theme="default" @click="showNewFile = true">新建文件</t-button>
-        <t-button theme="default" @click="showMkdir = true">新建目录</t-button>
-        <t-button theme="default" @click="showUpload = true">上传文件</t-button>
+        <t-button v-if="canEdit" theme="default" @click="showNewFile = true">新建文件</t-button>
+        <t-button v-if="canEdit" theme="default" @click="showMkdir = true">新建目录</t-button>
+        <t-button v-if="canEdit" theme="default" @click="showUpload = true">上传文件</t-button>
         <t-button-group size="small" variant="outline">
           <t-button :theme="viewMode === 'list' ? 'primary' : 'default'" @click="setView('list')">
             <t-icon name="view-list" /> 列表
@@ -55,10 +55,10 @@
       </template>
       <template #op="{ row }">
         <t-space break-line>
-          <t-link v-if="!row.is_dir" theme="primary" hover="color" @click="onEditFile(row)">编辑</t-link>
+          <t-link v-if="canEdit && !row.is_dir" theme="primary" hover="color" @click="onEditFile(row)">编辑</t-link>
           <t-link v-if="!row.is_dir" theme="primary" hover="color" @click="download(row)">下载</t-link>
-          <t-link theme="primary" hover="color" @click="onRename(row)">重命名</t-link>
-          <t-link theme="danger" hover="color" @click="onDelete(row)">删除</t-link>
+          <t-link v-if="canEdit" theme="primary" hover="color" @click="onRename(row)">重命名</t-link>
+          <t-link v-if="canEdit" theme="danger" hover="color" @click="onDelete(row)">删除</t-link>
         </t-space>
       </template>
     </t-table>
@@ -264,6 +264,7 @@ import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
+import { hasPerm } from '@/utils/auth';
 import { fileAction, listAgents, listFiles, readFile, writeFile, readFileText, saveFileText, type FileEntry } from '@/api/agent';
 
 const route = useRoute();
@@ -272,6 +273,9 @@ const agents = ref<{ label: string; value: string }[]>([]);
 const loadingAgents = ref(false);
 
 const path = ref('/');
+
+// 文件写操作（新建/上传/编辑/删除/重命名）需 agent.file.edit（页面 perm 仅 agent.file.view）
+const canEdit = hasPerm('agent.file.edit');
 const files = ref<FileEntry[]>([]);
 const loading = ref(false);
 const viewMode = ref<'list' | 'icon'>(localStorage.getItem('ctc_file_view') === 'icon' ? 'icon' : 'list');
