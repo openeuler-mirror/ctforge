@@ -24,6 +24,7 @@
           <span :title="agent.machineid">{{ agent.machineid || '-' }}</span>
         </t-descriptions-item>
         <t-descriptions-item label="IP">{{ agent.ip }}</t-descriptions-item>
+        <t-descriptions-item label="连接来源">{{ agent.source_ip || '—' }}</t-descriptions-item>
         <t-descriptions-item label="系统">{{ agent.os }} / {{ agent.arch }}</t-descriptions-item>
         <t-descriptions-item label="版本">{{ agent.version }}</t-descriptions-item>
         <t-descriptions-item label="上线时间">{{ formatTime(agent.online_at) }}</t-descriptions-item>
