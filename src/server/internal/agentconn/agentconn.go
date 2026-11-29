@@ -52,6 +52,7 @@ func (s *Server) SetSettings(st *store.Settings) {
 
 // ServerID 返回服务端唯一标识
 func (s *Server) ServerID() string { return s.serverID }
+
 type AgentConn struct {
 	AgentID string
 	conn    net.Conn
@@ -146,7 +147,7 @@ func (s *Server) Handle(conn net.Conn) {
 		AgentID: reg.AgentID, MachineID: reg.MachineID,
 		Name: reg.Name, Hostname: reg.Hostname, IP: reg.IP,
 		SourceIP: peerIP(conn),
-		OS: reg.OS, Arch: reg.Arch, Version: reg.Version,
+		OS:       reg.OS, Arch: reg.Arch, Version: reg.Version,
 	})
 	// 物化批准状态（发现预创建的 pending 记录经 Register 合并会保留
 	// 旧 Approval；machineid 继承批准时须显式写回，否则后续握手回退）
@@ -270,7 +271,7 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 		AgentID: req.AgentID, MachineID: req.MachineID,
 		Name: req.Name, Hostname: req.Hostname, IP: req.IP,
 		SourceIP: peerIP(conn),
-		OS: req.OS, Arch: req.Arch, Version: req.Version,
+		OS:       req.OS, Arch: req.Arch, Version: req.Version,
 		OSVersion: req.OSVersion, Kernel: req.Kernel,
 		DiskTotalKB: req.DiskTotalKB, DiskUsedKB: req.DiskUsedKB, DiskPercent: req.DiskPercent,
 	}

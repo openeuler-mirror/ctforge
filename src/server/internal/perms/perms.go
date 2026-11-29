@@ -31,35 +31,35 @@ var ErrOrgCycle = errors.New("org parent cycle")
 // ---- 功能权限点 ----
 
 const (
-	PermAgentView     = "agent.view"      // 查看主机
-	PermAgentMetrics  = "agent.metrics"   // 查看指标
-	PermAgentLogs     = "agent.logs"      // 查看日志
-	PermTerminal      = "agent.terminal"  // 远程终端
-	PermFileView      = "agent.file.view" // 查看文件
-	PermFileEdit      = "agent.file.edit" // 编辑/上传/删除文件
-	PermCmdExec       = "agent.cmd.exec"  // 执行命令
-	PermService       = "agent.service"   // 服务管理
-	PermPkg           = "agent.pkg"       // 软件包管理
-	PermSysUser       = "agent.sysuser"   // 系统账户管理
-	PermSysLog        = "agent.syslog"    // 系统日志
-	PermSecurity      = "agent.security"  // 安全审计
-	PermPortForward   = "agent.portfwd"   // 端口转发
-	PermDocker        = "agent.docker"    // Docker 容器操作（启停/删除/创建/compose）
-	PermUpgrade       = "agent.upgrade"   // 远程升级
-	PermUninstall     = "agent.uninstall" // 远程卸载
-	PermDeploy        = "system.deploy"   // 部署新客户端
-	PermApproval      = "system.approval" // 批准/拒绝客户端
-	PermTask          = "system.task"     // 定时任务
-	PermAlert         = "system.alert"    // 告警管理
-	PermNotify        = "system.notify"   // 通知配置
-	PermAccounts      = "system.accounts" // 账户管理
-	PermAudit         = "system.audit"    // 审计日志
-	PermStats         = "system.stats"    // 统计
-	PermTopology      = "system.topology" // 拓扑
-	PermAI            = "system.ai"       // AI 分析
-	PermGroup         = "system.group"    // 分组管理
-	PermCMDB          = "system.cmdb"     // 资产信息维护（CMDB 编辑）
-	PermBilling       = "system.all"      // 全部（超管）
+	PermAgentView    = "agent.view"      // 查看主机
+	PermAgentMetrics = "agent.metrics"   // 查看指标
+	PermAgentLogs    = "agent.logs"      // 查看日志
+	PermTerminal     = "agent.terminal"  // 远程终端
+	PermFileView     = "agent.file.view" // 查看文件
+	PermFileEdit     = "agent.file.edit" // 编辑/上传/删除文件
+	PermCmdExec      = "agent.cmd.exec"  // 执行命令
+	PermService      = "agent.service"   // 服务管理
+	PermPkg          = "agent.pkg"       // 软件包管理
+	PermSysUser      = "agent.sysuser"   // 系统账户管理
+	PermSysLog       = "agent.syslog"    // 系统日志
+	PermSecurity     = "agent.security"  // 安全审计
+	PermPortForward  = "agent.portfwd"   // 端口转发
+	PermDocker       = "agent.docker"    // Docker 容器操作（启停/删除/创建/compose）
+	PermUpgrade      = "agent.upgrade"   // 远程升级
+	PermUninstall    = "agent.uninstall" // 远程卸载
+	PermDeploy       = "system.deploy"   // 部署新客户端
+	PermApproval     = "system.approval" // 批准/拒绝客户端
+	PermTask         = "system.task"     // 定时任务
+	PermAlert        = "system.alert"    // 告警管理
+	PermNotify       = "system.notify"   // 通知配置
+	PermAccounts     = "system.accounts" // 账户管理
+	PermAudit        = "system.audit"    // 审计日志
+	PermStats        = "system.stats"    // 统计
+	PermTopology     = "system.topology" // 拓扑
+	PermAI           = "system.ai"       // AI 分析
+	PermGroup        = "system.group"    // 分组管理
+	PermCMDB         = "system.cmdb"     // 资产信息维护（CMDB 编辑）
+	PermBilling      = "system.all"      // 全部（超管）
 )
 
 // PermGroup 功能权限组（按等级分组，便于前端展示）
@@ -181,14 +181,14 @@ type MachineScope struct {
 // SubjectType 区分授权对象："user"（默认，Username=用户名）与
 // "group"（Username=用户组 ID，组成员共享本授权）
 type Grant struct {
-	Username     string       `json:"username"`
-	SubjectType  string       `json:"subject_type,omitempty"` // "" / "user" = 用户；"group" = 用户组
-	Permissions  []string     `json:"permissions"`
-	Scope        MachineScope `json:"scope"`
-	ExpiresAt    int64        `json:"expires_at"` // 0 = 永不过期
-	CreatedAt    int64        `json:"created_at"`
-	UpdatedAt    int64        `json:"updated_at"`
-	UpdatedBy    string       `json:"updated_by,omitempty"`
+	Username    string       `json:"username"`
+	SubjectType string       `json:"subject_type,omitempty"` // "" / "user" = 用户；"group" = 用户组
+	Permissions []string     `json:"permissions"`
+	Scope       MachineScope `json:"scope"`
+	ExpiresAt   int64        `json:"expires_at"` // 0 = 永不过期
+	CreatedAt   int64        `json:"created_at"`
+	UpdatedAt   int64        `json:"updated_at"`
+	UpdatedBy   string       `json:"updated_by,omitempty"`
 }
 
 // Valid 授权是否有效
@@ -243,11 +243,11 @@ func (g *Grant) CanAccess(agentID string, agentGroups []string) bool {
 type Manager struct {
 	mu          sync.RWMutex
 	path        string
-	groups      map[string]*Group      // 主机分组
-	userGroups  map[string]*UserGroup  // 用户组
-	orgs        map[string]*OrgUnit    // 组织部门
-	grants      map[string]*Grant      // 用户授权（key=用户名）
-	groupGrants map[string]*Grant      // 用户组授权（key=组 ID）
+	groups      map[string]*Group     // 主机分组
+	userGroups  map[string]*UserGroup // 用户组
+	orgs        map[string]*OrgUnit   // 组织部门
+	grants      map[string]*Grant     // 用户授权（key=用户名）
+	groupGrants map[string]*Grant     // 用户组授权（key=组 ID）
 }
 
 func NewManager(path string) (*Manager, error) {

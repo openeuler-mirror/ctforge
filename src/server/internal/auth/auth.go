@@ -78,7 +78,7 @@ type Manager struct {
 	audit    []AuditEntry
 	auditMax int
 
-	loginLogPath string      // 登录审计 JSONL 落盘路径（accounts.json 同目录）
+	loginLogPath string       // 登录审计 JSONL 落盘路径（accounts.json 同目录）
 	loginLog     []LoginEntry // 登录审计环形缓冲（最新在后）
 	loginLogMax  int
 }
