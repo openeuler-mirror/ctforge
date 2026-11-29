@@ -336,6 +336,11 @@ func (s *Store) UpdateHeartbeat(agentID string, hb *proto.HeartbeatPayload) {
 	a.LastHB = hb
 	a.LastSeen = now
 	a.Online = true
+	// agent 自报地址（握手与心跳都带）：DHCP 换址/换网口后随心跳自动更正；
+	// 老 agent 心跳不带 ip 则维持原值（握手时的记录）
+	if hb.IP != "" && hb.IP != a.IP {
+		a.IP = hb.IP
+	}
 	// 记录心跳时间点，保留最近 60 个（约 10 分钟 @10s 间隔）
 	a.HBHistory = append(a.HBHistory, now.UnixMilli())
 	const maxHB = 60
