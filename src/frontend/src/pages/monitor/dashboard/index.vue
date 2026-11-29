@@ -10,7 +10,10 @@
       </template>
       <template #actions>
         <t-space :size="12" align="center">
-          <span class="dim" style="font-size: 12px">最近刷新 {{ lastRefresh }}</span>
+          <span v-if="loading" class="refresh-dot dim" style="font-size: 12px">刷新中…</span>
+          <t-tooltip v-else :content="lastRefreshAbs" placement="bottom">
+            <span class="dim" style="font-size: 12px; cursor: default">最近刷新 {{ lastRefreshRel }}</span>
+          </t-tooltip>
           <t-button theme="primary" :loading="loading" @click="fetchAll">刷新</t-button>
         </t-space>
       </template>
@@ -162,6 +165,9 @@ import { computed, onMounted, onUnmounted, ref, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import * as echarts from 'echarts';
+import dayjs from 'dayjs';
+import relativeTime from 'dayjs/plugin/relativeTime';
+import 'dayjs/locale/zh-cn';
 
 import {
   listAgents, listAlerts, listHistory, listOrgs, getStatsOverview,
@@ -177,6 +183,10 @@ const alertsList = ref<AlertItem[]>([]); // 未恢复告警明细（此前只用
 const orgs = ref<OrgUnit[]>([]);
 const loading = ref(false);
 const lastRefresh = ref('-');
+const lastRefreshAt = ref(0); // 最近一次成功刷新的时刻（0 = 尚无）
+const nowTick = ref(Date.now()); // 让相对时间每 15s 走一格
+dayjs.extend(relativeTime);
+dayjs.locale('zh-cn');
 const firstLoad = ref(true); // 首屏骨架：仅在首次拉取完成前为 true
 const refreshFailed = ref(false); // 拉取失败：保留旧快照 + 横幅提示
 const refreshError = ref('');
@@ -212,6 +222,7 @@ async function fetchAll() {
     alertsOpen.value = alertsList.value.length;
     orgs.value = os || [];
     lastRefresh.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    lastRefreshAt.value = Date.now();
     refreshFailed.value = false;
     await nextTick();
     renderCharts();
@@ -251,6 +262,12 @@ const health = computed(() => {
     sub: `共 ${agents.value.length} 台 · 可用率 ${avail}%`,
   };
 });
+
+// ---------- 相对刷新时间 ----------
+const lastRefreshRel = computed(() =>
+  lastRefreshAt.value ? dayjs(lastRefreshAt.value).fromNow() : '-');
+const lastRefreshAbs = computed(() =>
+  lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('YYYY-MM-DD HH:mm:ss') : '');
 
 // ---------- 统计卡 ----------
 const statCards = computed(() => {
@@ -379,12 +396,15 @@ function fmtDuration(s: number): string {
   return `${(s / 3600).toFixed(1)}h`;
 }
 
+let tickTimer: number | undefined;
 onMounted(() => {
   fetchAll();
   timer = window.setInterval(fetchAll, 30000);
+  tickTimer = window.setInterval(() => (nowTick.value = Date.now()), 15000);
 });
 onUnmounted(() => {
   if (timer) window.clearInterval(timer);
+  if (tickTimer) window.clearInterval(tickTimer);
   chartInstances.forEach((c) => c.dispose());
 });
 </script>
@@ -473,6 +493,21 @@ onUnmounted(() => {
 .health-text {
   font-size: 13px;
   font-weight: 600;
+}
+.refresh-dot::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--td-brand-color);
+  vertical-align: 1px;
+  animation: refresh-pulse 1.2s ease-in-out infinite;
+}
+@keyframes refresh-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
 }
 .stat-card :global(.t-card__body) {
   padding: 14px 18px;
