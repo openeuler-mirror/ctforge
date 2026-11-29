@@ -59,6 +59,9 @@ export function clearAuth() {
     localStorage.removeItem(LS_USER);
     localStorage.removeItem(LS_ROLE);
     localStorage.removeItem(LS_EXPIRE);
+    // 权限点/角色一并清除：防止登出后换账号登录时残留上一账号的权限数据
+    localStorage.removeItem(PERMS_LS);
+    localStorage.removeItem(ROLE_LS);
   } catch {
     /* ignore */
   }
