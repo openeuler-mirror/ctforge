@@ -193,14 +193,19 @@ int ctc_handshake(int fd, const ctc_config *cfg, const ctc_binding *binding, ctc
     ctc_metrics m;
     ctc_collect_metrics(&m);
 
+    /* 自报本机对外 IP：服务端部署在 docker 端口映射后时，连接来源地址
+     * 会被统一 SNAT 成网关（如 172.24.0.1），本机地址必须由 agent 自报 */
+    char local_ip[64] = "";
+    ctc_detect_local_ip(fd, NULL, local_ip, sizeof(local_ip));
+
     /* 构造 handshake_req 的 payload（machineid=主机唯一标识） */
     char payload[1536];
     snprintf(payload, sizeof(payload),
-        "{\"agent_id\":\"%s\",\"machineid\":\"%s\",\"name\":\"%s\",\"hostname\":\"%s\",\"os\":\"%s\","
+        "{\"agent_id\":\"%s\",\"machineid\":\"%s\",\"name\":\"%s\",\"hostname\":\"%s\",\"ip\":\"%s\",\"os\":\"%s\","
         "\"os_version\":\"%s\",\"kernel\":\"%s\",\"arch\":\"%s\",\"version\":\"%s\","
         "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f,"
         "\"bound_server_id\":\"%s\"}",
-        cfg->agent_id, cfg->machineid, cfg->name, un.nodename, un.sysname,
+        cfg->agent_id, cfg->machineid, cfg->name, un.nodename, local_ip, un.sysname,
         os_ver, kernel, un.machine, CTC_VERSION,
         (unsigned long long)m.disk_total_kb,
         (unsigned long long)m.disk_used_kb,
