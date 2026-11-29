@@ -233,16 +233,15 @@ sudo systemctl status ctforge-server --no-pager
 # 在目标主机（被纳管端）执行
 cd ctforge
 
-# 1. 生成 ECDSA key + 头文件
-mkdir -p src/key/CTFORGED
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out src/key/CTFORGED/private.pem
-openssl pkey -in src/key/CTFORGED/private.pem -pubout -out src/key/CTFORGED/public.pem
-cd src/key && gcc -O2 -std=c99 -o user_sm2_test user_sm2_test.c -lssl -lcrypto && ./user_sm2_test
-cp sm2_signature.h CTFORGED/ && cd ../..
+# 1. 新版 ctforged 无编译期 key 依赖；签名密钥为运行时 PEM（可选，按需生成）
+mkdir -p /etc/ctforge
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:SM2 -out /etc/ctforge/private.pem
+openssl pkey -in /etc/ctforge/private.pem -pubout -out /etc/ctforge/public.pem
 
-# 2. 构建并安装
-make -C src/ctforged install      # 装 ctforged + ctforged.service 到 /etc/systemd/system/
-make -C src/ctforgectl install    # 装 ctforgectl
+# 2. 构建并安装（ctforged/ctforgectl/common/libbpf 源码统一在 src/agent/ 下；
+#    agent 已合体进 ctforged，无独立构建目标）
+make ctforged ctforgectl          # 构建 daemon（含内嵌 agent 线程）+ CLI
+sudo make install                  # 装 ctforge.cfg/ctforged.service/ctforged/ctforgectl/server
 
 # 3. 启用
 sudo systemctl daemon-reload
@@ -293,13 +292,26 @@ curl -fsSL http://<server-ip>:8080/api/deploy/script.sh | sudo sh
 - `--ctforged-only`：只装 ctforged，不装 agent
 - `--force-agent`：强制重装 agent（升级场景）
 
-### 5.2 手动安装
+### 5.2 手动安装（合体形态：agent 内嵌于 ctforged，单进程单服务）
 
 ```bash
-curl -fsSL 'http://<server-ip>:8080/download/agent?arch=amd64' -o /usr/local/bin/ctforge-agent
-chmod +x /usr/local/bin/ctforge-agent
+curl -fsSL 'http://<server-ip>:8080/download/agent?arch=amd64' -o /usr/sbin/ctforged
+chmod 755 /usr/sbin/ctforged
 
-sudo mkdir -p /etc/ctforge
+# daemon 主配置（agent 桥按 listen 自连同进程 JSON-RPC）
+sudo mkdir -p /etc/ctforge /usr/share/ctforge/payload /var/log/ctforge
+sudo tee /etc/ctforge/ctforge.cfg <<'EOF'
+{
+    "listen": "unix:///usr/share/ctforge/ctforge.socket",
+    "payload_dir": "/usr/share/ctforge/payload",
+    "log_dir": "/var/log/ctforge",
+    "private_key": "/etc/ctforge/private.pem",
+    "public_key": "/etc/ctforge/public.pem",
+    "control_uids": []
+}
+EOF
+
+# agent 线程配置（daemon 启动时自动探测 /etc/ctforge/agent.conf）
 sudo tee /etc/ctforge/agent.conf <<'EOF'
 server_host=<server-ip>
 server_port=9000
@@ -310,14 +322,16 @@ heartbeat_interval=10
 log_level=1
 EOF
 
-sudo tee /etc/systemd/system/ctforge-agent.service <<'EOF'
+# systemd 单服务（无参数：daemon 读 ctforge.cfg，agent 线程读 agent.conf）
+sudo tee /etc/systemd/system/ctforged.service <<'EOF'
 [Unit]
-Description=CTForge Agent
+Description=CTForge Daemon (eBPF + embedded agent)
 After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/ctforge-agent -c /etc/ctforge/agent.conf
+ExecStart=/usr/sbin/ctforged
 Restart=always
 RestartSec=10
 
@@ -325,7 +339,7 @@ RestartSec=10
 WantedBy=multi-user.target
 EOF
 
-sudo systemctl daemon-reload && sudo systemctl enable --now ctforge-agent
+sudo systemctl daemon-reload && sudo systemctl enable --now ctforged
 ```
 
 ### 5.3 批准接入
@@ -500,10 +514,10 @@ ssh <控制台用户名>@<server-ip> -p 2222
 ### 12.2 原理
 
 ```
-浏览器 ──HTTP──► ctforge-server ──MSG_CTF_*──► ctforge-agent ──JSON-RPC──► ctforged
+浏览器 ──HTTP──► ctforge-server ──MSG_CTF_*──► ctforged 内嵌 agent 线程 ──unix socket 自连──► 同进程 JSON-RPC
 ```
 
-agent 内置桥接模块，从 `/etc/ctforge/ctforge.cfg` 读 `listen`，把服务端指令翻译成 JSON-RPC 发给本地 `ctforged`。**方法白名单**：`lsmod/insmod/rmmod/mod/status`。
+agent 线程内置桥接模块，从 `/etc/ctforge/ctforge.cfg` 读 `listen`，把服务端指令翻译成 JSON-RPC 发给同进程的 `ctforged` 服务端。**方法白名单**：`lsmod/insmod/rmmod/mod/status`。
 
 ### 12.3 Web 操作
 
@@ -620,8 +634,8 @@ docker compose logs -f ctforge-server --tail=200
 # systemd
 sudo journalctl -u ctforge-server -f --since today
 
-# Agent（被管主机）
-sudo journalctl -u ctforge-agent -f
+# Agent（被管主机，合体后即 ctforged 服务）
+sudo journalctl -u ctforged -f
 ```
 
 ---
@@ -636,7 +650,7 @@ docker compose up -d --build
 镜像构建期会重新 `npm ci && npm run build`，产物自动同步进容器。
 
 **Q2：Agent 一直「待批准」，但批准管理里看不到？**
-A：看 agent 日志 `journalctl -u ctforge-agent -f`：
+A：看 daemon 日志 `journalctl -u ctforged -f`（agent 线程日志混在其中）：
 - `pending approval from administrator` → 等待批准
 - `connection refused` → 服务端 9000 不通，查防火墙
 - `bad token` → 服务端 `CTF_TOKEN` 与 agent `token` 不一致
@@ -671,29 +685,32 @@ A：确认内核 ≥ 4.19 且开启 `CONFIG_BPF`/`CONFIG_BPF_SYSCALL`；查 `jou
 **Q10：生产环境加固清单？**
 A：① 强 `CTF_TOKEN`；② admin 强密码；③ 用 HTTPS 9443；④ agent 配 `server_fingerprint`；⑤ 防火墙只放必需端口；⑥ 定期备份 `ctforge-data` 卷。
 
-**Q11：`make all` 报 `libssl.a: No such file or directory`？**
-A：`src/clients/Makefile` 默认找 `/tmp/openssl-3.0.15` 下的静态 OpenSSL。没有会自动回退到系统 OpenSSL（产物动态链接，目标机需装 `libssl`）。要完全静态，先跑 `src/clients/build-static.sh` 编译静态 OpenSSL。
+**Q11：agent 为什么没有独立构建目标了？**
+A：合体形态：agent 18 模块在 `src/agent/ctforged/agent/` 下，随 `make ctforged` 一起构建链接（无独立二进制）。`/download/agent` 端点分发的是同一合体 ctforged。
 
 **Q12：`make ctforged` 报 `sm2_signature.h: No such file or directory`？**
-A：需要先按 3.3 节生成 ECDSA key 并跑 `src/key/user_sm2_test` 生成头文件，再 `make ctforged`。Docker Compose 部署已内置，无需关心此问题。
+A：新版已移除编译期 key 依赖（随 `src/key` 目录一并删除）：`make ctforged` 不再需要 `sm2_signature.h`。签名密钥改为运行时 PEM，daemon 启动时从 `/etc/ctforge/private.pem`、`/etc/ctforge/public.pem` 加载，按 §3.3 生成即可。
 
-**Q13：镜像里为什么只有 x86_64 agent？arm64 怎么办？**
-A：当前 Dockerfile 只自动构建 x86_64 agent（`ctforge-agent-amd64`）。如需 arm64，在宿主机或 CI 里：
+**Q13：镜像里为什么只有 x86_64？arm64 怎么办？**
+A：当前 Dockerfile 只自动构建 x86_64 ctforged（含内嵌 agent）。如需 arm64，在宿主机或 CI 里交叉编译：
 ```bash
-make -C src/clients CC=aarch64-linux-gnu-gcc OPENSSL_STATIC=<arm64静态OpenSSL路径>
-cp src/clients/ctforge-agent src/server/bin/ctforge-agent-arm64
+make -C src/agent/libbpf libbpf.a CC=aarch64-linux-gnu-gcc
+make -C src/agent/common CC=aarch64-linux-gnu-gcc
+make -C src/agent/ctforged CC=aarch64-linux-gnu-gcc
+cp src/agent/ctforged/ctforged src/server/bin/ctforged-arm64
+cp src/agent/ctforged/ctforged src/server/bin/ctforge-agent-arm64
 # 然后重启服务端，或把产物拷入镜像的 /app/bin/
 ```
-如需要，可在 Dockerfile 里加一个 `arm64-agent-builder` stage 用交叉编译器产出。
+如需要，可在 Dockerfile 里加一个 `arm64-builder` stage 用交叉编译器产出。
 
 **Q14：Docker Compose 部署和裸机部署的核心差异？**
 A：核心差异在**编译环节**与**产物位置**：
 | 维度 | Docker Compose | 裸机 / systemd |
 |------|----------------|----------------|
-| 编译环境 | 容器内完成（alpine + node/go/gcc/clang） | 宿主机需自行装工具链 |
+| 编译环境 | 容器内完成（alpine + node/go/clang） | 宿主机需自行装工具链 |
 | 产物位置 | 镜像内 `/app/bin/` | 宿主机 `src/server/bin/` |
-| 更新方式 | `docker compose up -d --build` | `git pull && make all && systemctl restart` |
-| 一键脚本可用性 | 开箱即用 | 需先 `make agent` 放入 `src/server/bin/` |
+| 更新方式 | `docker compose up -d --build` | `git pull && make ctforged ctforgectl server && systemctl restart ctforged` |
+| 一键脚本可用性 | 开箱即用 | 需先 `make ctforged`（含内嵌 agent）放入 `src/server/bin/` |
 
 ---
 
