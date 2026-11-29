@@ -24,7 +24,7 @@
               <t-dropdown-item class="operations-dropdown-container-item" @click="showPwd = true">
                 <user-circle-icon />修改密码
               </t-dropdown-item>
-              <t-dropdown-item class="operations-dropdown-container-item" @click="handleLogout">
+              <t-dropdown-item class="operations-dropdown-container-item" @click="() => handleLogout()">
                 <poweroff-icon />{{ t('layout.header.signOut') }}
               </t-dropdown-item>
             </template>
@@ -64,6 +64,7 @@ import { t } from '@/locales';
 import { getActive } from '@/router';
 import { useUserStore } from '@/store';
 import type { MenuRoute, ModeType } from '@/types/interface';
+import { clearAuth, getToken } from '@/utils/auth';
 
 import MenuContent from './MenuContent.vue';
 import Notice from './Notice.vue';
@@ -148,7 +149,7 @@ async function doChangePwd() {
     MessagePlugin.success('密码已修改，请重新登录');
     showPwd.value = false;
     pwdForm.value = { old: '', new1: '', new2: '' };
-    setTimeout(() => handleLogout(), 800);
+    setTimeout(() => handleLogout(true), 800);
   } catch (e: any) {
     MessagePlugin.error(e.message || '修改失败');
   } finally {
@@ -156,10 +157,24 @@ async function doChangePwd() {
   }
 }
 
-const handleLogout = () => {
+const handleLogout = (silent = false) => {
+  // 下拉项 @click="handleLogout" 会把 MouseEvent 传入首参，须用 !== true 判别
+  if (silent !== true) MessagePlugin.success('退出成功');
   user.logout();
-  import('@/utils/auth').then(({ clearAuth }) => clearAuth());
-  router.push({
+  // 服务端吊销 token：先取 token 用原生 fetch 显式携带（keepalive 跨页面卸载可靠送达），
+  // 不依赖 axios 拦截器读 localStorage——clearAuth 之后拦截器只会拿到空 token
+  const tk = getToken();
+  if (tk) {
+    fetch('/api/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tk}` },
+      keepalive: true,
+    }).catch(() => {});
+  }
+  // 同步清除本地登录态：必须先于路由导航，否则守卫读到旧 token 会把
+  // /login 弹回首页，且"冗余导航"被静默中止，页面停留在原处（退出失效）
+  clearAuth();
+  router.replace({
     path: '/login',
     query: { redirect: router.currentRoute.value.fullPath },
   });
