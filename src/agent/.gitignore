@@ -2,11 +2,11 @@
 *.o
 *.d
 *.a
-ctforged
-ctforgectl
-ctforge-agent
-ctforge-signer
-ctforge-lsiggen
+# 各组件目录内构建出的二进制——裸名会把同名源码目录一并忽略，必须锚定到路径
+ctforged/ctforged
+ctforgectl/ctforgectl
+ctforge-signer/ctforge-signer
+ctforge-signer/ctforge-lsiggen
 libbpf/staticobjs/
 # payload 构建产物（build/ 目录与生成的 vmlinux.h；hardbase/*.so 为源码型 payload，勿动）
 payload-ebpf/vmlinux.h
