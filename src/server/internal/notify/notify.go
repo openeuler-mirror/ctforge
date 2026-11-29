@@ -5,6 +5,7 @@ package notify
 import (
 	"bytes"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -142,7 +143,7 @@ func encodeHeader(s string) string {
 	if ascii {
 		return s
 	}
-	return "=?UTF-8?B?" + base64Encode([]byte(s)) + "?="
+	return "=?UTF-8?B?" + base64.StdEncoding.EncodeToString([]byte(s)) + "?="
 }
 
 func htmlBody(msg *Message) string {
@@ -183,6 +184,8 @@ func (s *Sender) sendWebhook(ch *Channel, msg *Message) error {
 			"content": msg.Content,
 			"at":      msg.At.UnixMilli(),
 		})
+	default:
+		return fmt.Errorf("unknown webhook format: %s", ch.Format)
 	}
 	if err != nil {
 		return err
@@ -204,33 +207,4 @@ func (s *Sender) sendWebhook(ch *Channel, msg *Message) error {
 		return fmt.Errorf("webhook returned %d", resp.StatusCode)
 	}
 	return nil
-}
-
-func base64Encode(b []byte) string {
-	const tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-	var out strings.Builder
-	for i := 0; i < len(b); i += 3 {
-		var n uint32
-		rem := len(b) - i
-		n = uint32(b[i]) << 16
-		if rem > 1 {
-			n |= uint32(b[i+1]) << 8
-		}
-		if rem > 2 {
-			n |= uint32(b[i+2])
-		}
-		out.WriteByte(tbl[(n>>18)&63])
-		out.WriteByte(tbl[(n>>12)&63])
-		if rem > 1 {
-			out.WriteByte(tbl[(n>>6)&63])
-		} else {
-			out.WriteByte('=')
-		}
-		if rem > 2 {
-			out.WriteByte(tbl[n&63])
-		} else {
-			out.WriteByte('=')
-		}
-	}
-	return out.String()
 }
