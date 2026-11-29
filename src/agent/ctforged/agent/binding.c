@@ -237,6 +237,8 @@ int ctc_handshake(int fd, const ctc_config *cfg, const ctc_binding *binding, ctc
             approved = ctc_json_get_bool(resp.payload, "approved", 0);
             ctc_json_get_string(resp.payload, "server_id", sid, sizeof(sid));
             ctc_json_get_string(resp.payload, "server_ip", sip, sizeof(sip));
+            /* 换绑授权：绑定的服务端身份已变更且管理员已放行 */
+            out->rebind = ctc_json_get_bool(resp.payload, "rebind", 0);
         }
         if (approved && sid[0]) {
             snprintf(out->bound_server_id, sizeof(out->bound_server_id), "%s", sid);
