@@ -28,6 +28,13 @@
       </template>
     </t-alert>
 
+    <!-- 健康总览横幅：一眼看清全局状态，色点 + 主句 + 概要 -->
+    <div v-if="!firstLoad && agents.length" class="health-strip" :class="`health-${health.level}`">
+      <span class="health-dot"></span>
+      <span class="health-text">{{ health.text }}</span>
+      <span class="dim health-sub">{{ health.sub }}</span>
+    </div>
+
     <!-- 首屏骨架屏：镜像真实布局，避免内容突兀弹入 -->
     <div v-if="firstLoad" class="dash-skeleton">
       <t-row :gutter="12">
@@ -216,6 +223,34 @@ async function fetchAll() {
     firstLoad.value = false;
   }
 }
+
+// ---------- 健康总览 ----------
+const health = computed(() => {
+  const o = ov.value || {};
+  const online = o.online ?? agents.value.filter((a) => a.online && !a.discovered).length;
+  const offline = o.offline ?? agents.value.filter((a) => !a.online && !a.discovered).length;
+  const pending = o.pending ?? agents.value.filter((a) => !!a.discovered).length;
+  const avail = o.availability ?? 0;
+  if (alertsList.value.length > 0) {
+    return {
+      level: 'danger' as const,
+      text: `${alertsList.value.length} 条告警未恢复`,
+      sub: `在线 ${online} 台 · 离线 ${offline} 台 · 可用率 ${avail}%`,
+    };
+  }
+  if (offline > 0) {
+    return {
+      level: 'warning' as const,
+      text: `${offline} 台主机离线`,
+      sub: `在线 ${online} 台 · 可用率 ${avail}% · 累计离线 ${o.offline_total || 0} 次`,
+    };
+  }
+  return {
+    level: 'success' as const,
+    text: pending > 0 ? `全部在线，${pending} 台待接入` : '全部主机在线，无未恢复告警',
+    sub: `共 ${agents.value.length} 台 · 可用率 ${avail}%`,
+  };
+});
 
 // ---------- 统计卡 ----------
 const statCards = computed(() => {
@@ -409,6 +444,35 @@ onUnmounted(() => {
 }
 .alert-more {
   margin-top: 8px;
+}
+.health-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 16px;
+  border-radius: var(--td-radius-medium);
+  background: var(--td-bg-color-container);
+  border-left: 3px solid;
+}
+.health-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.health-success { border-left-color: var(--td-success-color); }
+.health-success .health-dot { background: var(--td-success-color); }
+.health-success .health-text { color: var(--td-success-color); }
+.health-warning { border-left-color: var(--td-warning-color); }
+.health-warning .health-dot { background: var(--td-warning-color); }
+.health-warning .health-text { color: var(--td-warning-color); }
+.health-danger { border-left-color: var(--td-error-color); }
+.health-danger .health-dot { background: var(--td-error-color); }
+.health-danger .health-text { color: var(--td-error-color); }
+.health-text {
+  font-size: 13px;
+  font-weight: 600;
 }
 .stat-card :global(.t-card__body) {
   padding: 14px 18px;
