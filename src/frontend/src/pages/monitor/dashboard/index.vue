@@ -14,6 +14,12 @@
           <t-tooltip v-else :content="lastRefreshAbs" placement="bottom">
             <span class="dim" style="font-size: 12px; cursor: default">最近刷新 {{ lastRefreshRel }}</span>
           </t-tooltip>
+          <t-select v-model="refreshSec" size="small" class="refresh-select">
+            <t-option :value="30" label="30 秒自动" />
+            <t-option :value="60" label="1 分钟自动" />
+            <t-option :value="300" label="5 分钟自动" />
+            <t-option :value="0" label="手动刷新" />
+          </t-select>
           <t-button theme="primary" :loading="loading" @click="fetchAll">刷新</t-button>
         </t-space>
       </template>
@@ -161,7 +167,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, nextTick } from 'vue';
+import { computed, onMounted, onUnmounted, ref, nextTick, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import * as echarts from 'echarts';
@@ -187,6 +193,7 @@ const lastRefreshAt = ref(0); // 最近一次成功刷新的时刻（0 = 尚无�
 const nowTick = ref(Date.now()); // 让相对时间每 15s 走一格
 dayjs.extend(relativeTime);
 dayjs.locale('zh-cn');
+const refreshSec = ref(30); // 自动刷新间隔（秒）；0 = 手动
 const firstLoad = ref(true); // 首屏骨架：仅在首次拉取完成前为 true
 const refreshFailed = ref(false); // 拉取失败：保留旧快照 + 横幅提示
 const refreshError = ref('');
@@ -262,6 +269,24 @@ const health = computed(() => {
     sub: `共 ${agents.value.length} 台 · 可用率 ${avail}%`,
   };
 });
+
+// ---------- 自动刷新：间隔可调；后台标签页暂停，回来立即补一次 ----------
+function restartTimer() {
+  if (timer) window.clearInterval(timer);
+  timer = refreshSec.value > 0
+    ? window.setInterval(() => {
+        if (document.hidden) return; // 后台标签页不刷，省服务端与本机开销
+        fetchAll();
+      }, refreshSec.value * 1000)
+    : undefined;
+}
+function onVisible() {
+  if (!document.hidden && refreshSec.value > 0 && lastRefreshAt.value
+      && Date.now() - lastRefreshAt.value > refreshSec.value * 1000) {
+    fetchAll(); // 切回来时数据已过期 → 立即补一次
+  }
+}
+watch(refreshSec, restartTimer);
 
 // ---------- 相对刷新时间 ----------
 const lastRefreshRel = computed(() =>
@@ -399,12 +424,14 @@ function fmtDuration(s: number): string {
 let tickTimer: number | undefined;
 onMounted(() => {
   fetchAll();
-  timer = window.setInterval(fetchAll, 30000);
+  restartTimer();
   tickTimer = window.setInterval(() => (nowTick.value = Date.now()), 15000);
+  document.addEventListener('visibilitychange', onVisible);
 });
 onUnmounted(() => {
   if (timer) window.clearInterval(timer);
   if (tickTimer) window.clearInterval(tickTimer);
+  document.removeEventListener('visibilitychange', onVisible);
   chartInstances.forEach((c) => c.dispose());
 });
 </script>
@@ -508,6 +535,9 @@ onUnmounted(() => {
 @keyframes refresh-pulse {
   0%, 100% { opacity: 0.35; }
   50% { opacity: 1; }
+}
+.refresh-select {
+  width: 110px;
 }
 .stat-card :global(.t-card__body) {
   padding: 14px 18px;
