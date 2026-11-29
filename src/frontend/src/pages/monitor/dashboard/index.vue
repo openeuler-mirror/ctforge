@@ -409,6 +409,16 @@ function distData(pick: (a: Agent) => string | undefined): { name: string; value
 }
 
 const chartInstances: echarts.ECharts[] = [];
+// 容器尺寸变化（侧栏收起、窗口缩放）时同步重排图表
+let chartObserver: ResizeObserver | undefined;
+function observeCharts() {
+  if (typeof ResizeObserver === 'undefined') return;
+  chartObserver?.disconnect();
+  chartObserver = new ResizeObserver(() => {
+    chartInstances.forEach((c) => c.resize());
+  });
+  Object.values(chartEls).forEach((el) => el && chartObserver!.observe(el));
+}
 function renderCharts() {
   const data: Record<string, { name: string; value: number }[]> = {
     os: distData((a) => a.os_version || a.os),
@@ -439,6 +449,7 @@ function renderCharts() {
       }],
     });
   }
+  observeCharts();
 }
 
 // ---------- Top 资源 ----------
@@ -484,6 +495,7 @@ onUnmounted(() => {
   if (timer) window.clearInterval(timer);
   if (tickTimer) window.clearInterval(tickTimer);
   document.removeEventListener('visibilitychange', onVisible);
+  chartObserver?.disconnect();
   chartInstances.forEach((c) => c.dispose());
 });
 </script>
