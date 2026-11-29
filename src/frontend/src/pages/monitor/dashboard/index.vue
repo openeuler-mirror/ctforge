@@ -124,9 +124,16 @@
     <!-- Row4：Top 资源 + 最近动态 -->
     <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col :span="6">
-        <t-card :bordered="false" title="资源占用 Top 5（按 CPU）">
+        <t-card :bordered="false" :title="`资源占用 Top 5（按${topSortLabel}）`">
           <template #actions>
-            <t-link theme="primary" hover="color" @click="$router.push('/monitor/agents')">主机列表</t-link>
+            <t-space :size="12" align="center">
+              <t-radio-group v-model="topSort" size="small">
+                <t-radio-button value="cpu">CPU</t-radio-button>
+                <t-radio-button value="mem">内存</t-radio-button>
+                <t-radio-button value="disk">磁盘</t-radio-button>
+              </t-radio-group>
+              <t-link theme="primary" hover="color" @click="$router.push('/monitor/agents')">主机列表</t-link>
+            </t-space>
           </template>
           <t-table :data="topAgents" :columns="topColumns" row-key="agent_id" size="small" hover @row-click="goDetail">
             <template #host="{ row }">
@@ -429,12 +436,15 @@ function renderCharts() {
 }
 
 // ---------- Top 资源 ----------
-const topAgents = computed(() =>
-  [...agents.value]
+const topSort = ref<'cpu' | 'mem' | 'disk'>('cpu');
+const topSortLabel = computed(() => ({ cpu: 'CPU', mem: '内存', disk: '磁盘' })[topSort.value]);
+const topAgents = computed(() => {
+  const key = topSort.value === 'cpu' ? 'cpu_percent' : topSort.value === 'mem' ? 'mem_percent' : 'disk_percent';
+  return [...agents.value]
     .filter((a) => a.online && !a.discovered)
-    .sort((x, y) => (y.last_metrics?.cpu_percent || 0) - (x.last_metrics?.cpu_percent || 0))
-    .slice(0, 5),
-);
+    .sort((x, y) => (y.last_metrics?.[key] || 0) - (x.last_metrics?.[key] || 0))
+    .slice(0, 5);
+});
 const topColumns: PrimaryTableCol[] = [
   { colKey: 'host', title: '主机', width: 150, ellipsis: true },
   { colKey: 'cpu', title: 'CPU %', width: 170 },
