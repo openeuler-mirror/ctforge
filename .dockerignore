@@ -6,18 +6,35 @@ doc/
 LICENSE
 node_modules/
 **/node_modules/
-# 宿主机构建产物（构建期会重新生成，防止陈旧产物污染镜像）
+# 宿主机构建产物（构建期会重新生成，防止陈旧产物污染镜像/假构建）
 src/frontend/dist/
 src/server/bin/
-src/clients/ctforge-agent
-src/clients/src/*.o
-src/ctforged/*.o
-src/ctforged/ctforged
-src/ctforgectl/ctforgectl
-src/key/CTFORGED/
-src/key/sm2_*.pem
-src/key/user_sm2_test
-tools/
+# src/agent 树构建产物（容器内从头编译）
+src/agent/ctforged/ctforged
+src/agent/ctforged/*.o
+src/agent/ctforged/*.d
+src/agent/ctforged/agent/*.o
+src/agent/ctforged/agent/*.d
+src/agent/ctforgectl/ctforgectl
+src/agent/ctforgectl/*.o
+src/agent/ctforgectl/*.d
+src/agent/common/libctforge_common.a
+src/agent/common/*.o
+src/agent/common/*.d
+src/agent/libbpf/libbpf.a
+src/agent/libbpf/*.o
+src/agent/libbpf/*.d
+src/agent/libbpf/staticobjs/
+src/agent/ctforge-signer/ctforge-signer
+src/agent/ctforge-signer/*.o
+src/agent/ctforge-signer/*.d
+src/agent/payload-ebpf/vmlinux.h
+src/agent/payload-ebpf/build/
+src/agent/payload-ebpf/*/build/
+# 模块根下的宿主构建产物（.so/签名残留），容器内从头编译
+src/agent/payload-ebpf/*/ctforge_*.so
+src/agent/payload-ebpf/*/ctforge_*.so.xz
+src/agent/payload-ebpf/*/vmlinux.h
 # 杂项
 *.log
 *.tmp
