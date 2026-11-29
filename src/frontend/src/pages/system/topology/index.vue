@@ -154,6 +154,7 @@ function render(d: any) {
           : '';
         return `<b>${a.label}</b><br/>
           IP：${a.ip}<br/>
+          连接来源：${a.source_ip || '—'}${a.source_ip && a.source_ip !== a.ip ? '（与自报不同）' : ''}<br/>
           系统：${a.os || '-'}<br/>
           内核：${a.kernel || '-'}<br/>
           延迟：${(a.latency || 0).toFixed(0)}ms${latHtml}<br/>
