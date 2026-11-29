@@ -156,6 +156,7 @@ type MetricsPayload struct {
 type HeartbeatPayload struct {
 	Timestamp   int64   `json:"timestamp"`
 	UptimeSec   uint64  `json:"uptime_sec"`
+	IP          string  `json:"ip,omitempty"` // agent 自报对外地址：部署侧 NAT/docker 网关改写来源地址时以自报为准；老 agent 不带则空
 	Load1       float64 `json:"load1"`
 	MemPercent  float64 `json:"mem_percent"`
 	DiskPercent float64 `json:"disk_percent"`
