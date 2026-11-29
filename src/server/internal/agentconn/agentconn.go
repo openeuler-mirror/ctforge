@@ -260,13 +260,10 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 		}
 	}
 
-	// 已绑定到别的服务端：拒绝
-	if found && existing.BoundServerID != "" && existing.BoundServerID != s.serverID {
-		ack.Approved = false
-		ack.Message = "already bound to another server"
-		_ = proto.Encode(conn, &proto.Message{ID: hello.ID, Type: proto.MsgHandshakeAck, Payload: proto.MustPayload(ack)})
-		return
-	}
+	// 绑定归属以 agent 自报（declared）为准，见下方检查：store 的
+	// BoundServerID 只是记录（会被自报值刷新），不能作为拒绑依据——
+	// 否则自报检查落库后，后续握手会被无日志的旧检查遮蔽，换绑授权
+	// 永远无法消费。
 
 	// 先落库（记录系统信息），状态待定
 	a := &store.Agent{
