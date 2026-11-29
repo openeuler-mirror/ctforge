@@ -1,0 +1,17 @@
+<svg width="64" height="64" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="ctf-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2563EB"/>
+      <stop offset="0.52" stop-color="#0E7CE6"/>
+      <stop offset="1" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+  <!-- 圆角方形渐变底 -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#ctf-bg)"/>
+  <!-- 对称白盾 -->
+  <path d="M32 12 L46.5 17.5 V31 C46.5 41.5 40 48.5 32 51.5 C24 48.5 17.5 41.5 17.5 31 V17.5 Z" fill="#FFFFFF"/>
+  <!-- 盾内 C 弧：透出底色渐变（开口 ±35°） -->
+  <path d="M38.55 26.41 A8 8 0 1 0 38.55 35.59" stroke="url(#ctf-bg)" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <!-- 开口处火花圆点 -->
+  <circle cx="42.8" cy="31" r="2.2" fill="url(#ctf-bg)"/>
+</svg>

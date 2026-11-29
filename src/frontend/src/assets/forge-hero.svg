@@ -1,0 +1,94 @@
+<svg viewBox="0 0 600 600" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="fh-ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2ea6ff"/>
+      <stop offset="1" stop-color="#67e8f9"/>
+    </linearGradient>
+    <radialGradient id="fh-glow">
+      <stop offset="0" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- 中央辉光 -->
+  <circle cx="300" cy="294" r="210" fill="url(#fh-glow)"/>
+
+  <!-- 外环 + 4 亮点（旋转） -->
+  <g>
+    <circle cx="300" cy="300" r="272" fill="none" stroke="url(#fh-ring)" stroke-width="1.3" opacity="0.5"/>
+    <circle cx="572" cy="300" r="4" fill="#7dd3fc" opacity="0.9"/>
+    <circle cx="300" cy="572" r="4" fill="#7dd3fc" opacity="0.9"/>
+    <circle cx="28" cy="300" r="4" fill="#7dd3fc" opacity="0.9"/>
+    <circle cx="300" cy="28" r="4" fill="#7dd3fc" opacity="0.9"/>
+    <animateTransform attributeName="transform" type="rotate" from="0 300 300" to="360 300 300" dur="80s" repeatCount="indefinite"/>
+  </g>
+
+  <!-- 弧段环（反向旋转） -->
+  <g>
+    <circle cx="300" cy="300" r="240" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="180 120 40 37" opacity="0.7"/>
+    <animateTransform attributeName="transform" type="rotate" from="360 300 300" to="0 300 300" dur="55s" repeatCount="indefinite"/>
+  </g>
+
+  <!-- 刻度环（静态仪表刻度） -->
+  <circle cx="300" cy="300" r="205" fill="none" stroke="#7dd3fc" stroke-width="6" stroke-dasharray="2 19.1" opacity="0.3"/>
+
+  <!-- 锻造锤击冲击波 ×2（从盾底向外扩散） -->
+  <ellipse cx="300" cy="430" rx="110" ry="24" fill="none" stroke="#67e8f9" stroke-width="2">
+    <animate attributeName="rx" values="110;200" dur="3.2s" repeatCount="indefinite"/>
+    <animate attributeName="ry" values="24;46" dur="3.2s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.55;0" dur="3.2s" repeatCount="indefinite"/>
+  </ellipse>
+  <ellipse cx="300" cy="430" rx="110" ry="24" fill="none" stroke="#67e8f9" stroke-width="1.5">
+    <animate attributeName="rx" values="110;200" dur="3.2s" begin="-1.6s" repeatCount="indefinite"/>
+    <animate attributeName="ry" values="24;46" dur="3.2s" begin="-1.6s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.4;0" dur="3.2s" begin="-1.6s" repeatCount="indefinite"/>
+  </ellipse>
+
+  <!-- 迸溅火花线 ×7（锻造火星四射，错峰闪烁） -->
+  <g stroke="#e0f2fe" stroke-width="2" stroke-linecap="round">
+    <line x1="300" y1="168" x2="300" y2="116">
+      <animate attributeName="opacity" values="0.95;0.2;0.95" dur="1.6s" repeatCount="indefinite"/>
+    </line>
+    <line x1="282" y1="162" x2="236" y2="116">
+      <animate attributeName="opacity" values="0.85;0.15;0.85" dur="1.9s" begin="-0.4s" repeatCount="indefinite"/>
+    </line>
+    <line x1="318" y1="162" x2="364" y2="116">
+      <animate attributeName="opacity" values="0.9;0.2;0.9" dur="2.2s" begin="-0.9s" repeatCount="indefinite"/>
+    </line>
+    <line x1="252" y1="186" x2="194" y2="158">
+      <animate attributeName="opacity" values="0.8;0.15;0.8" dur="1.7s" begin="-1.1s" repeatCount="indefinite"/>
+    </line>
+    <line x1="348" y1="186" x2="406" y2="158">
+      <animate attributeName="opacity" values="0.85;0.2;0.85" dur="2.0s" begin="-0.6s" repeatCount="indefinite"/>
+    </line>
+    <line x1="266" y1="172" x2="228" y2="132">
+      <animate attributeName="opacity" values="0.75;0.1;0.75" dur="1.4s" begin="-0.2s" repeatCount="indefinite"/>
+    </line>
+    <line x1="334" y1="172" x2="372" y2="132">
+      <animate attributeName="opacity" values="0.8;0.15;0.8" dur="2.4s" begin="-1.3s" repeatCount="indefinite"/>
+    </line>
+  </g>
+
+  <!-- 上浮火星 ×3 -->
+  <circle cx="252" cy="140" r="2.6" fill="#a5f3fc">
+    <animate attributeName="cy" values="140;126;140" dur="2.6s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="1;0.15;1" dur="2.6s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="352" cy="128" r="3" fill="#a5f3fc">
+    <animate attributeName="cy" values="128;112;128" dur="3.1s" begin="-1.2s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.95;0.1;0.95" dur="3.1s" begin="-1.2s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="300" cy="96" r="2.2" fill="#e0f2fe">
+    <animate attributeName="cy" values="96;82;96" dur="2.2s" begin="-0.8s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="0.9;0.2;0.9" dur="2.2s" begin="-0.8s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- 中央盾徽（CTForge，缩放复用 v2 几何） -->
+  <g transform="translate(108,108) scale(6)">
+    <!-- 弧辉光垫层 -->
+    <path d="M38.55 26.41 A8 8 0 1 0 38.55 35.59" stroke="#38bdf8" stroke-width="9" fill="none" stroke-linecap="round" opacity="0.28"/>
+    <path d="M32 12 L46.5 17.5 V31 C46.5 41.5 40 48.5 32 51.5 C24 48.5 17.5 41.5 17.5 31 V17.5 Z" fill="#f0f9ff" opacity="0.94"/>
+    <path d="M38.55 26.41 A8 8 0 1 0 38.55 35.59" stroke="#38bdf8" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <circle cx="42.8" cy="31" r="2.2" fill="#22d3ee"/>
+  </g>
+</svg>
