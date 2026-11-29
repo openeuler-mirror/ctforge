@@ -237,12 +237,10 @@ func (s *Store) Register(a *Agent) {
 			a.DiskUsedKB = old.DiskUsedKB
 			a.DiskPercent = old.DiskPercent
 		}
-	}
-	// 仅已批准主机视为在线：pending/rejected 主机握手重试只更新系统信息，
-	// 不采集数据也不点亮在线状态（否则无会话的待批准主机会永远卡在"在线"）
-	if a.Approval == "approved" {
-		a.Online = true
-		a.OnlineAt = time.Now().UnixMilli()
+		// 在线状态归属会话，不随注册点亮：无会话的握手重试一旦置
+		// 在线，控制台会永远显示"在线却无数据"。重连保留旧值；新
+		// 记录默认离线，由 register 会话建立与心跳点亮。
+		a.Online = old.Online
 	}
 	a.Discovered = false
 	a.LastSeen = time.Now()
