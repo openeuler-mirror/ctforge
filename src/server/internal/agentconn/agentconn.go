@@ -162,6 +162,8 @@ func (s *Server) Handle(conn net.Conn) {
 	}
 	s.sessions[reg.AgentID] = ac
 	s.mu.Unlock()
+	// 会话已建立：此刻点亮在线（Register 不再置在线）
+	s.st.SetOnline(reg.AgentID, true)
 	defer func() {
 		s.mu.Lock()
 		// 仅当当前记录仍是本连接时才删除，防止旧连接覆盖新连接
