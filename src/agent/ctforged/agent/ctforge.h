@@ -225,6 +225,11 @@ typedef struct {
 int  ctc_recv(int fd, ctc_message *out);
 void ctc_message_free(ctc_message *m);
 
+/* 本机对外 IPv4 检测：优先已连接 fd 的本地端（即 server 实际看到的来源
+ * 地址，不受部署侧 NAT/docker 网关改写影响）；fd<0 时用 UDP 连 peer
+ * 的路由源地址；再退回 getifaddrs 首个非回环 IPv4。out 恒有值。 */
+void ctc_detect_local_ip(int fd, const char *peer, char *out, size_t outlen);
+
 /* json 工具（极简） */
 const char *ctc_json_get_string(const char *json, const char *key, char *buf, size_t buflen);
 long        ctc_json_get_int(const char *json, const char *key, long defval);
