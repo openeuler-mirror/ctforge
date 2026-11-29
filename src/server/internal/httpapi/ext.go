@@ -1,3 +1,5 @@
+// 扩展管理端点：权限分组与授权、上下线历史、端口转发、AI 分析配置、
+// 硬件/磁盘 IO 采集、统计总览与网络拓扑。
 package httpapi
 
 import (
@@ -39,10 +41,12 @@ func (s *Server) handleGroups(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	switch r.Method {
 	case http.MethodGet:
+		// 分组为全站引用数据（过滤/展示），登录即可读
 		ok(w, s.perms.ListGroups())
 	case http.MethodPost:
-		if sess == nil || !requireRole(sess, auth.RoleAdmin) {
-			fail(w, http.StatusForbidden, 40300, "权限不足")
+		// 分组维护（菜单 perm: system.group）
+		sess = s.requirePerm(w, r, perms.PermGroup, "")
+		if sess == nil {
 			return
 		}
 		var g perms.Group
@@ -63,9 +67,8 @@ func (s *Server) handleGroups(w http.ResponseWriter, r *http.Request) {
 
 // PUT/DELETE /api/groups/{id}
 func (s *Server) handleGroupByID(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleAdmin) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermGroup, "")
+	if sess == nil {
 		return
 	}
 	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/groups/"), "/")
@@ -107,14 +110,18 @@ func (s *Server) handleGrants(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	// 授权列表含全部用户权限面：system.accounts
+	if s.requirePerm(w, r, perms.PermAccounts, "") == nil {
+		return
+	}
 	ok(w, s.perms.ListGrants())
 }
 
 // GET/PUT/DELETE /api/grants/{username}
 func (s *Server) handleGrantByUser(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleAdmin) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	// 用户授权管理：system.accounts（RBAC 页账户授权区）
+	sess := s.requirePerm(w, r, perms.PermAccounts, "")
+	if sess == nil {
 		return
 	}
 	username := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/grants/"), "/")
@@ -217,24 +224,49 @@ func (s *Server) handleMyGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g := s.perms.GetGrant(sess.Username)
-	if g == nil || len(g.Permissions) == 0 {
-		// 未配置授权：admin 全权，其他角色按角色给默认只读/运维
+	permissions := []string{}
+	var scope perms.MachineScope
+	var expiresAt int64
+	if g != nil && len(g.Permissions) > 0 {
+		permissions = append(permissions, g.Permissions...)
+		scope = g.Scope
+		expiresAt = g.ExpiresAt
+	}
+	if s.perms != nil {
+		// 用户组授权并集：权限点合并；机器范围任一全部主机即全部
+		permissions = append(permissions, s.perms.EffectivePerms(sess.Username)...)
+		if s.perms.EffectiveScopeAll(sess.Username) {
+			scope.All = true
+		}
+	}
+	if len(permissions) == 0 {
+		// 未配置授权：admin 全权；其他角色默认 L1 只读 + 仅名下/所属部门主机
+		// （服务端按可见性过滤 /api/agents，操作权限需 RBAC 授权扩展）
 		switch sess.Role {
 		case auth.RoleAdmin:
-			g = &perms.Grant{Username: sess.Username, Permissions: []string{perms.PermBilling}, Scope: perms.MachineScope{All: true}}
-		case auth.RoleOperator:
-			g = &perms.Grant{Username: sess.Username, Permissions: perms.PermGroups[2].Perms, Scope: perms.MachineScope{All: true}}
+			permissions = []string{perms.PermBilling}
+			scope = perms.MachineScope{All: true}
 		default:
-			g = &perms.Grant{Username: sess.Username, Permissions: perms.PermGroups[0].Perms, Scope: perms.MachineScope{All: true}}
+			permissions = perms.PermGroups[0].Perms
+			scope = perms.MachineScope{}
+		}
+	}
+	// 去重（直接授权与组授权可能重叠）
+	seen := map[string]bool{}
+	uniq := make([]string, 0, len(permissions))
+	for _, p := range permissions {
+		if !seen[p] {
+			seen[p] = true
+			uniq = append(uniq, p)
 		}
 	}
 	ok(w, map[string]any{
 		"username":    sess.Username,
 		"role":        sess.Role,
-		"permissions": g.Permissions,
-		"scope":       g.Scope,
-		"expires_at":  g.ExpiresAt,
-		"valid":       g.Valid(time.Now()),
+		"permissions": uniq,
+		"scope":       scope,
+		"expires_at":  expiresAt,
+		"valid":       s.perms == nil || s.perms.Check(sess.Username, "agent.view", ""),
 	})
 }
 
@@ -246,9 +278,29 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	// 上下线历史属机器级数据：按可见性过滤（非 admin 仅可见主机）
+	sess := sessionFrom(r.Context())
+	if sess == nil {
+		fail(w, http.StatusUnauthorized, 40100, "unauthorized")
+		return
+	}
 	agentID := r.URL.Query().Get("agent_id")
+	if agentID != "" && !s.hasPerm(sess.Username, perms.PermAgentView, agentID) {
+		fail(w, http.StatusForbidden, 40300, "权限不足")
+		return
+	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	ok(w, s.hist.List(agentID, limit))
+	events := s.hist.List(agentID, limit)
+	if set := s.visibleAgentSet(sess); set != nil {
+		filtered := make([]*history.Event, 0, len(events))
+		for _, e := range events {
+			if set[e.AgentID] {
+				filtered = append(filtered, e)
+			}
+		}
+		events = filtered
+	}
+	ok(w, events)
 }
 
 // GET /api/history/stats?agent_id=&hours=24
@@ -257,8 +309,18 @@ func (s *Server) handleHistoryStats(w http.ResponseWriter, r *http.Request) {
 	if hours <= 0 || hours > 720 {
 		hours = 24
 	}
+	sess := sessionFrom(r.Context())
+	if sess == nil {
+		fail(w, http.StatusUnauthorized, 40100, "unauthorized")
+		return
+	}
+	agentID := r.URL.Query().Get("agent_id")
+	if agentID != "" && !s.hasPerm(sess.Username, perms.PermAgentView, agentID) {
+		fail(w, http.StatusForbidden, 40300, "权限不足")
+		return
+	}
 	since := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
-	ok(w, s.hist.Stats(r.URL.Query().Get("agent_id"), since))
+	ok(w, s.hist.Stats(agentID, since))
 }
 
 // ==================== 端口转发 ====================
@@ -324,9 +386,8 @@ func (s *Server) handlePortForwardByID(w http.ResponseWriter, r *http.Request) {
 
 // GET/PUT /api/ai/config
 func (s *Server) handleAIConfig(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleAdmin) {
-		fail(w, http.StatusForbidden, 40300, "仅管理员可配置 AI")
+	sess := s.requirePerm(w, r, perms.PermAI, "")
+	if sess == nil {
 		return
 	}
 	switch r.Method {
@@ -435,6 +496,9 @@ func (s *Server) handleHardware(w http.ResponseWriter, r *http.Request, id strin
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	if s.requirePerm(w, r, perms.PermAgentView, id) == nil {
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
@@ -459,6 +523,9 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request, id string)
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	if s.requirePerm(w, r, perms.PermAgentView, id) == nil {
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
@@ -481,7 +548,17 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request, id string)
 
 // GET /api/stats/overview
 func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
+	// 统计视图权限点（菜单 perm: system.stats）
+	if s.requirePerm(w, r, perms.PermStats, "") == nil {
+		return
+	}
 	agents := s.st.ListAgents()
+	// 可见性隔离：非 admin 仅统计其可见主机（授权范围 ∪ 名下 ∪ 部门）
+	var visible map[string]bool
+	if sess := sessionFrom(r.Context()); sess != nil {
+		visible = s.visibleAgentSet(sess)
+		agents = filterAgents(agents, visible)
+	}
 	var online, offline, pending int
 	var cpuSum, memSum, diskSum, latSum float64
 	var cpuN, memN, diskN, latN int
@@ -524,6 +601,13 @@ func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
 	if total > 0 {
 		avail = float64(online) / float64(total) * 100
 	}
+	// 未恢复告警：仅统计可见主机（visible=nil 表示全部）
+	alertsOpen := 0
+	for _, al := range s.st.AllAlerts(false) {
+		if visible == nil || visible[al.AgentID] {
+			alertsOpen++
+		}
+	}
 	ok(w, map[string]any{
 		"total":         total,
 		"online":        online,
@@ -535,20 +619,29 @@ func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
 		"avg_disk":      avg(diskSum, diskN),
 		"avg_latency":   avg(latSum, latN),
 		"offline_total": offlineTotal,
-		"alerts_open":   len(s.st.AllAlerts(false)),
+		"alerts_open":   alertsOpen,
 	})
 }
 
 // GET /api/stats/agents — 每台主机的 24h 统计
 func (s *Server) handleStatsAgents(w http.ResponseWriter, r *http.Request) {
+	// 统计视图权限点 + 可见性隔离（非 admin 仅返回可见主机）
+	sess := s.requirePerm(w, r, perms.PermStats, "")
+	if sess == nil {
+		return
+	}
 	hours, _ := strconv.Atoi(r.URL.Query().Get("hours"))
 	if hours <= 0 || hours > 720 {
 		hours = 24
 	}
 	since := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
+	visible := s.visibleAgentSet(sess)
 	out := make([]map[string]any, 0)
 	for _, a := range s.st.ListAgents() {
 		if a.Approval != "approved" {
+			continue
+		}
+		if visible != nil && !visible[a.AgentID] {
 			continue
 		}
 		st := s.hist.Stats(a.AgentID, since)
@@ -580,6 +673,12 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	// 拓扑权限点（菜单 perm: system.topology）+ 可见性隔离
+	sess := s.requirePerm(w, r, perms.PermTopology, "")
+	if sess == nil {
+		return
+	}
+	visible := s.visibleAgentSet(sess)
 	serverID := ""
 	serverName := ""
 	if s.ident != nil {
@@ -596,6 +695,9 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 	// 按 /16 网段聚合
 	for _, a := range s.st.ListAgents() {
 		if a.Approval != "approved" {
+			continue
+		}
+		if visible != nil && !visible[a.AgentID] {
 			continue
 		}
 		nodes = append(nodes, map[string]any{
@@ -695,15 +797,30 @@ func (s *Server) handleRemoteUpgrade(w http.ResponseWriter, r *http.Request, id 
 		Version string `json:"version"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+	// agent 实际架构（x86_64→amd64 / aarch64→arm64），默认 URL 与校验信息按此适配
+	archA := "amd64"
+	if a, found := s.st.GetAgent(id); found && a.Arch != "" {
+		archA = archKey(a.Arch)
+	}
 	if req.URL == "" {
-		// 默认从本服务端下载
+		// 默认从本服务端下载（按 agent 架构分发；已发布版本优先）
 		host := ""
 		if s.deploy != nil && s.deploy.ServerHost != "" {
 			host = s.deploy.ServerHost
 		} else {
 			host = detectOutboundIP()
 		}
-		req.URL = "http://" + host + ":8080/download/agent"
+		req.URL = "http://" + host + ":8080/download/agent?arch=" + archA
+		// 自动补全校验与目标版本：升级下发后 agent 侧先验 sha256 再换代，
+		// 版本号进审计与 agent 上报口径
+		if _, sha, ver := s.releaseFileInfo(archA); sha != "" {
+			if req.SHA256 == "" {
+				req.SHA256 = sha
+			}
+			if req.Version == "" {
+				req.Version = ver
+			}
+		}
 	}
 	resp, err := ac.Request(proto.MsgUpgrade, "", proto.UpgradePayload{
 		URL: req.URL, SHA256: req.SHA256, Version: req.Version,
@@ -749,14 +866,36 @@ func (s *Server) handleRemoteUninstall(w http.ResponseWriter, r *http.Request, i
 	ok(w, map[string]any{"ok": true, "message": "uninstall command sent, agent will be removed"})
 }
 
+// requirePerm 统一功能权限门：校验会话 + 权限点（含机器范围与授权有效期，
+// 无授权时按角色兜底），失败写 403 并记入操作审计（perm_denied）。
+// agentID 非空时同时完成机器级校验（hasPerm 内部含可见性判定）。
+// 返回通过校验的会话；未通过返回 nil（响应已写）。
+func (s *Server) requirePerm(w http.ResponseWriter, r *http.Request, perm, agentID string) *auth.Session {
+	sess := sessionFrom(r.Context())
+	if sess == nil {
+		fail(w, http.StatusUnauthorized, 40100, "unauthorized")
+		return nil
+	}
+	if !s.hasPerm(sess.Username, perm, agentID) {
+		target := perm
+		if agentID != "" {
+			target = perm + ":" + agentID
+		}
+		s.auth.AddAudit(sess.Username, "perm_denied", target, clientIP(r), false, "")
+		fail(w, http.StatusForbidden, 40300, "权限不足: "+target)
+		return nil
+	}
+	return sess
+}
+
 // hasPerm 综合权限判断（无授权配置时按角色兜底）
-func (s *Server) hasPerm(username, perm, agentID string) bool {
-	if s.perms == nil {
+func (s *Server) hasPerm(username, perm, agentID string) bool {	if s.perms == nil {
 		return true
 	}
-	g := s.perms.GetGrant(username)
-	if g == nil || len(g.Permissions) == 0 {
-		// 未配置：按角色兜底
+	// 用户存在任何显式授权（直接授权或所属用户组的组授权）→ 严格按授权判定；
+	// 完全未配置时按默认策略兜底：admin 全权，其他角色仅 L1 只读且仅限
+	// 可见主机（名下/所属部门），操作权限需通过 RBAC 授权扩展
+	if !s.perms.HasAnyGrant(username) {
 		for _, a := range s.auth.ListAccounts() {
 			if a.Username != username {
 				continue
@@ -764,10 +903,11 @@ func (s *Server) hasPerm(username, perm, agentID string) bool {
 			switch a.Role {
 			case auth.RoleAdmin:
 				return true
-			case auth.RoleOperator:
-				return perm != perms.PermAccounts && perm != perms.PermNotify && perm != perms.PermGroup
 			default:
-				return perms.PermLevel(perm) <= 1
+				if perms.PermLevel(perm) > 1 {
+					return false
+				}
+				return agentID == "" || s.agentVisible(username, agentID)
 			}
 		}
 		return false
@@ -783,6 +923,10 @@ var _ = history.Event{}
 func (s *Server) handleDockerContainers(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	// Docker 页面级 perm 与菜单一致：查看按 agent.view，操作按 agent.docker
+	if s.requirePerm(w, r, perms.PermAgentView, id) == nil {
 		return
 	}
 	ac, online := s.agent.Get(id)
@@ -809,6 +953,9 @@ func (s *Server) handleDockerImages(w http.ResponseWriter, r *http.Request, id s
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	if s.requirePerm(w, r, perms.PermAgentView, id) == nil {
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
@@ -829,9 +976,8 @@ func (s *Server) handleDockerImages(w http.ResponseWriter, r *http.Request, id s
 
 // POST /api/agents/{id}/docker/action {container_id, action}
 func (s *Server) handleDockerAction(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermDocker, id)
+	if sess == nil {
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -865,6 +1011,9 @@ func (s *Server) handleDockerLogs(w http.ResponseWriter, r *http.Request, id str
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	if s.requirePerm(w, r, perms.PermAgentView, id) == nil {
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
@@ -896,6 +1045,9 @@ func (s *Server) handleDockerLogs(w http.ResponseWriter, r *http.Request, id str
 func (s *Server) handleDockerInspect(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermAgentView, id) == nil {
 		return
 	}
 	ac, online := s.agent.Get(id)
@@ -932,9 +1084,8 @@ func (s *Server) handleDockerInspect(w http.ResponseWriter, r *http.Request, id 
 
 // POST /api/agents/{id}/docker/create
 func (s *Server) handleDockerCreate(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermDocker, id)
+	if sess == nil {
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -968,9 +1119,8 @@ func (s *Server) handleDockerCreate(w http.ResponseWriter, r *http.Request, id s
 
 // POST /api/agents/{id}/docker/compose
 func (s *Server) handleDockerCompose(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermDocker, id)
+	if sess == nil {
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -1008,9 +1158,9 @@ func (s *Server) handleDockerCompose(w http.ResponseWriter, r *http.Request, id 
 // 让客户端把配置里的 server_host 改为新地址，并自动重连
 // handleSetRemark 设置/清除主机备注名（POST /api/agents/{id}/remark，body: {remark})
 func (s *Server) handleSetRemark(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	// 备注为机器可见即可编辑的轻量元数据（agent.view）
+	sess := s.requirePerm(w, r, perms.PermAgentView, id)
+	if sess == nil {
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -1033,9 +1183,9 @@ func (s *Server) handleSetRemark(w http.ResponseWriter, r *http.Request, id stri
 }
 
 func (s *Server) handleChangeServerIP(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	// 改服务端地址属客户端配置变更（agent.file.edit，L3）
+	sess := s.requirePerm(w, r, perms.PermFileEdit, id)
+	if sess == nil {
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -1079,9 +1229,9 @@ func (s *Server) handleChangeServerIP(w http.ResponseWriter, r *http.Request, id
 
 // POST /api/agents/{id}/reconnect — 主动让客户端重连（应用新配置）
 func (s *Server) handleReconnect(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	// 强制重连属服务级运维操作（agent.service）
+	sess := s.requirePerm(w, r, perms.PermService, id)
+	if sess == nil {
 		return
 	}
 	ac, online := s.agent.Get(id)

@@ -6,7 +6,7 @@ import (
 
 // TestCtforgeSubValidation 验证 ctforge 子命令校验逻辑
 func TestCtforgeSubValidation(t *testing.T) {
-	validSubs := []string{"lsmod", "status", "insmod", "rmmod", "mod"}
+	validSubs := []string{"lsmod", "status", "insmod", "rmmod", "mod", "show", "events", "ttl", "logs", "eventlog"}
 	for _, sub := range validSubs {
 		if !isValidCtforgeSub(sub) {
 			t.Errorf("expected %s to be valid", sub)
@@ -23,7 +23,7 @@ func TestCtforgeSubValidation(t *testing.T) {
 // isValidCtforgeSub 与 ctforge.go 中的 switch case 保持同步
 func isValidCtforgeSub(sub string) bool {
 	switch sub {
-	case "lsmod", "status", "insmod", "rmmod", "mod":
+	case "lsmod", "status", "insmod", "rmmod", "mod", "show", "events", "ttl", "logs", "eventlog":
 		return true
 	default:
 		return false
@@ -45,5 +45,21 @@ func TestCtforgeRequestParsing(t *testing.T) {
 	}
 	if req.Subcmd != "stats" {
 		t.Errorf("expected subcmd=stats, got %s", req.Subcmd)
+	}
+}
+
+// TestCtforgeModuleIdent 验证 eventlog 模块名标识符校验
+func TestCtforgeModuleIdent(t *testing.T) {
+	valid := []string{"auditfile", "ban_open", "Ban0", "antiko"}
+	for _, m := range valid {
+		if !isCtforgeModuleIdent(m) {
+			t.Errorf("expected %s to be valid", m)
+		}
+	}
+	invalid := []string{"", "a b", "a;b", "a/b", "../../etc", "a$(x)", "a\nb"}
+	for _, m := range invalid {
+		if isCtforgeModuleIdent(m) {
+			t.Errorf("expected %q to be invalid", m)
+		}
 	}
 }
