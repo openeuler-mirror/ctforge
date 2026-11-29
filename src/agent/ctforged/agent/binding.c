@@ -408,6 +408,13 @@ int ctc_scan_server(ctc_config *cfg, ctc_binding *out) {
             if (strcmp(out->bound_server_id, cfg->bound_server_id) == 0) {
                 return 0;
             }
+            /* 服务端授权换绑：绑定的服务端身份已变更（迁移/重建），
+             * 且管理员在控制台「重置绑定」放行——接受新身份覆盖绑定 */
+            if (out->rebind) {
+                fprintf(stderr, "[ctc-agent] rebinding per server grant: %s -> %s\n",
+                        cfg->bound_server_id, out->bound_server_id);
+                return 0;
+            }
             fprintf(stderr, "[ctc-agent] server_id mismatch! expected %s got %s — refusing\n",
                     cfg->bound_server_id, out->bound_server_id);
             memset(out, 0, sizeof(*out));
