@@ -1,0 +1,359 @@
+<template>
+  <div>
+    <!-- 顶部操作 -->
+    <t-card :bordered="false">
+      <template #title>
+        <t-space :size="10" align="center">
+          <span>全局看板</span>
+          <t-tag variant="light" size="small" theme="primary">可见范围内 {{ agents.length }} 台</t-tag>
+        </t-space>
+      </template>
+      <template #actions>
+        <t-space :size="12" align="center">
+          <span class="dim" style="font-size: 12px">最近刷新 {{ lastRefresh }}</span>
+          <t-button theme="primary" :loading="loading" @click="fetchAll">刷新</t-button>
+        </t-space>
+      </template>
+
+      <!-- 空态：无可见主机 -->
+      <t-empty v-if="!loading && agents.length === 0" description="暂无可见主机：请联系管理员在「资产管理」中将主机分配给您（责任人）或归属您的部门" />
+    </t-card>
+
+    <!-- Row1：统计卡片 -->
+    <t-row v-if="agents.length" :gutter="12" style="margin-top: 12px">
+      <t-col v-for="c in statCards" :key="c.label" :span="2">
+        <t-card :bordered="false" class="stat-card">
+          <div class="stat-num" :style="{ color: c.color }">{{ c.value }}</div>
+          <div class="stat-label">{{ c.label }}</div>
+          <div class="stat-sub dim">{{ c.sub }}</div>
+        </t-card>
+      </t-col>
+    </t-row>
+
+    <!-- Row2：资源聚合 -->
+    <t-row v-if="agents.length" :gutter="12" style="margin-top: 12px">
+      <t-col v-for="r in resourceCards" :key="r.label" :span="3">
+        <t-card :bordered="false" class="res-card">
+          <div class="res-head">
+            <span class="res-title">{{ r.label }}</span>
+            <span class="res-val" :style="{ color: r.color }">{{ r.text }}</span>
+          </div>
+          <t-progress :percentage="r.pct" :color="r.color" :label="false" :stroke-width="8" style="margin-top: 14px" />
+          <div class="dim res-sub">{{ r.sub }}</div>
+        </t-card>
+      </t-col>
+    </t-row>
+
+    <!-- Row3：分布环形图 -->
+    <t-row v-if="agents.length" :gutter="12" style="margin-top: 12px">
+      <t-col v-for="d in distCharts" :key="d.key" :span="3">
+        <t-card :bordered="false" :title="d.title">
+          <div :ref="(el: any) => (chartEls[d.key] = el)" class="dist-chart"></div>
+        </t-card>
+      </t-col>
+    </t-row>
+
+    <!-- Row4：Top 资源 + 最近动态 -->
+    <t-row v-if="agents.length" :gutter="12" style="margin-top: 12px">
+      <t-col :span="6">
+        <t-card :bordered="false" title="资源占用 Top 5（按 CPU）">
+          <template #actions>
+            <t-link theme="primary" hover="color" @click="$router.push('/monitor/agents')">主机列表</t-link>
+          </template>
+          <t-table :data="topAgents" :columns="topColumns" row-key="agent_id" size="small" hover @row-click="goDetail">
+            <template #host="{ row }">
+              <span class="top-host">{{ row.remark || row.hostname }}</span>
+            </template>
+            <template #cpu="{ row }">
+              <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.cpu_percent || 0))" :color="pctColor(row.last_metrics?.cpu_percent)" size="small" :label="false" style="width: 90px" />
+              <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.cpu_percent ?? 0).toFixed(1) }}</span>
+            </template>
+            <template #mem="{ row }">
+              <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.mem_percent || 0))" :color="pctColor(row.last_metrics?.mem_percent)" size="small" :label="false" style="width: 90px" />
+              <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.mem_percent ?? 0).toFixed(1) }}</span>
+            </template>
+            <template #disk="{ row }">
+              <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.disk_percent || 0))" :color="pctColor(row.last_metrics?.disk_percent)" size="small" :label="false" style="width: 90px" />
+              <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.disk_percent ?? 0).toFixed(1) }}</span>
+            </template>
+          </t-table>
+        </t-card>
+      </t-col>
+      <t-col :span="6">
+        <t-card :bordered="false" title="最近上下线动态">
+          <template #actions>
+            <t-tag v-if="history.length" variant="outline" size="small">累计离线 {{ ov.offline_total || 0 }} 次</t-tag>
+          </template>
+          <t-list v-if="history.length" :split="false" size="small">
+            <div v-for="(h, i) in history.slice(0, 10)" :key="i" class="hist-item">
+              <t-tag :theme="h.kind === 'online' ? 'success' : 'danger'" variant="light" size="small" style="width: 44px; text-align: center">
+                {{ h.kind === 'online' ? '上线' : '离线' }}
+              </t-tag>
+              <span class="hist-host">{{ h.hostname }}</span>
+              <span class="dim hist-info">
+                {{ fmtTime(h.at) }}
+                <template v-if="h.kind === 'offline' && h.duration_s">· 在线 {{ fmtDuration(h.duration_s) }}</template>
+              </span>
+            </div>
+          </t-list>
+          <t-empty v-else description="暂无上下线记录" />
+        </t-card>
+      </t-col>
+    </t-row>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, nextTick } from 'vue';
+import { useRouter } from 'vue-router';
+import { MessagePlugin } from 'tdesign-vue-next';
+import type { PrimaryTableCol } from 'tdesign-vue-next';
+import * as echarts from 'echarts';
+
+import {
+  listAgents, listAlerts, listHistory, listOrgs, getStatsOverview,
+  type Agent, type HistEvent, type OrgUnit,
+} from '@/api/agent';
+
+const router = useRouter();
+const agents = ref<Agent[]>([]);
+const ov = ref<Record<string, number>>({});
+const history = ref<HistEvent[]>([]);
+const alertsOpen = ref(0);
+const orgs = ref<OrgUnit[]>([]);
+const loading = ref(false);
+const lastRefresh = ref('-');
+let timer: number | undefined;
+
+const PALETTE = ['#0052D9', '#2BA471', '#E37318', '#8E4EC6', '#D9494B', '#029CD4', '#BBB813', '#4A3B7B'];
+
+const orgName = (id?: string) => (id ? orgs.value.find((o) => o.id === id)?.name || id : '');
+
+async function fetchAll() {
+  loading.value = true;
+  try {
+    const [as, o, hi, al, os] = await Promise.all([
+      listAgents(),
+      getStatsOverview().catch(() => ({} as Record<string, number>)),
+      listHistory('', 30).catch(() => [] as HistEvent[]),
+      listAlerts().catch(() => [] as any[]),
+      listOrgs().catch(() => [] as OrgUnit[]),
+    ]);
+    agents.value = as || [];
+    ov.value = o || {};
+    history.value = hi || [];
+    alertsOpen.value = ((al as any[]) || []).length;
+    orgs.value = os || [];
+    lastRefresh.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    await nextTick();
+    renderCharts();
+  } catch (e: any) {
+    MessagePlugin.error(e?.message || '加载看板失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+// ---------- 统计卡 ----------
+const statCards = computed(() => {
+  const o = ov.value || {};
+  const online = o.online ?? agents.value.filter((a) => a.online && !a.discovered).length;
+  const offline = o.offline ?? agents.value.filter((a) => !a.online && !a.discovered).length;
+  const pending = o.pending ?? agents.value.filter((a) => !!a.discovered).length;
+  const avail = o.availability ?? 0;
+  return [
+    { label: '主机总数', value: agents.value.length, color: 'var(--td-brand-color)', sub: `已接入 ${agents.value.length - pending} 台` },
+    { label: '在线', value: online, color: '#2BA471', sub: online + offline > 0 ? `占比 ${Math.round((online / (online + offline)) * 100)}%` : '-' },
+    { label: '离线', value: offline, color: '#D9494B', sub: `累计离线 ${o.offline_total || 0} 次` },
+    { label: '待接入', value: pending, color: '#E37318', sub: pending ? '等待 agent 连接' : '无待接入' },
+    { label: '未恢复告警', value: alertsOpen.value, color: alertsOpen.value > 0 ? '#D9494B' : '#2BA471', sub: alertsOpen.value > 0 ? '需关注' : '一切正常' },
+    { label: '可用率', value: `${avail}%`, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入' },
+  ];
+});
+
+// ---------- 资源聚合 ----------
+function pctColor(v?: number): string {
+  if (v == null) return 'var(--td-brand-color)';
+  if (v >= 85) return '#D9494B';
+  if (v >= 70) return '#E37318';
+  return '#2BA471';
+}
+const resourceCards = computed(() => {
+  const o = ov.value || {};
+  const online = agents.value.filter((a) => a.online && !a.discovered);
+  const mk = (label: string, key: string, unit = '') => {
+    const v = Number(o[key] || 0);
+    const isPct = !unit;
+    return {
+      label,
+      pct: isPct ? Math.min(100, Math.round(v)) : 0,
+      text: isPct ? `${v.toFixed(1)}%` : `${v.toFixed(0)}${unit}`,
+      color: isPct ? pctColor(v) : 'var(--td-brand-color)',
+      sub: `在线主机 ${online.length} 台·平均值`,
+    };
+  };
+  return [
+    mk('平均 CPU 使用率', 'avg_cpu'),
+    mk('平均内存使用率', 'avg_mem'),
+    mk('平均磁盘使用率', 'avg_disk'),
+    mk('平均网络延迟', 'avg_latency', 'ms'),
+  ];
+});
+
+// ---------- 分布图 ----------
+const distCharts = [
+  { key: 'os', title: '系统分布' },
+  { key: 'ver', title: 'Agent 版本分布' },
+  { key: 'env', title: '环境分布（CMDB）' },
+  { key: 'owner', title: '责任人分布（CMDB）' },
+];
+// 函数 ref 收集图表容器（v-for 字符串 ref 会填充数组，故用函数式）
+const chartEls: Record<string, HTMLElement | undefined> = {};
+
+function distData(pick: (a: Agent) => string | undefined): { name: string; value: number }[] {
+  const m = new Map<string, number>();
+  for (const a of agents.value) {
+    const k = pick(a) || '未标注';
+    m.set(k, (m.get(k) || 0) + 1);
+  }
+  return Array.from(m, ([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+}
+
+const chartInstances: echarts.ECharts[] = [];
+function renderCharts() {
+  const data: Record<string, { name: string; value: number }[]> = {
+    os: distData((a) => a.os_version || a.os),
+    ver: distData((a) => `v${a.version}`),
+    env: distData((a) => a.asset?.env),
+    owner: distData((a) => a.asset?.owner || 'admin'),
+  };
+  for (const key of Object.keys(data)) {
+    const el = chartEls[key];
+    if (!el) continue;
+    let inst: echarts.ECharts | undefined = (el as any).__ec;
+    if (!inst) {
+      inst = echarts.init(el);
+      (el as any).__ec = inst;
+      chartInstances.push(inst);
+    }
+    inst.setOption({
+      tooltip: { trigger: 'item', formatter: '{b}: {c} 台（{d}%）' },
+      legend: { bottom: 0, type: 'scroll', icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 11 } },
+      color: PALETTE,
+      series: [{
+        type: 'pie',
+        radius: ['42%', '68%'],
+        center: ['50%', '44%'],
+        label: { show: false },
+        emphasis: { label: { show: true, formatter: '{b}\n{c} 台', fontSize: 12 } },
+        data: data[key],
+      }],
+    });
+  }
+}
+
+// ---------- Top 资源 ----------
+const topAgents = computed(() =>
+  [...agents.value]
+    .filter((a) => a.online && !a.discovered)
+    .sort((x, y) => (y.last_metrics?.cpu_percent || 0) - (x.last_metrics?.cpu_percent || 0))
+    .slice(0, 5),
+);
+const topColumns: PrimaryTableCol[] = [
+  { colKey: 'host', title: '主机', width: 150, ellipsis: true },
+  { colKey: 'cpu', title: 'CPU %', width: 170 },
+  { colKey: 'mem', title: '内存 %', width: 170 },
+  { colKey: 'disk', title: '磁盘 %', width: 170 },
+];
+function goDetail(row: any) {
+  router.push(`/monitor/detail/${encodeURIComponent(row.agent_id)}`);
+}
+
+// ---------- 时间格式 ----------
+function fmtTime(at: number): string {
+  const d = new Date(at);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+function fmtDuration(s: number): string {
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.round(s / 60)}m`;
+  return `${(s / 3600).toFixed(1)}h`;
+}
+
+onMounted(() => {
+  fetchAll();
+  timer = window.setInterval(fetchAll, 30000);
+});
+onUnmounted(() => {
+  if (timer) window.clearInterval(timer);
+  chartInstances.forEach((c) => c.dispose());
+});
+</script>
+
+<style scoped>
+.dim {
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
+.stat-card :global(.t-card__body) {
+  padding: 14px 18px;
+}
+.stat-num {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 34px;
+  font-variant-numeric: tabular-nums;
+}
+.stat-label {
+  font-size: 13px;
+  margin-top: 4px;
+  color: var(--td-text-color-primary);
+}
+.stat-sub {
+  margin-top: 2px;
+}
+.res-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.res-title {
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+}
+.res-val {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.res-sub {
+  margin-top: 6px;
+}
+.dist-chart {
+  height: 220px;
+}
+.top-host {
+  cursor: pointer;
+  color: var(--td-brand-color);
+}
+.hist-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  line-height: 20px;
+}
+.hist-host {
+  font-size: 13px;
+  min-width: 90px;
+}
+.hist-info {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.mono {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 12px;
+}
+</style>

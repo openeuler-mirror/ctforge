@@ -20,7 +20,7 @@ const defaultRouterList: Array<RouteRecordRaw> = [
   },
   {
     path: '/',
-    redirect: '/monitor/agents',
+    redirect: '/monitor/dashboard',
   },
 ];
 // 存放固定路由
