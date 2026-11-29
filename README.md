@@ -125,12 +125,12 @@ docker volume inspect ctforge_ctforge-certs
 
 ```bash
 # 1. 构建全部组件（前端、服务端、agent、ctforged、ctforgectl）
-#    注意：ctforged / ctforgectl 需要先生成 key，见下面 eBPF 守护进程安装
 make all
 
-# 2. 准备运行时目录与配置
+# 2. 准备运行时目录与配置（本机 agent 线程读合一 ctforge.cfg——agent 字段顶层扁平，
+#    见下方方式 B 的样例；旧版 kv 样例 ctforge-agent.conf.example 仍兼容）
 sudo mkdir -p /var/lib/ctforge /etc/ctforge
-sudo cp src/clients/ctforge-agent.conf.example /etc/ctforge/agent.conf
+sudo cp src/agent/ctforged/agent/ctforge-agent.conf.example /etc/ctforge/agent.conf
 
 # 3. 启动服务端（前台，Ctrl+C 退出）
 sudo ./src/server/bin/ctforge-server \
@@ -252,15 +252,14 @@ sudo journalctl -u ctforge-server -f
 > 或手动：
 
 ```bash
-# 0. （可选）如需在宿主机重新编译 ctforged，先生成 key：
-mkdir -p src/key/CTFORGED
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out src/key/CTFORGED/private.pem
-openssl pkey -in src/key/CTFORGED/private.pem -pubout -out src/key/CTFORGED/public.pem
-cd src/key && gcc -O2 -std=c99 -o user_sm2_test user_sm2_test.c -lssl -lcrypto && ./user_sm2_test
-cp sm2_signature.h CTFORGED/ && cd ../..
+# 0. 新版 ctforged 无编译期 key 依赖；签名密钥为运行时 PEM（可选，按需生成到 /etc/ctforge/）
+mkdir -p /etc/ctforge
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:SM2 -out /etc/ctforge/private.pem
+openssl pkey -in /etc/ctforge/private.pem -pubout -out /etc/ctforge/public.pem
 
-# 1. 构建并安装（装 ctforged + ctforged.service 到 /etc/systemd/system/）
-sudo make -C src/ctforged install
+# 1. 构建并安装（源码在 src/agent/ 下；装 cfg/service/ctforged/ctforgectl 等）
+make ctforged ctforgectl
+sudo make install
 
 # 2. 启用服务
 sudo systemctl daemon-reload
@@ -294,36 +293,45 @@ curl -fsSL http://<server-ip>:8080/api/deploy/script.sh | sudo sh
 | `--force-agent` | 强制重装 agent 二进制（用于版本升级） |
 
 > 一键脚本依赖服务端能提供 agent/ctforged 二进制：Docker 部署已内置（无需手动编译），
-> 裸机部署请先 `make agent` 并放到 `src/server/bin/ctforge-agent-amd64`（或 arm64），否则 `/download/agent` 返回 404。
+> 裸机部署请先 `make ctforged`（含内嵌 agent）并放到 `src/server/bin/`，否则 `/download/agent` 返回 404。
 
-**方式 B：手动安装**
+**方式 B：手动安装（合体形态：agent 内嵌于 ctforged，单进程单服务）**
 
 ```bash
-# 1. 下载 agent 二进制（从服务端）
-curl -fsSL http://<server-ip>:8080/download/agent?arch=amd64 -o /usr/local/bin/ctforge-agent
-chmod +x /usr/local/bin/ctforge-agent
+# 1. 下载合体二进制（从服务端；同一文件同时占位 agent 与 ctforged 端点名）
+curl -fsSL http://<server-ip>:8080/download/agent?arch=amd64 -o /usr/sbin/ctforged
+chmod 755 /usr/sbin/ctforged
 
-# 2. 创建配置
-cat > /etc/ctforge/agent.conf << 'EOF'
-server_host=<server-ip>
-server_port=9000
-token=<与 CTF_TOKEN 一致>
-use_tls=1
-metrics_interval=30
-heartbeat_interval=10
-log_level=1
+# 2. 创建配置（合一：daemon 与 agent 线程共用一份，agent 字段顶层扁平）
+mkdir -p /etc/ctforge /usr/share/ctforge/payload /var/log/ctforge
+cat > /etc/ctforge/ctforge.cfg << 'EOF'
+{
+    "listen": "unix:///usr/share/ctforge/ctforge.socket",
+    "payload_dir": "/usr/share/ctforge/payload",
+    "log_dir": "/var/log/ctforge",
+    "private_key": "/etc/ctforge/private.pem",
+    "public_key": "/etc/ctforge/public.pem",
+    "control_uids": [],
+    "server_host": "<server-ip>",
+    "server_port": 9000,
+    "token": "<与 CTF_TOKEN 一致>",
+    "use_tls": 1,
+    "metrics_interval": 30,
+    "heartbeat_interval": 10,
+    "log_level": 1
+}
 EOF
 
-# 3. 创建 systemd unit
-cat > /etc/systemd/system/ctforge-agent.service << 'EOF'
+# 3. 创建 systemd unit（无参数：daemon 与 agent 线程读同一份 /etc/ctforge/ctforge.cfg）
+cat > /etc/systemd/system/ctforged.service << 'EOF'
 [Unit]
-Description=CTForge Agent
+Description=CTForge Daemon (eBPF + embedded agent)
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/ctforge-agent -c /etc/ctforge/agent.conf
+ExecStart=/usr/sbin/ctforged
 Restart=always
 RestartSec=10
 
@@ -333,7 +341,7 @@ EOF
 
 # 4. 启动
 systemctl daemon-reload
-systemctl enable --now ctforge-agent
+systemctl enable --now ctforged
 ```
 
 **Agent 配置项说明：**
@@ -383,14 +391,18 @@ ctforge/
     │   ├── cmd/server/  # 入口
     │   ├── internal/    # 20 个内部模块
     │   └── Dockerfile   # 多阶段构建镜像
-    ├── clients/         # C Agent（采集 + 命令执行 + ctforge 桥接）
-    │   ├── src/ctforge.c # eBPF 桥接模块
-    │   └── include/
+    ├── agent/           # C 侧统一组件目录（源码自 feature 树同步）
+    │   ├── ctforged/    # eBPF 守护进程 + 内嵌 agent 线程
+    │   │   └── agent/   # 原 clients 的 18 个 agent 模块（已合体，无独立产物）
+    │   ├── ctforgectl/  # 本地管理 CLI
+    │   ├── common/      # daemon 公共库（config/log/tools/signature）
+    │   ├── include/     # daemon 头文件
+    │   ├── libbpf/      # patched libbpf（per-program 签名验证）
+    │   ├── ctforge-signer/ # 签名/密钥工具链（构建宿主用）
+    │   ├── payload-ebpf/   # 38 个 eBPF payload 模块
+    │   ├── payload-kmod/   # 内核模块 payload
+    │   └── Makefile     # C 侧子树构建入口
     ├── frontend/        # Vue3 Web 控制台
-    ├── ctforged/        # eBPF 守护进程
-    ├── ctforgectl/      # 本地管理 CLI
-    ├── payload/         # eBPF payload 模块
-    ├── key/             # SM2 密钥生成
     ├── configs/         # 配置文件
     └── scripts/         # systemd service 文件
 ```
@@ -398,8 +410,9 @@ ctforge/
 ## 部署架构
 
 ```
-浏览器 ──HTTPS──► ctforge-server ──TCP/TLS──► ctforge-agent ──JSON-RPC──► ctforged(eBPF)
-                      │
+浏览器 ──HTTPS──► ctforge-server ──TCP/TLS──► ctforged(eBPF daemon + 内嵌 agent 线程)
+                      │                        └─ 进程内线程 ──► agent 模块（采集/终端/发现）
+                      │                        └─ unix socket 自连 ──► JSON-RPC（insmod/lsmod/…）
                       ├─ :8080  Web 控制台 + REST API + WebSocket
                       ├─ :9000  Agent 控制通道（TLS）
                       ├─ :9001  UDP 局域网发现
