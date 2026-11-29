@@ -1,14 +1,56 @@
 <template>
-  <t-card title="主机列表" :bordered="false">
+  <t-card :bordered="false">
+    <template #title>
+      <t-space :size="10" align="center">
+        <span>主机列表</span>
+        <t-tag v-if="searching" variant="light" size="small" theme="primary">
+          {{ filteredAgents.length }}/{{ agents.length }} 台
+        </t-tag>
+      </t-space>
+    </template>
     <template #actions>
-      <t-button theme="primary" :loading="loading" @click="fetchData">刷新</t-button>
+      <t-space :size="8" align="center" break-line>
+        <!-- 在线状态快捷筛选 -->
+        <t-radio-group v-model="statusFilter" variant="default-filled" size="small">
+          <t-radio-button value="all">全部 {{ countBy.all }}</t-radio-button>
+          <t-radio-button value="online">在线 {{ countBy.online }}</t-radio-button>
+          <t-radio-button value="offline">离线 {{ countBy.offline }}</t-radio-button>
+          <t-radio-button value="discovered">待接入 {{ countBy.discovered }}</t-radio-button>
+        </t-radio-group>
+        <!-- 多维度检索：维度选择 + 关键字 -->
+        <t-select v-model="searchField" class="search-field" :borderless="false">
+          <t-option value="all" label="全部" />
+          <t-option value="hostname" label="主机名" />
+          <t-option value="ip" label="IP" />
+          <t-option value="machineid" label="MachineID" />
+          <t-option value="os" label="系统" />
+          <t-option value="arch" label="架构" />
+          <t-option value="version" label="版本" />
+          <t-option value="owner" label="责任人" />
+          <t-option value="env" label="环境" />
+        </t-select>
+        <t-input
+          v-model="keyword"
+          clearable
+          :placeholder="searchPlaceholder"
+          class="search-input"
+          @clear="keyword = ''"
+        >
+          <template #suffix>
+            <t-icon name="search" style="color: var(--td-text-color-placeholder)" />
+          </template>
+        </t-input>
+        <t-button theme="primary" :loading="loading" @click="fetchData">刷新</t-button>
+      </t-space>
     </template>
     <t-table
-      :data="agents"
+      :data="filteredAgents"
       :columns="columns"
       :loading="loading"
       row-key="agent_id"
       hover
+      :expanded-row-keys="expandedKeys"
+      @expand-change="onExpandChange"
       @row-click="onRowClick"
     >
       <template #hostname="{ row }">
@@ -23,12 +65,18 @@
           <span class="os-cell">{{ osDisplay(row) }}</span>
         </t-tooltip>
       </template>
+      <template #machineid="{ row }">
+        <span v-if="row.machineid" class="mono machineid" :title="row.machineid" @click.stop="copyMachineid(row)">{{ shortMachineid(row) }}</span>
+        <span v-else class="dim">-</span>
+      </template>
       <template #online="{ row }">
         <t-tag v-if="row.online" theme="success" variant="light">在线</t-tag>
         <t-tooltip v-else-if="row.discovered" content="局域网发现的主机，尚未接入控制通道">
           <t-tag theme="warning" variant="light">待接入</t-tag>
         </t-tooltip>
-        <t-tag v-else theme="default" variant="light">离线</t-tag>
+        <t-tooltip v-else :content="`最后在线 ${formatTime(row.last_seen)}`">
+          <t-tag theme="default" variant="light">离线</t-tag>
+        </t-tooltip>
       </template>
       <template #metrics="{ row }">
         <template v-if="row.last_heartbeat">
@@ -59,23 +107,6 @@
           ></span>
         </div>
       </template>
-      <template #latency="{ row }">
-        <span v-if="row.online && row.latency_ms != null" :class="latencyClass(row.latency_ms)">
-          {{ row.latency_ms.toFixed(0) }}ms
-        </span>
-        <span v-else>-</span>
-      </template>
-      <template #net="{ row }">
-        <div v-if="row.online && (row.net_rx_rate || row.net_tx_rate)" class="net-cell">
-          <span class="net-rx">↓{{ formatRate(row.net_rx_rate) }}</span>
-          <span class="net-tx">↑{{ formatRate(row.net_tx_rate) }}</span>
-        </div>
-        <span v-else-if="row.online && row.net_conns" class="net-conn">{{ row.net_conns }} 连接</span>
-        <span v-else>-</span>
-      </template>
-      <template #last_seen="{ row }">
-        {{ formatTime(row.last_seen) }}
-      </template>
       <template #op="{ row }">
         <t-space v-if="row.discovered && !row.online" break-line>
           <span class="discover-hint">等待 agent 连接</span>
@@ -86,55 +117,243 @@
           </t-button>
         </t-dropdown>
       </template>
+
+      <!-- 行内展开：解锁被折叠的信息（标识/系统/运行）+ 常见快捷操作 -->
+      <template #expanded-row="{ row }">
+        <div class="expand-panel" @click.stop>
+          <div class="expand-row">
+            <div class="expand-label">标识</div>
+            <div class="expand-content">
+              <span class="expand-item">
+                <span class="expand-k">MachineID</span>
+                <span class="mono expand-mid" :title="row.machineid">{{ row.machineid || '-' }}</span>
+                <t-link v-if="row.machineid" theme="primary" hover="color" size="small" @click.stop="copyText(row.machineid, 'MachineID')">复制</t-link>
+              </span>
+              <span v-if="row.agent_id && row.agent_id !== row.machineid" class="expand-item"><span class="expand-k">AgentID</span><span class="mono expand-mid">{{ row.agent_id }}</span></span>
+              <span class="expand-item"><span class="expand-k">架构</span>{{ row.arch || '-' }}</span>
+              <span class="expand-item"><span class="expand-k">版本</span>{{ row.version || '-' }}</span>
+            </div>
+          </div>
+          <div class="expand-row">
+            <div class="expand-label">系统</div>
+            <div class="expand-content">
+              <span class="expand-item">{{ osTooltip(row) || '-' }}</span>
+            </div>
+          </div>
+          <div class="expand-row">
+            <div class="expand-label">资产</div>
+            <div class="expand-content">
+              <span class="expand-item">
+                <span class="expand-k">责任人</span>
+                <t-tag
+                  :theme="assetOwner(row) === 'admin' ? 'warning' : 'primary'"
+                  variant="light"
+                  size="small"
+                >{{ assetOwner(row) }}</t-tag>
+              </span>
+              <span class="expand-item">
+                <span class="expand-k">归属部门</span>{{ assetOrg(row) || '-' }}
+              </span>
+              <span class="expand-item">
+                <span class="expand-k">环境</span>{{ row.asset?.env || '-' }}
+              </span>
+              <span v-if="isAdmin" class="expand-item dim" style="margin-left: auto">资产归属在「资产管理」页维护</span>
+            </div>
+          </div>
+          <div class="expand-row">
+            <div class="expand-label">运行</div>
+            <div class="expand-content">
+              <span class="expand-item"><span class="expand-k">延迟</span>{{ row.online && row.latency_ms != null ? row.latency_ms.toFixed(0) + 'ms' : '-' }}</span>
+              <span class="expand-item"><span class="expand-k">网络</span>{{ netSummary(row) }}</span>
+              <span class="expand-item"><span class="expand-k">心跳</span>{{ hbTitle(row) }}</span>
+              <span class="expand-item"><span class="expand-k">最后在线</span>{{ formatTime(row.last_seen) }}</span>
+            </div>
+          </div>
+          <div v-if="!(row.discovered && !row.online)" class="expand-row">
+            <div class="expand-label">操作</div>
+            <div class="expand-content">
+              <t-space :size="4" :break-line="false">
+                <t-button size="small" variant="text" theme="primary" @click.stop="goDetail(row)">详情</t-button>
+                <t-button v-if="perm.terminal" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="goTerminal(row)">终端</t-button>
+                <t-button v-if="perm.files" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="goFiles(row)">文件</t-button>
+                <t-button v-if="perm.config" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="goConfig(row)">配置</t-button>
+                <t-button size="small" variant="text" theme="primary" @click.stop="onSetRemark(row)">备注</t-button>
+                <t-button v-if="perm.upgrade" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="onRemoteUpgrade(row)">升级</t-button>
+                <t-dropdown
+                  v-if="moreMenuOptions(row).length"
+                  trigger="click"
+                  :options="moreMenuOptions(row)"
+                  @click="(v: any) => onOpMenuClick(v, row)"
+                >
+                  <t-button size="small" variant="text" theme="default" @click.stop>更多<t-icon name="chevron-down" size="12px" /></t-button>
+                </t-dropdown>
+              </t-space>
+            </div>
+          </div>
+          <div v-else class="expand-row">
+            <div class="expand-label">操作</div>
+            <div class="expand-content"><span class="discover-hint">等待 agent 连接后可操作</span></div>
+          </div>
+        </div>
+      </template>
     </t-table>
   </t-card>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
-import { http, listAgents, type Agent } from '@/api/agent';
+import { http, listAgents, listOrgs, type Agent, type OrgUnit } from '@/api/agent';
+import { getRole, hasPerm } from '@/utils/auth';
 
 const router = useRouter();
+const isAdmin = computed(() => getRole() === 'admin');
+// 行内操作权限点：终端/文件/配置+改IP/升级+卸载/删除（离线主机移除仅管理员）
+const perm = {
+  terminal: hasPerm('agent.terminal'),
+  files: hasPerm('agent.file.view'),
+  config: hasPerm('agent.file.edit'),
+  upgrade: hasPerm('agent.upgrade'),
+  delete: hasPerm('system.all'),
+};
+
+// 组织架构（资产归属部门名称展示）
+const orgs = ref<OrgUnit[]>([]);
+function assetOrg(row: Agent): string {
+  const id = row.asset?.org_id;
+  if (!id) return '';
+  return orgs.value.find((o) => o.id === id)?.name || id;
+}
+function assetOwner(row: Agent): string {
+  return row.asset?.owner || 'admin';
+}
 const agents = ref<Agent[]>([]);
 const loading = ref(false);
 let timer: number | undefined;
 
-const columns: PrimaryTableCol[] = [
-  { colKey: 'online', title: '状态', width: 80 },
+/** ==================== 多维度检索 ==================== */
+
+// 在线状态快捷筛选：all/online/offline/discovered
+const statusFilter = ref('all');
+// 检索维度与关键字
+const searchField = ref('all');
+const keyword = ref('');
+
+const SEARCH_FIELDS: Record<string, string> = {
+  all: '主机名 / IP / MachineID / 系统 / 责任人',
+  hostname: '主机名或备注',
+  ip: 'IP 地址',
+  machineid: 'MachineID（全量或片段）',
+  os: '操作系统',
+  arch: 'CPU 架构',
+  version: 'agent 版本',
+  owner: '责任人（CMDB）',
+  env: '环境（CMDB）',
+};
+const searchPlaceholder = computed(() => `搜索${SEARCH_FIELDS[searchField.value] || ''}`);
+
+const countBy = computed(() => ({
+  all: agents.value.length,
+  online: agents.value.filter((a) => a.online).length,
+  offline: agents.value.filter((a) => !a.online && !a.discovered).length,
+  discovered: agents.value.filter((a) => !!a.discovered).length,
+}));
+
+/** 维度匹配（大小写不敏感，MachineID 支持 hex 片段） */
+function fieldMatch(a: Agent, field: string, kw: string): boolean {
+  const k = kw.toLowerCase();
+  const has = (v?: string) => !!v && v.toLowerCase().includes(k);
+  switch (field) {
+    case 'hostname': return has(a.hostname) || has(a.remark) || has(a.name);
+    case 'ip': return has(a.ip);
+    case 'machineid': return has(a.machineid) || has(a.agent_id);
+    case 'os': return has(a.os) || has(a.os_version) || has(a.kernel);
+    case 'arch': return has(a.arch);
+    case 'version': return has(a.version);
+    case 'owner': return has(a.asset?.owner);
+    case 'env': return has(a.asset?.env);
+    // 全部：常用维度一次搜
+    case 'all':
+    default:
+      return has(a.hostname) || has(a.remark) || has(a.name) || has(a.ip)
+        || has(a.machineid) || has(a.agent_id) || has(a.os) || has(a.os_version)
+        || has(a.arch) || has(a.version) || has(a.asset?.owner) || has(a.asset?.env);
+  }
+}
+
+/** 是否处于检索状态（过滤是否生效） */
+const searching = computed(() => statusFilter.value !== 'all' || keyword.value.trim() !== '');
+
+// 检索条件变化时清理被过滤掉的展开行
+watch([keyword, searchField, statusFilter], () => {
+  const visible = new Set(filteredAgents.value.map((a) => a.agent_id));
+  expandedKeys.value = expandedKeys.value.filter((k) => visible.has(String(k)));
+});
+
+/** 检索结果：状态筛选 + 维度关键字（前端过滤，10s 轮询数据自动刷新结果） */
+const filteredAgents = computed<Agent[]>(() => {
+  let out = agents.value;
+  const st = statusFilter.value;
+  if (st === 'online') out = out.filter((a) => a.online);
+  else if (st === 'offline') out = out.filter((a) => !a.online && !a.discovered);
+  else if (st === 'discovered') out = out.filter((a) => !!a.discovered);
+  const kw = keyword.value.trim();
+  if (kw) out = out.filter((a) => fieldMatch(a, searchField.value, kw));
+  return out;
+});
+
+/** ==================== 表格与展开 ==================== */
+
+/** 固定精简列（次要信息折叠进行内展开面板：架构/延迟/网络/版本/最后在线等） */
+const columns: PrimaryTableCol[] = [  { colKey: 'online', title: '状态', width: 80 },
   { colKey: 'hostname', title: '主机名/备注', width: 200, ellipsis: true },
+  { colKey: 'machineid', title: 'MachineID', width: 150 },
   { colKey: 'ip', title: 'IP', width: 130 },
   { colKey: 'os', title: '系统', width: 200, ellipsis: true },
-  { colKey: 'arch', title: '架构', width: 90 },
   { colKey: 'metrics', title: '资源', width: 200 },
   { colKey: 'load', title: '负载(1m)', width: 90 },
-  { colKey: 'latency', title: '延迟', width: 80 },
   { colKey: 'hb', title: '心跳', width: 110 },
-  { colKey: 'net', title: '网络', width: 140 },
-  { colKey: 'version', title: '版本', width: 80 },
-  { colKey: 'last_seen', title: '最后在线', width: 150 },
   { colKey: 'op', title: '操作', width: 170, fixed: 'right' },
 ];
 
-/** 操作菜单选项 */
+/** 行内展开（解锁/折叠）：当前展开的行 */
+const expandedKeys = ref<Array<string | number>>([]);
+
+function onExpandChange(keys: Array<string | number>) {
+  expandedKeys.value = keys;
+}
+
+/** 展开面板「更多」菜单：主操作之外的补充（改IP/卸载/删除按在线状态过滤） */
+function moreMenuOptions(row: any) {
+  const more: { content: string; value: string }[] = [];
+  if (row.online) {
+    if (perm.config) more.push({ content: '改IP', value: 'changeIP' });
+    if (perm.upgrade) more.push({ content: '卸载', value: 'uninstall' });
+  } else {
+    if (perm.delete) more.push({ content: '删除', value: 'delete' });
+  }
+  return more;
+}
+
+/** 操作菜单选项（按当前用户权限点过滤：终端/文件/配置/改IP/升级/卸载/删除） */
 function opMenuOptions(row: any) {
   const base = [
     { content: '详情', value: 'detail' },
     { content: '备注', value: 'remark' },
-    { content: '终端', value: 'terminal' },
-    { content: '文件', value: 'files' },
-    { content: '配置', value: 'config' },
-    { content: '改IP', value: 'changeIP' },
-    { content: '升级', value: 'upgrade' },
-    { content: '卸载', value: 'uninstall' },
   ];
+  if (perm.terminal) base.push({ content: '终端', value: 'terminal' });
+  if (perm.files) base.push({ content: '文件', value: 'files' });
+  if (perm.config) base.push({ content: '配置', value: 'config' });
+  if (perm.config) base.push({ content: '改IP', value: 'changeIP' });
+  if (perm.upgrade) base.push({ content: '升级', value: 'upgrade' });
+  if (perm.upgrade) base.push({ content: '卸载', value: 'uninstall' });
   // 离线主机支持直接删除（从服务端移除，不再出现在列表中）
   if (!row.online) {
-    base.push({ content: '删除', value: 'delete' });
+    if (perm.delete) base.push({ content: '删除', value: 'delete' });
   }
   return base;
 }
@@ -231,12 +450,6 @@ function hbTitle(row: any) {
   return `最近心跳 ${ago}s 前，共 ${hist.length} 条记录`;
 }
 
-function latencyClass(ms: number) {
-  if (ms < 50) return 'lat-ok';
-  if (ms < 200) return 'lat-mid';
-  return 'lat-bad';
-}
-
 function formatRate(bps?: number) {
   if (bps == null || bps === 0) return '0';
   if (bps > 1024 * 1024) return (bps / 1024 / 1024).toFixed(1) + 'M/s';
@@ -245,8 +458,37 @@ function formatRate(bps?: number) {
 }
 
 /** 系统显示：优先详细版本，否则降级 */
-function osDisplay(row: any): string {
-  const full = row.os_version;
+/** MachineID：主机唯一标识（机器级，重装 agent/改名不变），缩略展示点击复制 */
+function shortMachineid(row: any): string {
+  const m = row.machineid || '';
+  return m.length > 12 ? `${m.slice(0, 6)}…${m.slice(-4)}` : m;
+}
+
+function copyMachineid(row: any) {
+  copyText(row.machineid || '', 'MachineID');
+}
+
+/** 复制到剪贴板（展开面板/列内共用） */
+function copyText(text: string, label: string) {
+  if (!text) return;
+  navigator.clipboard?.writeText(text).then(
+    () => MessagePlugin.success(`${label} 已复制`),
+    () => MessagePlugin.error('复制失败'),
+  );
+}
+
+/** 展开面板「网络」摘要：↓上行 ↑下行 · 连接数 */
+function netSummary(row: any): string {
+  if (!row.online) return '-';
+  const parts: string[] = [];
+  if (row.net_rx_rate || row.net_tx_rate) {
+    parts.push(`↓${formatRate(row.net_rx_rate)} ↑${formatRate(row.net_tx_rate)}`);
+  }
+  if (row.net_conns) parts.push(`${row.net_conns} 连接`);
+  return parts.join(' · ') || '-';
+}
+
+function osDisplay(row: any): string {  const full = row.os_version;
   if (full) {
     // 从 "Fedora Linux 44 (Server Edition)" 提取 "Fedora 44 Server"
     const m = full.match(/^(Fedora|Ubuntu|CTyunOS|CentOS|Rocky|AlmaLinux|Debian|openSUSE|SLES|Alpine|Kylin|UOS|EulerOS|Anolis|OpenCloudOS)(?:\s+Linux)?\s*([\d.]+)?/i);
@@ -353,6 +595,8 @@ async function onRemoteUninstall(row: Agent) {
 onMounted(() => {
   fetchData();
   timer = window.setInterval(fetchData, 10000);
+  // 组织架构：资产归属部门名称展示（失败静默——展示降级为 ID）
+  listOrgs().then((os) => { orgs.value = os; }).catch(() => {});
 });
 onUnmounted(() => window.clearInterval(timer));
 </script>
@@ -400,19 +644,69 @@ onUnmounted(() => window.clearInterval(timer));
 .hb-cell.ok { background: #2ba471; }
 .hb-cell.miss { background: #e34d59; }
 .hb-cell.pending { background: #dcdcdc; }
-.lat-ok { color: #2ba471; }
-.lat-mid { color: #ed7b2f; }
-.lat-bad { color: #e34d59; }
-.net-cell {
+/* ---- 行内展开面板（解锁折叠信息 + 快捷操作） ---- */
+.expand-panel {
+  padding: 6px 8px 10px;
   display: flex;
   flex-direction: column;
-  font-size: 11px;
-  line-height: 16px;
+  gap: 8px;
 }
-.net-rx { color: #0594fa; }
-.net-tx { color: #00a870; }
-.net-conn {
+.expand-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.expand-label {
+  flex: none;
+  width: 40px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  padding-top: 4px;
+  line-height: 20px;
+}
+.expand-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  font-size: 13px;
+  min-width: 0;
+  line-height: 24px;
+}
+.expand-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.expand-k {
   font-size: 12px;
   color: var(--td-text-color-secondary);
+  white-space: nowrap;
+}
+.expand-mid {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  word-break: break-all;
+}
+.machineid {
+  font-family: 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.machineid:hover {
+  color: var(--td-brand-color);
+}
+.search-input {
+  width: 320px;
+}
+.search-field {
+  width: 108px;
+}
+.dim {
+  color: var(--td-text-color-placeholder);
 }
 </style>
