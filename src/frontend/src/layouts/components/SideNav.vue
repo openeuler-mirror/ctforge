@@ -11,7 +11,8 @@
     >
       <template #logo>
         <span v-if="showLogo" :class="`${prefix}-side-nav-logo-wrapper`" @click="goHome">
-          <component :is="getLogo()" :class="logoCls" />
+          <img class="side-nav-brand-logo" :src="logoUrl" alt="CTForge" />
+          <span v-if="!collapsed" class="side-nav-brand-name">CTForge</span>
         </span>
       </template>
       <menu-content :nav-data="menu" />
@@ -36,9 +37,8 @@ import type { PropType } from 'vue';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
-import AssetLogoFull from '@/assets/assets-logo-full.svg?component';
-import AssetLogo from '@/assets/assets-t-logo.svg?component';
 import { prefix } from '@/config/global';
+import logoUrl from '@/assets/ctforge-logo.svg?url';
 import { t } from '@/locales';
 import { getActive } from '@/router';
 import { useSettingStore } from '@/store';
@@ -122,14 +122,6 @@ const changeCollapsed = () => {
 const sideMode = computed(() => {
   return theme === 'dark';
 });
-const logoCls = computed(() => {
-  return [
-    `${prefix}-side-nav-logo-${collapsed.value ? 't' : 'tdesign'}-logo`,
-    {
-      [`${prefix}-side-nav-dark`]: sideMode.value,
-    },
-  ];
-});
 const versionCls = computed(() => {
   return [
     `version-container`,
@@ -179,12 +171,22 @@ onUnmounted(() => {
 });
 
 const goHome = () => {
-  router.push('/monitor/agents');
-};
-
-const getLogo = () => {
-  if (collapsed.value) return AssetLogo;
-  return AssetLogoFull;
+  router.push('/monitor/dashboard');
 };
 </script>
-<style lang="less" scoped></style>
+<style lang="less" scoped>
+.side-nav-brand-logo {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.side-nav-brand-name {
+  margin-left: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--td-text-color-primary);
+  white-space: nowrap;
+}
+</style>
