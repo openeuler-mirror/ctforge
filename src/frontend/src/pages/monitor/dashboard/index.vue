@@ -159,18 +159,24 @@
           <template #actions>
             <t-tag v-if="history.length" variant="outline" size="small">累计离线 {{ ov.offline_total || 0 }} 次</t-tag>
           </template>
-          <t-list v-if="history.length" :split="false" size="small">
-            <div v-for="(h, i) in history.slice(0, 10)" :key="i" class="hist-item">
-              <t-tag :theme="h.kind === 'online' ? 'success' : 'danger'" variant="light" size="small" style="width: 44px; text-align: center">
-                {{ h.kind === 'online' ? '上线' : '离线' }}
-              </t-tag>
-              <span class="hist-host">{{ h.hostname }}</span>
-              <span class="dim hist-info">
-                {{ fmtTime(h.at) }}
-                <template v-if="h.kind === 'offline' && h.duration_s">· 在线 {{ fmtDuration(h.duration_s) }}</template>
-              </span>
-            </div>
-          </t-list>
+          <t-timeline v-if="history.length" class="hist-timeline">
+            <t-timeline-item
+              v-for="(h, i) in history.slice(0, 10)"
+              :key="i"
+              :dot-color="h.kind === 'online' ? 'var(--td-success-color)' : 'var(--td-error-color)'"
+            >
+              <div class="hist-line">
+                <t-tag :theme="h.kind === 'online' ? 'success' : 'danger'" variant="light" size="small" style="width: 44px; text-align: center">
+                  {{ h.kind === 'online' ? '上线' : '离线' }}
+                </t-tag>
+                <span class="hist-host">{{ h.hostname }}</span>
+                <t-tooltip :content="dayjs(h.at).format('YYYY-MM-DD HH:mm:ss')" placement="top">
+                  <span class="dim hist-at">{{ dayjs(h.at).fromNow() }}</span>
+                </t-tooltip>
+                <span v-if="h.kind === 'offline' && h.duration_s" class="dim hist-dur">· 在线 {{ fmtDuration(h.duration_s) }}</span>
+              </div>
+            </t-timeline-item>
+          </t-timeline>
           <t-empty v-else description="暂无上下线记录" />
         </t-card>
       </t-col>
@@ -657,19 +663,24 @@ onUnmounted(() => {
   cursor: pointer;
   color: var(--td-brand-color);
 }
-.hist-item {
+.hist-timeline {
+  margin-top: 4px;
+}
+.hist-line {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 0;
+  padding: 2px 0;
   line-height: 20px;
 }
 .hist-host {
   font-size: 13px;
   min-width: 90px;
 }
-.hist-info {
-  margin-left: auto;
+.hist-at {
+  cursor: default;
+}
+.hist-dur {
   white-space: nowrap;
 }
 .mono {
