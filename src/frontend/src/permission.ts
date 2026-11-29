@@ -5,7 +5,7 @@ import { MessagePlugin } from 'tdesign-vue-next';
 
 import router from '@/router';
 import { getPermissionStore } from '@/store';
-import { clearAuth, getToken, hasValidLocalAuth } from '@/utils/auth';
+import { clearAuth, getToken, hasPerm, hasValidLocalAuth, loadPerms } from '@/utils/auth';
 
 NProgress.configure({ showSpinner: false });
 
@@ -15,7 +15,9 @@ router.beforeEach(async (to, from, next) => {
   NProgress.start();
 
   const permissionStore = getPermissionStore();
-  if (permissionStore.routers.length === 0) {
+  if (permissionStore.routers.length === 0 || loadPerms().length === 0) {
+    // 菜单初始化依赖权限点：/login 阶段（无 token）初始化过一次会得到空权限面，
+    // 登录成功后首次跳转必须重拉（/api/me/grant），否则 meta.perm 校验会把人误弹 403
     await permissionStore.initStaticRoutes();
   }
 
@@ -44,6 +46,14 @@ router.beforeEach(async (to, from, next) => {
   const required = (to.meta?.roles as string[] | undefined) ?? null;
   const role = localStorage.getItem('ctc_role') || 'viewer';
   if (required && !required.includes(role)) {
+    next({ path: '/result/403', replace: true });
+    NProgress.done();
+    return;
+  }
+
+  // 功能权限点校验：直接输 URL 访问无权限页面 → 403（菜单隐藏只是第一道防线）
+  const needPerm = (to.meta?.perm as string | undefined) ?? null;
+  if (needPerm && !hasPerm(needPerm)) {
     next({ path: '/result/403', replace: true });
     NProgress.done();
     return;
