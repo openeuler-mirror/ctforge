@@ -19,8 +19,8 @@
       <template #actions>
         <t-space>
           <t-button theme="primary" :loading="loading" @click="fetchAll">刷新</t-button>
-          <t-button theme="default" :disabled="!available" @click="openCreate">创建容器</t-button>
-          <t-button theme="default" :disabled="!available" @click="openCompose">Compose</t-button>
+          <t-button v-if="canOperate" theme="default" :disabled="!available" @click="openCreate">创建容器</t-button>
+          <t-button v-if="canOperate" theme="default" :disabled="!available" @click="openCompose">Compose</t-button>
         </t-space>
       </template>
 
@@ -54,12 +54,12 @@
             </template>
             <template #op="{ row }">
               <t-space break-line :size="4">
-                <t-link v-if="row.state !== 'running'" theme="success" hover="color" @click="doAction(row, 'start')">启动</t-link>
-                <t-link v-else theme="warning" hover="color" @click="doAction(row, 'stop')">停止</t-link>
-                <t-link theme="primary" hover="color" @click="doAction(row, 'restart')">重启</t-link>
+                <t-link v-if="canOperate && row.state !== 'running'" theme="success" hover="color" @click="doAction(row, 'start')">启动</t-link>
+                <t-link v-else-if="canOperate" theme="warning" hover="color" @click="doAction(row, 'stop')">停止</t-link>
+                <t-link v-if="canOperate" theme="primary" hover="color" @click="doAction(row, 'restart')">重启</t-link>
                 <t-link theme="primary" hover="color" @click="openInspect(row)">配置</t-link>
                 <t-link theme="primary" hover="color" @click="openLogs(row)">日志</t-link>
-                <t-link theme="danger" hover="color" @click="doAction(row, 'rm')">删除</t-link>
+                <t-link v-if="canOperate" theme="danger" hover="color" @click="doAction(row, 'rm')">删除</t-link>
               </t-space>
             </template>
           </t-table>
@@ -200,6 +200,7 @@ import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
+import { hasPerm } from '@/utils/auth';
 import { listAgents } from '@/api/agent';
 import {
   dockerAction, dockerLogs, listDockerContainers, listDockerImages, dockerInspect, dockerCreate, dockerCompose,
@@ -208,6 +209,8 @@ import {
 
 const route = useRoute();
 const currentAgent = ref<string>((route.query.agent as string) || '');
+// Docker 容器操作（启停/重启/删除/创建/Compose）需 agent.docker（页面 perm 仅 agent.view）
+const canOperate = hasPerm('agent.docker');
 const agents = ref<{ label: string; value: string }[]>([]);
 const loadingAgents = ref(false);
 const loading = ref(false);
