@@ -71,9 +71,23 @@ export const updateAccount = (name: string, data: { role?: string; disabled?: bo
 export const deleteAccount = (name: string) => http.delete(`/accounts/${name}`);
 export const listAudit = (limit = 200) => http.get<never, any[]>(`/audit?limit=${limit}`);
 
+// ---------- 登录审计 ----------
+// 管理员返回全局记录；普通用户服务端强制只返回本人记录
+export interface LoginAuditEntry {
+  time: string;
+  user: string;
+  event: 'login' | 'logout' | string;
+  ok: boolean;
+  reason?: string;
+  ip: string;
+  ua?: string;
+}
+export const listLoginAudit = (limit = 300) => http.get<never, LoginAuditEntry[]>(`/audit/logins?limit=${limit}`);
+
 // ---------- 主机 ----------
 export interface Agent {
   agent_id: string;
+  machineid?: string; // 主机唯一标识（机器级：OS machine-id 或首启生成，重装 agent/改名不变）
   name: string;
   hostname: string;
   ip: string;
@@ -102,6 +116,16 @@ export interface Agent {
   ctforge_message?: string; // ctforged 状态描述
   ctforge_at?: number;      // 上报时间戳
   net_conns?: number;
+  asset?: {
+    owner: string;
+    org_id?: string; // 归属部门（组织架构 OrgUnit.ID）
+    env?: string;
+    department?: string;
+    location?: string;
+    description?: string;
+    updated_at?: number;
+    updated_by?: string;
+  };
   last_heartbeat?: {
     timestamp: number;
     uptime_sec: number;
@@ -338,11 +362,18 @@ export interface PendingAgent {
 }
 
 export const listApprovals = () =>
-  http.get<never, { pending: PendingAgent[]; approved: number; rejected: PendingAgent[]; server_id: string }>(
+  http.get<never, { pending: PendingAgent[]; approved: number; rejected: PendingAgent[]; server_id: string; auto_approve?: boolean }>(
     '/approvals',
   );
 export const approveAgent = (id: string) => http.post(`/approvals/${id}/approve`);
 export const rejectAgent = (id: string) => http.post(`/approvals/${id}/reject`);
+
+// ---------- 全局设置（批准策略） ----------
+export interface GlobalSettings {
+  auto_approve: boolean;
+}
+export const getSettings = () => http.get<never, GlobalSettings>('/settings');
+export const setAutoApprove = (v: boolean) => http.put<never, GlobalSettings>('/settings', { auto_approve: v });
 
 // ---------- 部署 ----------
 export const getDeployInfo = () =>
@@ -475,6 +506,8 @@ export interface PermGroupDef { id: string; name: string; level: number; perms: 
 export interface MachineScope { all: boolean; groups?: string[]; agents?: string[] }
 export interface Grant {
   username: string;
+  /** 授权对象类型：'' / 'user' = 用户（username=用户名）；'group' = 用户组（username=组 ID） */
+  subject_type?: 'user' | 'group' | '';
   permissions: string[];
   scope: MachineScope;
   expires_at: number;
@@ -484,6 +517,17 @@ export interface Grant {
 }
 export interface AgentGroup {
   id: string; name: string; description?: string; agents: string[]; created_at?: number;
+}
+export interface UserGroup {
+  id: string; name: string; description?: string; members: string[]; created_at?: number;
+}
+export interface OrgUnit {
+  id: string;
+  name: string;
+  parent_id?: string; // 上级部门（空=顶级）
+  description?: string;
+  members: string[]; // 成员账户
+  created_at?: number;
 }
 
 export const getPermsMeta = () =>
@@ -496,6 +540,21 @@ export const listGrants = () => http.get<never, Grant[]>('/grants');
 export const getGrant = (u: string) => http.get<never, Grant>(`/grants/${u}`);
 export const saveGrant = (u: string, g: Partial<Grant>) => http.put(`/grants/${u}`, g);
 export const deleteGrant = (u: string) => http.delete(`/grants/${u}`);
+// 用户组（RBAC）：一组用户共享授权（组授权）
+export const listUserGroups = () => http.get<never, UserGroup[]>('/user-groups');
+export const createUserGroup = (g: Partial<UserGroup>) => http.post('/user-groups', g);
+export const updateUserGroup = (id: string, g: Partial<UserGroup>) => http.put(`/user-groups/${id}`, g);
+export const deleteUserGroup = (id: string) => http.delete(`/user-groups/${id}`);
+// 组授权（subject_type='group'）
+export const listGroupGrants = () => http.get<never, Grant[]>('/group-grants');
+export const getGroupGrant = (gid: string) => http.get<never, Grant>(`/group-grants/${gid}`);
+export const saveGroupGrant = (gid: string, g: Partial<Grant>) => http.put(`/group-grants/${gid}`, g);
+export const deleteGroupGrant = (gid: string) => http.delete(`/group-grants/${gid}`);
+// 组织架构（部门树）：主机归属部门 → 部门成员（含下级部门）默认可见该主机
+export const listOrgs = () => http.get<never, OrgUnit[]>('/orgs');
+export const createOrg = (o: Partial<OrgUnit>) => http.post('/orgs', o);
+export const updateOrg = (id: string, o: Partial<OrgUnit>) => http.put(`/orgs/${id}`, o);
+export const deleteOrg = (id: string) => http.delete(`/orgs/${id}`);
 export const getMyGrant = () =>
   http.get<never, { username: string; role: string; permissions: string[]; scope: MachineScope; expires_at: number; valid: boolean }>('/me/grant');
 
@@ -555,8 +614,10 @@ export const getStatsAgents = (hours = 24) => http.get<never, any[]>(`/stats/age
 export const getTopology = () => http.get<never, any>('/topology');
 
 // ---------- 远程升级 / 卸载 ----------
-export const remoteUpgrade = (id: string, url?: string, version?: string) =>
-  http.post(`/agents/${id}/upgrade`, { url, version });
+// url 缺省：服务端按 agent 架构自动指向 /download/agent?arch=（已发布版本优先）
+// 并自动补全 sha256 / version（发布版本或内置二进制的校验信息）
+export const remoteUpgrade = (id: string, url?: string, version?: string, sha256?: string) =>
+  http.post(`/agents/${id}/upgrade`, { url, version, sha256 });
 export const remoteUninstall = (id: string) => http.post(`/agents/${id}/remote-uninstall`);
 
 // ---------- 终端 ----------
