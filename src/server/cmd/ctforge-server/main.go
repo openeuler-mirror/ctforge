@@ -162,6 +162,16 @@ func main() {
 		persister.SaveAsync()
 		_ = persister.SaveUninstall()
 	}
+	// CMDB 资产等用户维护数据变更后的持久化（SetAsset 触发）
+	st.OnPersist = func() { persister.SaveAsync() }
+
+	// 全局设置（默认批准开关等，持久化到 settings.json）
+	settings := store.NewSettings(*dataDir + "/settings.json")
+	if err := settings.Load(); err != nil {
+		log.Printf("[ctforge-server] load settings: %v (use defaults)", err)
+	}
+	agentSrv.SetSettings(settings)
+	log.Printf("[ctforge-server] settings loaded: auto_approve=%v", settings.AutoApprove())
 
 	// 告警规则 + 通知
 	rulesMgr, err := rules.NewManager(*dataDir + "/rules.json")
@@ -268,7 +278,8 @@ func main() {
 		Engine: engine, Deploy: dep,
 		Perms: permsMgr, Hist: histMgr, PF: pfMgr,
 		AI: aiAnalyzer, AICfg: aiCfg,
-		DataDir: *dataDir,
+		DataDir:  *dataDir,
+		Settings: settings,
 	})
 
 	go func() {

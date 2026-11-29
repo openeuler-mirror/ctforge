@@ -1,4 +1,4 @@
-# ctforge 服务端镜像（多阶段构建：前端 → 服务端 → agent → 运行镜像）
+# ctforge 服务端镜像（多阶段构建：前端 → 服务端 → ctforged（含内嵌 agent） → 运行镜像）
 # 目标：docker compose up -d --build 后开箱即用，无需宿主机预编译
 
 # ---------- 前端 ----------
@@ -20,92 +20,40 @@ ENV GOPROXY="https://goproxy.cn,https://mirrors.aliyun.com/goproxy/,direct" \
     CGO_ENABLED=0
 RUN go mod download
 COPY src/server/ ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ctforge-server ./cmd/server
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ctforge-server ./cmd/ctforge-server
 
-# ---------- x86_64 agent（在 alpine 里静态编译，产物零依赖） ----------
-FROM alpine:3.20 AS agent-builder
-RUN apk add --no-cache gcc musl-dev openssl-dev openssl-libs-static zlib-static make
-WORKDIR /build
-COPY src/clients/ ./clients/
-# 直接用 gcc 编静态 agent（alpine 的 openssl-libs-static 提供 .a）
-# 关键：-lssl -lcrypto 要放在 -static 后面，且加 -lz 因为 libcrypto.a 依赖它
-RUN set -eux; \
-    cd clients/src; \
-    for f in *.c; do \
-        gcc -O2 -Wall -std=c11 -D_GNU_SOURCE -I../include -I/usr/include \
-            -c "$f" -o "${f%.c}.o"; \
-    done; \
-    cd ..; \
-    gcc -static -pthread -lutil -o ctforge-agent \
-        src/*.o -lssl -lcrypto -lz -ldl; \
-    ls -la ctforge-agent; \
-    ( ldd ctforge-agent || true ) 2>&1 | head -3
-
-# ---------- ctforged + ctforgectl（eBPF 守护进程，容器内静态编译） ----------
-# 静态链接：下载到 glibc 目标主机（Fedora/Ubuntu/OpenWrt）可直接运行，不依赖 musl
-FROM alpine:3.20 AS ctforged-builder
-RUN apk add --no-cache clang make musl-dev openssl linux-headers \
-        libbpf-dev elfutils-dev zlib-static zstd-static \
-        libuv-dev libuv-static json-c-dev \
-        openssl-dev openssl-libs-static xz-static
-WORKDIR /build
-# 拷入关键源文件（key 头文件缺失时由 user_sm2_test 现场生成）
-COPY src/ctforged/ ./ctforged/
-COPY src/ctforgectl/ ./ctforgectl/
-COPY src/key/ ./key/
-# 在容器里现场生成 ECDSA key + sm2_signature.h，再静态编译 ctforged / ctforgectl
-RUN set -eux; \
-    cd key; \
-    mkdir -p CTFORGED; \
-    # 1) ctforged 运行时用的密钥对\
-    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
-        -out CTFORGED/private.pem; \
-    openssl pkey -in CTFORGED/private.pem -pubout -out CTFORGED/public.pem; \
-    # 2) user_sm2_test 硬编码读取当前目录的这两个文件名（被 gitignore 排除，
-    #    新克隆下不存在），必须在容器内现场生成\
-    cp CTFORGED/private.pem sm2_private_key.pem; \
-    cp CTFORGED/public.pem  sm2_public_key.pem; \
-    gcc -O2 -std=c99 -o user_sm2_test user_sm2_test.c -lssl -lcrypto; \
-    ./user_sm2_test; \
-    cp sm2_signature.h CTFORGED/; \
-    \
-    cd ../ctforged; \
-    clang -g -O0 -Wno-deprecated-declarations -I. -I/usr/include \
-        -c ctforged.c config.c pool.c log.c tools.c payload.c netlink.c signature.c server.c error.c; \
-    clang -static -o ctforged \
-        ctforged.o config.o pool.o log.o tools.o payload.o netlink.o signature.o server.o error.o \
-        -lbpf -lelf -lzstd -lz -lpthread -ldl -lssl -lcrypto -llzma -luv -ljson-c \
-        -Wl,--export-dynamic; \
-    \
-    cd ../ctforgectl; \
-    clang -g -O0 -Wno-deprecated-declarations -I. -I../ctforged -I/usr/include \
-        -c ctforgectl.c ../ctforged/config.c ../ctforged/log.c ../ctforged/tools.c; \
-    clang -static -o ctforgectl \
-        ctforgectl.o config.o log.o tools.o \
-        -lbpf -lelf -lzstd -lz -lpthread -ldl -lssl -lcrypto -llzma -luv -ljson-c; \
-    \
-    echo "== 静态性验证 =="; \
-    ( ldd ../ctforged/ctforged || true ) 2>&1 | head -3; \
-    ( ldd ctforgectl || true ) 2>&1 | head -3
+# ---------- ctforged + ctforgectl + payload（openEuler 容器构建产物） ----------
+# ctforge 组件统一在 src/agent/Dockerfile（openeuler24:latest 基座）构建：
+#   glibc 动态链接（dlopen 可用 → eBPF payload 后端可加载 light-skeleton 模块；
+#   musl 静态二进制不支持 dlopen）+ 37 个 payload 模块镜像内构建并签名
+# 本镜像直接消费其产物（先 make agent-image 或 make docker-build 构建）
+FROM ctforge/agent-builder:latest AS agent-artifacts
 
 # ---------- 运行镜像 ----------
+# 服务端容器内不执行 ctforged/ctforgectl/payload（仅作为下载分发数据），
+# 服务端为静态 Go 二进制，alpine 运行镜像即可（openEuler 只承担编译）
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata wget && \
     addgroup -S ctforge && adduser -S -G ctforge -h /var/lib/ctforge ctforge && \
-    mkdir -p /var/lib/ctforge /app/static /etc/ctforge /app/bin && \
+    mkdir -p /var/lib/ctforge /app/static /etc/ctforge /app/bin /app/payload && \
     chown -R ctforge:ctforge /var/lib/ctforge /etc/ctforge
 WORKDIR /app
 
-# 拷贝产物
+# 拷贝产物（合体形态：agent 无独立产物，ctforge-agent* 即合体 ctforged）
 COPY --from=backend       /out/ctforge-server                 /usr/local/bin/ctforge-server
 COPY --from=frontend      /build/dist                         /app/static
-COPY --from=agent-builder /build/clients/ctforge-agent        /app/bin/ctforge-agent-amd64
-COPY --from=ctforged-builder /build/ctforged/ctforged         /app/bin/ctforged-amd64
-COPY --from=ctforged-builder /build/ctforgectl/ctforgectl     /app/bin/ctforgectl
+COPY --from=agent-artifacts /out/bin/ctforged                 /app/bin/ctforged-amd64
+COPY --from=agent-artifacts /out/bin/ctforgectl               /app/bin/ctforgectl
+COPY --from=agent-artifacts /out/payload/                     /app/payload/
+COPY --from=agent-artifacts /out/versions.json                /app/versions.json
 
-# 软链，让 /download/agent 与 /download/ctforged 的默认查找路径命中
-RUN ln -sf /app/bin/ctforge-agent-amd64 /app/bin/ctforge-agent \
- && ln -sf /app/bin/ctforged-amd64       /app/bin/ctforged
+# 软链，让 /download/agent 与 /download/ctforged 的默认查找路径命中（同一合体二进制；
+# server 端点按 arch 查找 ctforge-agent-amd64 / 裸名，两个名字都要占住）
+RUN ln -sf /app/bin/ctforged-amd64 /app/bin/ctforge-agent \
+ && ln -sf /app/bin/ctforged-amd64 /app/bin/ctforge-agent-amd64 \
+ && ln -sf /app/bin/ctforged-amd64 /app/bin/ctforged \
+ && chmod 0755 /app/bin/ctforged-amd64 /app/bin/ctforgectl \
+ && chown ctforge:ctforge /app/payload/*.so.xz && chmod 0400 /app/payload/*.so.xz
 
 ENV TZ=Asia/Shanghai \
     CTF_HTTP=:8080 \
@@ -117,7 +65,9 @@ ENV TZ=Asia/Shanghai \
     CTF_TLS_CERT=/etc/ctforge/server.crt \
     CTF_TLS_KEY=/etc/ctforge/server.key \
     CTF_AGENT_BIN_DIR=/app/bin \
-    CTF_CTFD_BIN_DIR=/app/bin
+    CTF_CTFD_BIN_DIR=/app/bin \
+    CTF_CTL_BIN_DIR=/app/bin \
+    CTF_PAYLOAD_DIR=/app/payload
 
 EXPOSE 8080/tcp 9443/tcp 9000/tcp 9001/udp 2222/tcp
 VOLUME ["/var/lib/ctforge", "/etc/ctforge"]
