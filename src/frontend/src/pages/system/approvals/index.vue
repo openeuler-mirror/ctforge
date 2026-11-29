@@ -1,7 +1,27 @@
 <template>
   <div>
+    <!-- 批准策略：默认批准开关 -->
+    <t-card title="批准策略" :bordered="false">
+      <div class="policy-row">
+        <div class="policy-main">
+          <div class="policy-title">
+            默认批准
+            <t-switch v-model="autoApprove" :loading="savingSettings" @change="onAutoApproveChange" />
+          </div>
+          <div class="policy-desc">
+            {{ autoApprove
+              ? '已开启默认准入：新主机连接（握手）即自动批准并开始上报监控数据。已被明确拒绝的主机不受影响，仍需人工处理。'
+              : '已关闭默认准入：新主机将注册为待批准状态，需要管理员在下方列表中人工确认后才会接入。' }}
+          </div>
+        </div>
+        <t-tag :theme="autoApprove ? 'success' : 'warning'" variant="light">
+          {{ autoApprove ? '默认准入' : '人工确认' }}
+        </t-tag>
+      </div>
+    </t-card>
+
     <!-- 待批准主机 -->
-    <t-card title="待批准主机" :bordered="false">
+    <t-card title="待批准主机" :bordered="false" style="margin-top: 16px">
       <template #actions>
         <t-button theme="primary" :loading="loading" @click="fetchAll">刷新</t-button>
       </template>
@@ -9,6 +29,9 @@
         暂无待批准的主机。agent 在局域网中发现服务端后会自动出现在这里。
       </t-alert>
       <t-table v-else :data="pendings" :columns="columns" row-key="agent_id" hover>
+        <template #machineid="{ row }">
+          <span :title="row.machineid">{{ row.machineid || '-' }}</span>
+        </template>
         <template #sys="{ row }">
           <div class="sys-cell">
             <div>{{ row.os_version || row.os || '-' }}</div>
@@ -32,6 +55,9 @@
     <!-- 已批准主机 -->
     <t-card title="已批准主机" :bordered="false" style="margin-top: 16px">
       <t-table :data="approved" :columns="approvedColumns" row-key="agent_id" hover>
+        <template #machineid="{ row }">
+          <span :title="row.machineid">{{ row.machineid || '-' }}</span>
+        </template>
         <template #online="{ row }">
           <t-tag :theme="row.online ? 'success' : 'default'" variant="light">
             {{ row.online ? '在线' : '离线' }}
@@ -110,7 +136,9 @@
       </div>
       <div class="cmd-hint">
         服务端 ID：{{ serverId }}<br>
-        安装后 agent 会出现在"待批准"列表中，批准后自动上线。
+        {{ autoApprove
+          ? '默认批准已开启：新主机安装后会自动准入并开始上报监控数据。'
+          : '安装后 agent 会出现在"待批准"列表中，批准后自动上线。' }}
       </div>
     </t-card>
   </div>
@@ -123,7 +151,7 @@ import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
 import {
-  approveAgent, rejectAgent, decideUninstall, getDeployInfo, listAgents, listApprovals, listUninstallRequests,
+  approveAgent, rejectAgent, decideUninstall, getDeployInfo, getSettings, setAutoApprove, listAgents, listApprovals, listUninstallRequests,
   type Agent, type PendingAgent, type UninstallReq,
 } from '@/api/agent';
 import { http } from '@/api/agent';
@@ -137,7 +165,32 @@ const loading = ref(false);
 const serverIps = ref<string[]>([]);
 const savingDeploy = ref(false);
 const deployForm = reactive({ serverHost: '' });
+const autoApprove = ref(true);
+const savingSettings = ref(false);
 let timer: number | undefined;
+
+// ---------- 批准策略（默认批准开关） ----------
+async function fetchSettings() {
+  try {
+    const res = await getSettings();
+    autoApprove.value = !!res.auto_approve;
+  } catch { /* 静默失败，不影响主要功能 */ }
+}
+
+async function onAutoApproveChange(v: unknown) {
+  savingSettings.value = true;
+  try {
+    const res = await setAutoApprove(!!v);
+    autoApprove.value = !!res.auto_approve;
+    MessagePlugin.success(v ? '已开启默认批准：新主机连接即自动准入' : '已关闭默认批准：新主机需人工确认准入');
+  } catch (e: unknown) {
+    // 失败回滚开关显示
+    autoApprove.value = !autoApprove.value;
+    MessagePlugin.error(`保存失败: ${(e as Error).message}`);
+  } finally {
+    savingSettings.value = false;
+  }
+}
 
 // ---------- 部署配置 ----------
 async function fetchDeployConfig() {
@@ -173,6 +226,7 @@ async function resetDeployConfig() {
 
 const columns: PrimaryTableCol[] = [
   { colKey: 'agent_id', title: '主机标识', width: 180, ellipsis: true },
+  { colKey: 'machineid', title: '机器标识', width: 220, ellipsis: true },
   { colKey: 'ip', title: 'IP', width: 130 },
   { colKey: 'sys', title: '系统', width: 240 },
   { colKey: 'disk', title: '磁盘占用', width: 130 },
@@ -183,6 +237,7 @@ const columns: PrimaryTableCol[] = [
 
 const approvedColumns: PrimaryTableCol[] = [
   { colKey: 'agent_id', title: '主机标识', width: 180, ellipsis: true },
+  { colKey: 'machineid', title: '机器标识', width: 220, ellipsis: true },
   { colKey: 'ip', title: 'IP', width: 130 },
   { colKey: 'online', title: '状态', width: 90 },
   { colKey: 'os_version', title: '系统', width: 220, ellipsis: true },
@@ -208,15 +263,17 @@ function formatTime(t?: string | number) {
 async function fetchAll() {
   loading.value = true;
   try {
-    const [appr, agents, unins] = await Promise.all([
+    const [appr, agents, unins, settings] = await Promise.all([
       listApprovals(),
       listAgents(),
       listUninstallRequests(),
+      getSettings().catch(() => null),
     ]);
     pendings.value = appr.pending || [];
     serverId.value = appr.server_id || '';
     approved.value = agents.filter((a) => a.approval === 'approved');
     uninstalls.value = unins || [];
+    if (settings) autoApprove.value = !!settings.auto_approve;
   } finally {
     loading.value = false;
   }
@@ -340,6 +397,28 @@ onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
+.policy-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.policy-main {
+  flex: 1;
+}
+.policy-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.policy-desc {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--td-text-color-secondary);
+  line-height: 1.6;
+}
 .sys-cell .kernel {
   font-size: 12px;
   color: var(--td-text-color-secondary);
