@@ -19,6 +19,15 @@
       <t-empty v-if="!firstLoad && !loading && agents.length === 0" description="暂无可见主机：请联系管理员在「资产管理」中将主机分配给您（责任人）或归属您的部门" />
     </t-card>
 
+    <!-- 刷新失败横幅：保留旧快照，可就地重试 -->
+    <t-alert v-if="refreshFailed && !firstLoad" class="refresh-alert" theme="error">
+      <template #message>
+        看板刷新失败，当前展示的可能是历史数据
+        <span v-if="refreshError" class="refresh-err">{{ refreshError }}</span>
+        <t-link theme="primary" hover="color" class="refresh-retry" @click="fetchAll">立即重试</t-link>
+      </template>
+    </t-alert>
+
     <!-- 首屏骨架屏：镜像真实布局，避免内容突兀弹入 -->
     <div v-if="firstLoad" class="dash-skeleton">
       <t-row :gutter="12">
@@ -127,7 +136,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import * as echarts from 'echarts';
 
@@ -145,6 +153,8 @@ const orgs = ref<OrgUnit[]>([]);
 const loading = ref(false);
 const lastRefresh = ref('-');
 const firstLoad = ref(true); // 首屏骨架：仅在首次拉取完成前为 true
+const refreshFailed = ref(false); // 拉取失败：保留旧快照 + 横幅提示
+const refreshError = ref('');
 let timer: number | undefined;
 
 const PALETTE = ['#0052D9', '#2BA471', '#E37318', '#8E4EC6', '#D9494B', '#029CD4', '#BBB813', '#4A3B7B'];
@@ -167,10 +177,12 @@ async function fetchAll() {
     alertsOpen.value = ((al as any[]) || []).length;
     orgs.value = os || [];
     lastRefresh.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    refreshFailed.value = false;
     await nextTick();
     renderCharts();
   } catch (e: any) {
-    MessagePlugin.error(e?.message || '加载看板失败');
+    refreshFailed.value = true;
+    refreshError.value = e?.message || '加载看板失败';
   } finally {
     loading.value = false;
     firstLoad.value = false;
@@ -318,6 +330,17 @@ onUnmounted(() => {
 .dim {
   color: var(--td-text-color-placeholder);
   font-size: 12px;
+}
+.refresh-alert {
+  margin-top: 12px;
+}
+.refresh-err {
+  margin-left: 8px;
+  font-size: 12px;
+  opacity: 0.85;
+}
+.refresh-retry {
+  margin-left: 12px;
 }
 .stat-card :global(.t-card__body) {
   padding: 14px 18px;
