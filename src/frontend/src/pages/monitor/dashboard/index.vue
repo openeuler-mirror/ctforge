@@ -24,8 +24,21 @@
         </t-space>
       </template>
 
-      <!-- 空态：无可见主机 -->
-      <t-empty v-if="!firstLoad && !loading && agents.length === 0" description="暂无可见主机：请联系管理员在「资产管理」中将主机分配给您（责任人）或归属您的部门" />
+      <!-- 空态：无可见主机 → 三步上手引导 -->
+      <div v-if="!firstLoad && !loading && agents.length === 0" class="empty-guide">
+        <div class="empty-title">还没有可见主机</div>
+        <div class="dim empty-desc">按以下三步接入，或联系管理员把已有主机分配给您（责任人）或归属您的部门</div>
+        <t-row :gutter="16" class="empty-steps">
+          <t-col v-for="(s, i) in emptySteps" :key="i" :span="4">
+            <div class="empty-step">
+              <div class="empty-step-no">{{ i + 1 }}</div>
+              <div class="empty-step-title">{{ s.title }}</div>
+              <div class="dim empty-step-desc">{{ s.desc }}</div>
+            </div>
+          </t-col>
+        </t-row>
+        <t-button theme="primary" variant="outline" :loading="loading" @click="fetchAll">我已操作，刷新看看</t-button>
+      </div>
     </t-card>
 
     <!-- 刷新失败横幅：保留旧快照，可就地重试 -->
@@ -260,6 +273,13 @@ async function fetchAll() {
     firstLoad.value = false;
   }
 }
+
+// ---------- 空态三步引导 ----------
+const emptySteps = [
+  { title: '安装 agent', desc: '在目标主机安装 ctforge agent，装完自动发现上报' },
+  { title: '管理员分配', desc: '在「资产管理」把主机分配给您（责任人）或归属您的部门' },
+  { title: '回到看板', desc: '主机首次心跳上线后，这里就能看到全部数据' },
+];
 
 // ---------- 健康总览 ----------
 const health = computed(() => {
@@ -633,6 +653,50 @@ onUnmounted(() => {
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.empty-guide {
+  padding: 26px 8px 10px;
+  text-align: center;
+}
+.empty-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.empty-desc {
+  margin-top: 6px;
+}
+.empty-steps {
+  margin: 22px 12px;
+  text-align: left;
+}
+.empty-step {
+  padding: 14px 16px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-medium);
+  background: var(--td-bg-color-specialcomponent);
+}
+.empty-step-no {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--td-brand-color);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+.empty-step-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  margin-bottom: 4px;
+}
+.empty-step-desc {
+  line-height: 1.6;
 }
 .stat-card :global(.t-card__body) {
   padding: 14px 18px;
