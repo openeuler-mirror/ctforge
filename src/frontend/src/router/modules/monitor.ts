@@ -3,7 +3,6 @@ import {
   CheckCircleIcon,
   MailIcon,
   SecuredIcon,
-  UserCircleIcon,
   ChartBarIcon,
   ChartRingIcon,
   CloudIcon,
@@ -20,12 +19,14 @@ import {
   NotificationIcon,
   RootListIcon,
   ServerIcon,
+  UploadIcon,
   SettingIcon,
   LayersIcon,
   TaskIcon,
   TerminalIcon,
   ToolsIcon,
   UsergroupIcon,
+  UserCircleIcon,
   UserIcon,
 } from 'tdesign-icons-vue-next';
 import { shallowRef } from 'vue';
@@ -37,7 +38,7 @@ export default [
   {
     path: '/monitor',
     component: LAYOUT,
-    redirect: '/monitor/agents',
+    redirect: '/monitor/dashboard',
     name: 'monitor',
     meta: {
       title: { zh_CN: '主机监控', en_US: 'Monitor' },
@@ -45,6 +46,12 @@ export default [
       orderNo: 1,
     },
     children: [
+      {
+        path: 'dashboard',
+        name: 'Dashboard',
+        component: () => import('@/pages/monitor/dashboard/index.vue'),
+        meta: { title: { zh_CN: '全局看板', en_US: 'Dashboard' }, perm: 'agent.view', icon: shallowRef(DashboardIcon) },
+      },
       {
         path: 'agents',
         name: 'AgentList',
@@ -61,7 +68,9 @@ export default [
         path: 'detail',
         name: 'AgentDetail',
         component: () => import('@/pages/monitor/detail/index.vue'),
-        meta: { title: { zh_CN: '监控详情', en_US: 'Agent Detail' }, hidden: true },
+        // 隐藏页（不进菜单）但守卫校验 perm：详情内的改IP/升级/卸载等动作
+        // 由页面内 hasPerm 二次门控
+        meta: { title: { zh_CN: '监控详情', en_US: 'Agent Detail' }, hidden: true, perm: 'agent.view' },
       },
       {
         path: 'hardware',
@@ -147,9 +156,9 @@ export default [
         name: 'AgentSysUsers',
         component: () => import('@/pages/monitor/sysusers/index.vue'),
         meta: {
+          // 授权驱动：agent.sysuser（L3）即可见，不再叠加角色限制
           title: { zh_CN: '系统账户', en_US: 'System Users'}, perm: 'agent.sysuser',
           icon: shallowRef(UserIcon),
-          roles: ['admin'],
         },
       },
       {
@@ -196,7 +205,6 @@ export default [
         meta: {
           title: { zh_CN: '定时任务', en_US: 'Tasks'}, perm: 'system.task',
           icon: shallowRef(TaskIcon),
-          roles: ['admin', 'operator'],
         },
       },
       {
@@ -218,7 +226,6 @@ export default [
         meta: {
           title: { zh_CN: '批准管理', en_US: 'Approvals'}, perm: 'system.approval',
           icon: shallowRef(CheckCircleIcon),
-          roles: ['admin', 'operator'],
         },
       },
       {
@@ -228,27 +235,33 @@ export default [
         meta: {
           title: { zh_CN: '系统设置', en_US: 'Settings'}, perm: 'system.all',
           icon: shallowRef(SettingIcon),
-          roles: ['admin'],
         },
       },
       {
-        path: 'groups',
-        name: 'Groups',
-        component: () => import('@/pages/system/groups/index.vue'),
+        path: 'rbac',
+        name: 'RbacManage',
+        component: () => import('@/pages/system/rbac/index.vue'),
         meta: {
-          title: { zh_CN: '分组与授权', en_US: 'Groups'}, perm: 'system.group',
+          title: { zh_CN: 'RBAC 权限', en_US: 'RBAC'}, perm: 'system.group',
           icon: shallowRef(UsergroupIcon),
-          roles: ['admin'],
         },
       },
       {
-        path: 'accounts',
-        name: 'AccountManage',
-        component: () => import('@/pages/system/accounts/index.vue'),
+        path: 'cmdb',
+        name: 'CmdbManage',
+        component: () => import('@/pages/system/cmdb/index.vue'),
         meta: {
-          title: { zh_CN: '账户管理', en_US: 'Accounts'}, perm: 'system.accounts',
-          icon: shallowRef(UserCircleIcon),
-          roles: ['admin'],
+          title: { zh_CN: '资产管理', en_US: 'CMDB'}, perm: 'agent.view',
+          icon: shallowRef(RootListIcon),
+        },
+      },
+      {
+        path: 'versions',
+        name: 'VersionManage',
+        component: () => import('@/pages/system/versions/index.vue'),
+        meta: {
+          title: { zh_CN: '版本管理', en_US: 'Versions'}, perm: 'system.deploy',
+          icon: shallowRef(UploadIcon),
         },
       },
       {
@@ -258,7 +271,17 @@ export default [
         meta: {
           title: { zh_CN: '通知配置', en_US: 'Notify'}, perm: 'system.notify',
           icon: shallowRef(NotificationIcon),
-          roles: ['admin'],
+        },
+      },
+      {
+        // 登录审计：全员可见（无 perm/roles 限制）——管理员看全局，
+        // 普通用户服务端强制只返回本人的登录/登出记录
+        path: 'loginaudit',
+        name: 'LoginAudit',
+        component: () => import('@/pages/system/loginaudit/index.vue'),
+        meta: {
+          title: { zh_CN: '登录审计', en_US: 'Login Audit'},
+          icon: shallowRef(LockOnIcon),
         },
       },
       {
@@ -268,7 +291,16 @@ export default [
         meta: {
           title: { zh_CN: '操作审计', en_US: 'Audit Log'}, perm: 'system.audit',
           icon: shallowRef(FileIcon),
-          roles: ['admin'],
+        },
+      },
+      {
+        // 账户管理（system.accounts）：账户 CRUD + 修改密码/禁用/删除
+        path: 'accounts',
+        name: 'AccountManage',
+        component: () => import('@/pages/system/accounts/index.vue'),
+        meta: {
+          title: { zh_CN: '账户管理', en_US: 'Accounts'}, perm: 'system.accounts',
+          icon: shallowRef(UserCircleIcon),
         },
       },
     ],

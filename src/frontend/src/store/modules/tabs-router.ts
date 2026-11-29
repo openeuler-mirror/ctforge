@@ -5,10 +5,10 @@ import type { TRouterInfo, TTabRouterType } from '@/types/interface';
 
 const homeRoute: Array<TRouterInfo> = [
   {
-    path: '/monitor/agents',
+    path: '/monitor/dashboard',
     routeIdx: 0,
-    title: { zh_CN: '主机列表', en_US: 'Agents' },
-    name: 'AgentList',
+    title: { zh_CN: '全局看板', en_US: 'Dashboard' },
+    name: 'Dashboard',
     isHome: true,
   },
 ];
