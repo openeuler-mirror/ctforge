@@ -5,6 +5,7 @@
 agent/payload-ebpf/vmlinux.h
 agent/payload-ebpf/*/build/
 agent/payload-ebpf/*/ctforge_*.so
+!agent/payload-ebpf/hardbase/ctforge_hardbase.so
 agent/payload-ebpf/*/ctforge_*.so.xz
 
 # kmod 构建产物（*.ko 由根 .gitignore 全局忽略；*.mod.c 已被跟踪暂不忽略）
