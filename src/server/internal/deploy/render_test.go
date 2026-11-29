@@ -1,0 +1,71 @@
+package deploy
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// TestGenScriptFullBundle 渲染全家桶安装脚本并校验：
+// 1. 无占位符残留（__CTFD_URL__/__CTL_URL__/__PAYLOAD_BASE__/__PAYLOAD_LIST__）
+// 2. 含配套组件段：依赖就位 / ctforgectl / payload 下发
+// 3. 产物落盘 /tmp/opencode/oe-test/render/script.sh（供 sh -n 与人工检查）
+func TestGenScriptFullBundle(t *testing.T) {
+	p := &ScriptParams{
+		ServerHost:   "192.168.122.1",
+		ServerIPs:    []string{"192.168.122.1"},
+		ServerPort:   9000,
+		RegKey:       "test-reg-key",
+		Fingerprint:  "sha256:abcd",
+		DiscoverPort: 9001,
+		Payloads:     []string{"ctforge_auditfile.so.xz", "ctforge_auditproc.so.xz", "ctforge_hardbase.so.xz"},
+	}
+	script := GenScript(p)
+
+	for _, ph := range []string{"__CTFD_URL__", "__CTL_URL__", "__PAYLOAD_BASE__", "__PAYLOAD_LIST__", "__SERVER_ID__"} {
+		if strings.Contains(script, ph) {
+			t.Fatalf("占位符残留：%s", ph)
+		}
+	}
+	for _, want := range []string{
+		"install_runtime_deps()",
+		"download_payloads()",
+		"/download/ctforgectl",
+		"/download/payload/",
+		"ctforge_auditfile.so.xz",
+		"/usr/sbin/ctforgectl",
+		"/usr/share/ctforge/payload",
+		"--skip-payload",
+		"--skip-deps",
+		// 合一配置：单一 ctforge.cfg（daemon + agent 字段顶层扁平 + machineid）
+		`"machineid"`,
+		`"server_host"`,
+		`"bound_server_id"`,
+		// 已安装检测：顶层扁平 "server_host" 或旧版嵌套 "agent" 段
+		`grep -q '"server_host"' /etc/ctforge/ctforge.cfg`,
+		`grep -q '"agent"' /etc/ctforge/ctforge.cfg`,
+		// 绑定归属校验：旧一代服务端绑定清除逻辑随脚本下发
+		"检测到旧一代服务端的绑定",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("缺少全家桶段：%s", want)
+		}
+	}
+
+	// 合一配置后不应再写独立的 agent.conf
+	if strings.Contains(script, "写入配置 /etc/ctforge/agent.conf") ||
+		strings.Contains(script, "cat > /etc/ctforge/agent.conf") {
+		t.Fatalf("脚本仍在写独立 agent.conf（应合一进 ctforge.cfg）")
+	}
+
+	// agent 字段应顶层扁平：模板中不应再有嵌套 "agent" 段包裹
+	if strings.Contains(script, `"agent": {`) {
+		t.Fatalf("配置模板仍是嵌套 agent 段（应顶层扁平）")
+	}
+
+	out := "/tmp/opencode/oe-test/render/script.sh"
+	if err := os.WriteFile(out, []byte(script), 0755); err != nil {
+		t.Fatalf("落盘失败：%v", err)
+	}
+	t.Logf("渲染脚本已写入 %s（%d 字节）", out, len(script))
+}
