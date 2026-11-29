@@ -315,14 +315,18 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 		a.BoundServerID = s.serverID
 		s.st.Register(a)
 		// 物化批准状态：局域网发现可能已预创建 pending 记录，
-		// Register 合并会保留旧 Approval，须显式写回
-		s.st.SetApproval(req.AgentID, "approved", s.serverID)
+		// Register 合并会保留旧 Approval，须显式写回；仅在状态
+		// 实际变化时执行——重复握手不重置 ApprovedAt、不触发落盘
+		if !found || existing == nil || existing.Approval != "approved" ||
+			existing.BoundServerID != s.serverID || byMachine {
+			s.st.SetApproval(req.AgentID, "approved", s.serverID)
+			s.NotifyApprovalChange()
+		}
 		ack.Approved = true
 		ack.Message = "approved"
 		if byMachine {
 			// machineid 继承：新 agent_id 记录落盘持久化
 			ack.Message = "approved (inherited machine identity)"
-			s.NotifyApprovalChange()
 		}
 	case "rejected":
 		a.Approval = "rejected"
