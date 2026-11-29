@@ -1,6 +1,20 @@
-*.o
-ctforge-hornetgen
-ctforge-lsiggen
-*.so
+# src/ 子树忽略规则（agent C 组件构建产物；server/frontend 产物见根 .gitignore）
+# 编译对象/静态库/内核模块由根 .gitignore 全局规则覆盖（*.o *.a *.ko）
 
+# payload 模块构建产物（统一在容器内构建，宿主产物不入库）
+agent/payload-ebpf/vmlinux.h
+agent/payload-ebpf/*/build/
+agent/payload-ebpf/*/ctforge_*.so
+agent/payload-ebpf/*/ctforge_*.so.xz
 
+# kmod 构建产物（*.ko 由根 .gitignore 全局忽略；*.mod.c 已被跟踪暂不忽略）
+agent/payload-kmod/*/*.ko.xz
+agent/payload-kmod/*/Module.symvers
+agent/payload-kmod/*/modules.order
+agent/payload-kmod/*/.*.cmd
+agent/payload-kmod/*/.tmp_versions/
+
+# C 组件可执行产物（make 各目标输出，均不入库）
+agent/ctforged/ctforged
+agent/ctforgectl/ctforgectl
+agent/ctforge-signer/ctforge-signer

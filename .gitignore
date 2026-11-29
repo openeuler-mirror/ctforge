@@ -15,21 +15,8 @@ src/frontend/.vite/
 src/frontend/*.tsbuildinfo
 src/server/bin/
 src/server/server
-src/clients/ctforge-agent
-src/clients/ctforge-agent-*
-src/clients/src/*.o
-src/clients/src/*.a
-src/clients/*.o
-src/ctforged/*.o
-src/ctforged/ctforged
-src/ctforged/ctforgectl
-src/ctforgectl/*.o
-src/ctforgectl/ctforgectl
-src/key/*.o
-src/key/kern_sm2_test
-src/key/user_sm2_test
-src/payload/*.o
-src/payload/*.ko
+src/server/ctforge-server
+# agent C 组件产物由 src/.gitignore 精确覆盖（*.o *.a *.ko 亦全局忽略）
 
 # ---- TLS 证书与密钥（部署时自动生成）----
 *.crt
