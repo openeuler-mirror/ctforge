@@ -19,6 +19,9 @@ type Server struct {
 	mu       sync.Mutex
 	sessions map[string]*AgentConn
 
+	// 全局设置（默认批准开关等；main 注入，可为 nil）
+	settings *store.Settings
+
 	// 服务端身份（批准制）
 	serverID   string
 	serverName string
@@ -40,6 +43,11 @@ func (s *Server) SetIdentity(id, name, ip string, port int) {
 	s.serverName = name
 	s.serverIP = ip
 	s.serverPort = port
+}
+
+// SetSettings 注入全局设置（默认批准开关等）
+func (s *Server) SetSettings(st *store.Settings) {
+	s.settings = st
 }
 
 // ServerID 返回服务端唯一标识
@@ -92,7 +100,12 @@ func (s *Server) Handle(conn net.Conn) {
 		return
 	}
 	if reg.AgentID == "" {
-		reg.AgentID = reg.Hostname
+		/* agent_id 回退：machineid（主机唯一标识）→ hostname */
+		if reg.MachineID != "" {
+			reg.AgentID = reg.MachineID
+		} else {
+			reg.AgentID = reg.Hostname
+		}
 	}
 	if reg.AgentID == "" {
 		_ = proto.Encode(conn, &proto.Message{Type: proto.MsgError, Payload: proto.MustPayload(proto.ErrorPayload{Error: "missing agent_id"})})
@@ -104,8 +117,10 @@ func (s *Server) Handle(conn net.Conn) {
 		}
 	}
 
-	// 批准制校验：未批准的 agent 拒绝注册（等待批准后再来）
-	approval := s.st.ApprovalOf(reg.AgentID)
+	// 批准制校验：未批准的 agent 拒绝注册（等待批准后再来）。
+	// machineid 为主机唯一标识：agent_id 未知但 machineid 命中已知
+	// 主机 → 继承其状态（同机改名重连）；被删主机（黑名单）拒绝再接入
+	approval := s.st.ResolveApproval(reg.AgentID, reg.MachineID)
 	if approval == "rejected" {
 		_ = proto.Encode(conn, &proto.Message{ID: hello.ID, Type: proto.MsgError, Payload: proto.MustPayload(proto.ErrorPayload{Error: "rejected by administrator"})})
 		return
@@ -121,9 +136,15 @@ func (s *Server) Handle(conn net.Conn) {
 	}
 
 	s.st.Register(&store.Agent{
-		AgentID: reg.AgentID, Name: reg.Name, Hostname: reg.Hostname, IP: reg.IP,
+		AgentID: reg.AgentID, MachineID: reg.MachineID,
+		Name: reg.Name, Hostname: reg.Hostname, IP: reg.IP,
 		OS: reg.OS, Arch: reg.Arch, Version: reg.Version,
 	})
+	// 物化批准状态（发现预创建的 pending 记录经 Register 合并会保留
+	// 旧 Approval；machineid 继承批准时须显式写回，否则后续握手回退）
+	s.st.SetApproval(reg.AgentID, "approved", s.serverID)
+	// 同步持久化（machineid/系统信息随注册刷新进 approvals.json）
+	s.NotifyApprovalChange()
 
 	ac := &AgentConn{AgentID: reg.AgentID, conn: conn, term: make(map[string]chan []byte)}
 	s.mu.Lock()
@@ -176,7 +197,12 @@ func (s *Server) Handle(conn net.Conn) {
 // 规则：
 //   - 已批准（且 bound_server_id 为空或等于本服务端）→ approved=true，写入系统信息
 //   - 已绑定到其他服务端 → 拒绝（approved=false，reason=bound_to_other）
-//   - 未知 agent → 注册为 pending，approved=false，等待管理员批准
+//   - 默认批准开关开启 → 未知/pending 主机握手即自动准入
+//   - 开关关闭 → 未知 agent 注册为 pending，approved=false，等待管理员批准
+//   - 被管理员明确拒绝的主机不受默认批准影响，始终拒绝
+//   - machineid 为主机唯一标识：agent_id 未知但 machineid 命中已知主机 →
+//     按同一台机器处理（继承批准/拒绝状态与绑定），同机改名重连无需重新批准；
+//     被删除的主机（agent_id/machineid 双维度黑名单）始终拒绝
 func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 	var req proto.HandshakeReqPayload
 	if err := proto.DecodePayload(hello, &req); err != nil {
@@ -188,7 +214,12 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 		return
 	}
 	if req.AgentID == "" {
-		req.AgentID = req.Hostname
+		/* agent_id 回退：machineid（主机唯一标识）→ hostname */
+		if req.MachineID != "" {
+			req.AgentID = req.MachineID
+		} else {
+			req.AgentID = req.Hostname
+		}
 	}
 	if req.AgentID == "" {
 		return
@@ -208,8 +239,18 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 		ServerPort: s.serverPort,
 	}
 
-	state := s.st.ApprovalOf(req.AgentID)
+	// 状态解析（machineid 为主机唯一标识：命中既有主机则继承其状态）
+	state := s.st.ResolveApproval(req.AgentID, req.MachineID)
 	existing, found := s.st.GetAgent(req.AgentID)
+	byMachine := false
+	if !found && req.MachineID != "" {
+		// agent_id 未知但 machineid 命中已知主机：同一台机器改名/重装
+		// agent 后重连——按既有主机处理（继承状态/绑定/监控数据）
+		if match, ok := s.st.AgentByMachineID(req.MachineID); ok {
+			existing, found = match, true
+			byMachine = true
+		}
+	}
 
 	// 已绑定到别的服务端：拒绝
 	if found && existing.BoundServerID != "" && existing.BoundServerID != s.serverID {
@@ -221,7 +262,8 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 
 	// 先落库（记录系统信息），状态待定
 	a := &store.Agent{
-		AgentID: req.AgentID, Name: req.Name, Hostname: req.Hostname, IP: req.IP,
+		AgentID: req.AgentID, MachineID: req.MachineID,
+		Name: req.Name, Hostname: req.Hostname, IP: req.IP,
 		OS: req.OS, Arch: req.Arch, Version: req.Version,
 		OSVersion: req.OSVersion, Kernel: req.Kernel,
 		DiskTotalKB: req.DiskTotalKB, DiskUsedKB: req.DiskUsedKB, DiskPercent: req.DiskPercent,
@@ -240,21 +282,45 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 		a.Approval = "approved"
 		a.BoundServerID = s.serverID
 		s.st.Register(a)
+		// 物化批准状态：局域网发现可能已预创建 pending 记录，
+		// Register 合并会保留旧 Approval，须显式写回
+		s.st.SetApproval(req.AgentID, "approved", s.serverID)
 		ack.Approved = true
 		ack.Message = "approved"
+		if byMachine {
+			// machineid 继承：新 agent_id 记录落盘持久化
+			ack.Message = "approved (inherited machine identity)"
+			s.NotifyApprovalChange()
+		}
 	case "rejected":
 		a.Approval = "rejected"
 		s.st.Register(a)
+		s.st.SetApproval(req.AgentID, "rejected", "")
 		ack.Approved = false
 		ack.Message = "rejected by administrator"
+		if byMachine {
+			s.NotifyApprovalChange()
+		}
 	default:
-		// 未知或 pending：注册为待批准，不采集任何数据
-		a.Approval = "pending"
-		a.Online = false
-		s.st.Register(a)
-		s.st.SetApproval(req.AgentID, "pending", "")
-		ack.Approved = false
-		ack.Message = "pending approval from administrator"
+		if s.settings.AutoApprove() {
+			// 默认准入开启：未知/pending 主机握手即批准（已被明确
+			// 拒绝的走上面的 rejected 分支不受影响）
+			a.Approval = "approved"
+			a.BoundServerID = s.serverID
+			s.st.Register(a)
+			s.st.SetApproval(req.AgentID, "approved", s.serverID)
+			ack.Approved = true
+			ack.Message = "auto approved by default admission"
+			s.NotifyApprovalChange()
+		} else {
+			// 未知或 pending：注册为待批准，不采集任何数据
+			a.Approval = "pending"
+			a.Online = false
+			s.st.Register(a)
+			s.st.SetApproval(req.AgentID, "pending", "")
+			ack.Approved = false
+			ack.Message = "pending approval from administrator"
+		}
 	}
 
 	log.Printf("[agentconn] handshake from %s (%s): %s", req.AgentID, req.IP, ack.Message)
