@@ -69,7 +69,7 @@
     <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col v-for="c in statCards" :key="c.label" :span="2">
         <t-card :bordered="false" class="stat-card">
-          <div class="stat-num" :style="{ color: c.color }">{{ c.value }}</div>
+          <div class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</div>
           <div class="stat-label">{{ c.label }}</div>
           <div class="stat-sub dim">{{ c.sub }}</div>
         </t-card>
@@ -167,7 +167,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, nextTick, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, reactive, nextTick, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import * as echarts from 'echarts';
@@ -231,6 +231,7 @@ async function fetchAll() {
     lastRefresh.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
     lastRefreshAt.value = Date.now();
     refreshFailed.value = false;
+    animateStats();
     await nextTick();
     renderCharts();
   } catch (e: any) {
@@ -310,6 +311,35 @@ const statCards = computed(() => {
     { label: '可用率', value: `${avail}%`, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入' },
   ];
 });
+
+// ---------- 统计卡数字 count-up ----------
+const reducedMotion = typeof matchMedia !== 'undefined'
+  && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const shown = reactive<Record<string, number>>({});
+let animFrame = 0;
+function animateStats() {
+  if (animFrame) cancelAnimationFrame(animFrame);
+  const targets = statCards.value.filter((c) => typeof c.value === 'number')
+    .map((c) => ({ label: c.label as string, to: c.value as number }));
+  if (!targets.length || reducedMotion) {
+    targets.forEach((t) => (shown[t.label] = t.to));
+    return;
+  }
+  const from = Object.fromEntries(targets.map((t) => [t.label, shown[t.label] ?? 0]));
+  const start = performance.now();
+  const DUR = 600;
+  const step = (now: number) => {
+    const p = Math.min(1, (now - start) / DUR);
+    const ease = 1 - (1 - p) ** 3; // ease-out cubic
+    targets.forEach((t) => (shown[t.label] = Math.round(from[t.label] + (t.to - from[t.label]) * ease)));
+    if (p < 1) animFrame = requestAnimationFrame(step);
+    else animFrame = 0;
+  };
+  animFrame = requestAnimationFrame(step);
+}
+function displayValue(c: { label: string; value: number | string }) {
+  return typeof c.value === 'number' ? (shown[c.label] ?? c.value) : c.value;
+}
 
 // ---------- 资源聚合 ----------
 function pctColor(v?: number): string {
