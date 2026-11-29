@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,7 +64,11 @@ func TestGenScriptFullBundle(t *testing.T) {
 		t.Fatalf("配置模板仍是嵌套 agent 段（应顶层扁平）")
 	}
 
+	// 产物落盘固定路径：目录可能不存在（首跑/换机/清过 /tmp），先建目录再写
 	out := "/tmp/opencode/oe-test/render/script.sh"
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		t.Fatalf("建目录失败：%v", err)
+	}
 	if err := os.WriteFile(out, []byte(script), 0755); err != nil {
 		t.Fatalf("落盘失败：%v", err)
 	}
