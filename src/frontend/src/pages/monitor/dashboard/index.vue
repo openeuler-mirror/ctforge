@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="dash-root">
     <!-- 顶部操作 -->
     <t-card :bordered="false">
       <template #title>
@@ -697,6 +697,29 @@ onUnmounted(() => {
 }
 .empty-step-desc {
   line-height: 1.6;
+}
+.dash-root > * {
+  animation: dash-rise 0.4s ease both;
+}
+.dash-root > *:nth-child(2) { animation-delay: 0.04s; }
+.dash-root > *:nth-child(3) { animation-delay: 0.08s; }
+.dash-root > *:nth-child(4) { animation-delay: 0.12s; }
+.dash-root > *:nth-child(5) { animation-delay: 0.16s; }
+.dash-root > *:nth-child(6) { animation-delay: 0.2s; }
+@media (prefers-reduced-motion: reduce) {
+  .dash-root > * {
+    animation: none;
+  }
+}
+@keyframes dash-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 .stat-card :global(.t-card__body) {
   padding: 14px 18px;
