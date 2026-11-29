@@ -2,8 +2,9 @@
   <div :class="layoutCls">
     <t-head-menu :class="menuCls" :theme="menuTheme" expand-type="popup" :value="active">
       <template #logo>
-        <span v-if="showLogo" class="header-logo-container" @click="handleNav('/monitor/agents')">
-          <logo-full class="t-logo" />
+        <span v-if="showLogo" class="header-logo-container" @click="handleNav('/monitor/dashboard')">
+          <img class="header-brand-logo" :src="logoUrl" alt="CTForge" />
+          <span class="header-brand-name">CTForge</span>
         </span>
         <div v-else class="header-operate-left">
                 </div>
@@ -58,8 +59,8 @@ import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 
-import LogoFull from '@/assets/assets-logo-full.svg?component';
 import { prefix } from '@/config/global';
+import logoUrl from '@/assets/ctforge-logo.svg?url';
 import { t } from '@/locales';
 import { getActive } from '@/router';
 import { useUserStore } from '@/store';
@@ -243,19 +244,23 @@ const handleLogout = (silent = false) => {
 }
 
 .header-logo-container {
-  width: 184px;
-  height: 26px;
   display: flex;
+  align-items: center;
   margin-left: 24px;
+  gap: 8px;
   color: var(--td-text-color-primary);
 
-  .t-logo {
-    width: 100%;
-    height: 100%;
+  .header-brand-logo {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+  }
 
-    &:hover {
-      cursor: pointer;
-    }
+  .header-brand-name {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
   }
 
   &:hover {
