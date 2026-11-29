@@ -16,11 +16,32 @@
       </template>
 
       <!-- 空态：无可见主机 -->
-      <t-empty v-if="!loading && agents.length === 0" description="暂无可见主机：请联系管理员在「资产管理」中将主机分配给您（责任人）或归属您的部门" />
+      <t-empty v-if="!firstLoad && !loading && agents.length === 0" description="暂无可见主机：请联系管理员在「资产管理」中将主机分配给您（责任人）或归属您的部门" />
     </t-card>
 
+    <!-- 首屏骨架屏：镜像真实布局，避免内容突兀弹入 -->
+    <div v-if="firstLoad" class="dash-skeleton">
+      <t-row :gutter="12">
+        <t-col v-for="i in 6" :key="`sk-stat-${i}`" :span="2">
+          <t-card :bordered="false">
+            <t-skeleton :row-col="[{ width: '55%', height: '30px' }, { width: '70%' }]" animation="gradient" />
+          </t-card>
+        </t-col>
+      </t-row>
+      <t-row :gutter="12" style="margin-top: 12px">
+        <t-col v-for="i in 4" :key="`sk-res-${i}`" :span="3">
+          <t-card :bordered="false">
+            <t-skeleton :row-col="[{ width: '42%', size: 'small' }, { width: '100%', height: '10px' }, { width: '28%', size: 'small' }]" animation="gradient" />
+          </t-card>
+        </t-col>
+      </t-row>
+      <t-card :bordered="false" style="margin-top: 12px">
+        <t-skeleton :row-col="[{ width: '100%', height: '224px' }]" animation="gradient" />
+      </t-card>
+    </div>
+
     <!-- Row1：统计卡片 -->
-    <t-row v-if="agents.length" :gutter="12" style="margin-top: 12px">
+    <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col v-for="c in statCards" :key="c.label" :span="2">
         <t-card :bordered="false" class="stat-card">
           <div class="stat-num" :style="{ color: c.color }">{{ c.value }}</div>
@@ -31,7 +52,7 @@
     </t-row>
 
     <!-- Row2：资源聚合 -->
-    <t-row v-if="agents.length" :gutter="12" style="margin-top: 12px">
+    <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col v-for="r in resourceCards" :key="r.label" :span="3">
         <t-card :bordered="false" class="res-card">
           <div class="res-head">
@@ -45,7 +66,7 @@
     </t-row>
 
     <!-- Row3：分布环形图 -->
-    <t-row v-if="agents.length" :gutter="12" style="margin-top: 12px">
+    <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col v-for="d in distCharts" :key="d.key" :span="3">
         <t-card :bordered="false" :title="d.title">
           <div :ref="(el: any) => (chartEls[d.key] = el)" class="dist-chart"></div>
@@ -54,7 +75,7 @@
     </t-row>
 
     <!-- Row4：Top 资源 + 最近动态 -->
-    <t-row v-if="agents.length" :gutter="12" style="margin-top: 12px">
+    <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col :span="6">
         <t-card :bordered="false" title="资源占用 Top 5（按 CPU）">
           <template #actions>
@@ -123,6 +144,7 @@ const alertsOpen = ref(0);
 const orgs = ref<OrgUnit[]>([]);
 const loading = ref(false);
 const lastRefresh = ref('-');
+const firstLoad = ref(true); // 首屏骨架：仅在首次拉取完成前为 true
 let timer: number | undefined;
 
 const PALETTE = ['#0052D9', '#2BA471', '#E37318', '#8E4EC6', '#D9494B', '#029CD4', '#BBB813', '#4A3B7B'];
@@ -151,6 +173,7 @@ async function fetchAll() {
     MessagePlugin.error(e?.message || '加载看板失败');
   } finally {
     loading.value = false;
+    firstLoad.value = false;
   }
 }
 
