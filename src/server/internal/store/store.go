@@ -11,6 +11,7 @@ import (
 
 type Agent struct {
 	AgentID    string                  `json:"agent_id"`
+	MachineID  string                  `json:"machineid,omitempty"` // 主机唯一标识（机器级：OS machine-id 或首启生成，重装 agent/改名不变）
 	Name       string                  `json:"name"`
 	Hostname   string                  `json:"hostname"`
 	Remark     string                  `json:"remark,omitempty"` // 用户自定义备注名
@@ -31,6 +32,9 @@ type Agent struct {
 	DiskTotalKB uint64  `json:"disk_total_kb,omitempty"`
 	DiskUsedKB  uint64  `json:"disk_used_kb,omitempty"`
 	DiskPercent float64 `json:"disk_percent,omitempty"`
+	// CMDB 资产信息（管理员维护：责任人/环境/部门/位置/描述；
+	// 未维护时读取侧按 owner=admin 呈现——默认主机属于管理员）
+	Asset *AssetInfo `json:"asset,omitempty"`
 	// 服务端绑定：一旦批准即绑定 server_id
 	BoundServerID string `json:"bound_server_id,omitempty"`
 	ApprovedAt    int64  `json:"approved_at,omitempty"`
@@ -71,6 +75,20 @@ type Agent struct {
 	NetTxHist []float64       `json:"net_tx_history,omitempty"`
 	NetAt     int64           `json:"net_at,omitempty"`
 	NetIfaces json.RawMessage `json:"net_ifaces,omitempty"`
+}
+
+// AssetInfo CMDB 资产信息（管理员维护）。
+// Owner 为空时读取侧默认 admin（默认主机属于管理员），管理员可分配给其他用户。
+// OrgID 归属组织部门：该部门（含下级部门）成员默认可见该主机。
+type AssetInfo struct {
+	Owner       string `json:"owner"`                 // 责任人（账户用户名）
+	OrgID       string `json:"org_id,omitempty"`      // 归属部门（组织架构 OrgUnit.ID）
+	Env         string `json:"env,omitempty"`         // 环境（生产/预发/测试/开发…）
+	Department  string `json:"department,omitempty"`  // 部门/业务线（自由文本）
+	Location    string `json:"location,omitempty"`    // 位置/机房
+	Description string `json:"description,omitempty"` // 描述
+	UpdatedAt   int64  `json:"updated_at,omitempty"`
+	UpdatedBy   string `json:"updated_by,omitempty"`
 }
 
 type MetricPoint struct {
@@ -117,6 +135,10 @@ type Store struct {
 	tombMu     sync.RWMutex
 	tombstones map[string]bool
 	tombFile   string // 黑名单持久化路径（重启后不丢失）
+
+	// OnPersist 持久化回调：资产/备注等用户维护数据变更后触发落盘
+	// （main.go 里绑到 Persister.SaveAsync；nil 时无操作）
+	OnPersist func()
 }
 
 func New(dataDir ...string) *Store {
@@ -163,9 +185,23 @@ func (s *Store) saveTombstones() {
 	_ = os.WriteFile(s.tombFile, data, 0o600)
 }
 
+// machineTombKey 机器维度墓碑键（与 agent_id 命名空间隔离）
+func machineTombKey(machineID string) string { return "mid:" + machineID }
+
+// IsMachineTombstoned 按主机唯一标识查删除黑名单
+func (s *Store) IsMachineTombstoned(machineID string) bool {
+	if machineID == "" {
+		return false
+	}
+	s.tombMu.RLock()
+	defer s.tombMu.RUnlock()
+	return s.tombstones[machineTombKey(machineID)]
+}
+
 func (s *Store) Register(a *Agent) {
 	// 黑名单检查：被管理员删除的主机拒绝重新注册
-	if s.IsTombstoned(a.AgentID) {
+	// （agent_id 与 machineid 双维度——同机改名重连同样拒绝）
+	if s.IsTombstoned(a.AgentID) || s.IsMachineTombstoned(a.MachineID) {
 		return
 	}
 	s.agentsMu.Lock()
@@ -179,6 +215,20 @@ func (s *Store) Register(a *Agent) {
 		a.ApprovedAt = old.ApprovedAt
 		a.OfflineCount = old.OfflineCount
 		a.Alerts = old.Alerts
+		// 备注名/在线时间/心跳与延迟历史：用户数据与会话统计，随重连保留
+		a.Remark = old.Remark
+		a.OnlineAt = old.OnlineAt
+		a.OfflineAt = old.OfflineAt
+		// CMDB 资产信息：管理员维护数据，随重连保留
+		a.Asset = old.Asset
+		a.HBHistory = old.HBHistory
+		a.LatencyMs = old.LatencyMs
+		a.LatencyHist = old.LatencyHist
+		a.LastPingAt = old.LastPingAt
+		// 主机唯一标识：新上报为空时保留旧值
+		if a.MachineID == "" {
+			a.MachineID = old.MachineID
+		}
 		if old.OSVersion != "" && a.OSVersion == "" {
 			a.OSVersion = old.OSVersion
 			a.Kernel = old.Kernel
@@ -187,8 +237,12 @@ func (s *Store) Register(a *Agent) {
 			a.DiskPercent = old.DiskPercent
 		}
 	}
-	a.Online = true
-	a.OnlineAt = time.Now().UnixMilli()
+	// 仅已批准主机视为在线：pending/rejected 主机握手重试只更新系统信息，
+	// 不采集数据也不点亮在线状态（否则无会话的待批准主机会永远卡在"在线"）
+	if a.Approval == "approved" {
+		a.Online = true
+		a.OnlineAt = time.Now().UnixMilli()
+	}
 	a.Discovered = false
 	a.LastSeen = time.Now()
 	s.agents[a.AgentID] = a
@@ -531,6 +585,56 @@ func (s *Store) ApprovalOf(agentID string) string {
 	return ""
 }
 
+// AgentByMachineID 按主机唯一标识查已知主机记录（同一台机器改名/重装
+// agent 后重连时据此继承既有状态）。未找到返回 ok=false。
+func (s *Store) AgentByMachineID(machineID string) (*Agent, bool) {
+	if machineID == "" {
+		return nil, false
+	}
+	s.agentsMu.RLock()
+	defer s.agentsMu.RUnlock()
+	for _, a := range s.agents {
+		if a.MachineID == machineID {
+			cp := *a
+			return &cp, true
+		}
+	}
+	return nil, false
+}
+
+// ResolveApproval 解析主机接入状态（machineid 为主机唯一标识）：
+//  1. agent_id 或 machineid 命中删除黑名单 → rejected（删除的主机
+//     不因改名/重装复活）
+//  2. agent_id 已有明确决策（approved/rejected）→ 沿用。仅 pending
+//     不是决策——局域网发现广播会预创建 pending 记录，若据此短路，
+//     同一台机器改名重连会被发现记录卡在待批准，无法按 machineid
+//     继承
+//  3. agent_id 未知/未决策但 machineid 命中已决策主机 → 继承该主机
+//     状态（同一台机器改名重连身份不变）
+//  4. 均未决策 → ""（待批准）
+func (s *Store) ResolveApproval(agentID, machineID string) string {
+	if s.IsTombstoned(agentID) || s.IsMachineTombstoned(machineID) {
+		return "rejected"
+	}
+	s.agentsMu.RLock()
+	defer s.agentsMu.RUnlock()
+	if a, ok := s.agents[agentID]; ok &&
+		(a.Approval == "approved" || a.Approval == "rejected") {
+		return a.Approval
+	}
+	if machineID != "" {
+		// 只继承已决策状态：pending 记录（发现预创建/待审）不参与，
+		// 避免扫描顺序导致结果不稳定
+		for _, a := range s.agents {
+			if a.MachineID == machineID &&
+				(a.Approval == "approved" || a.Approval == "rejected") {
+				return a.Approval
+			}
+		}
+	}
+	return ""
+}
+
 func (s *Store) AddOfflineEvent(agentID string) *OfflineEvent {
 	s.agentsMu.Lock()
 	defer s.agentsMu.Unlock()
@@ -590,7 +694,7 @@ func (s *Store) ResolveAlert(agentID, kind string) {
 func (s *Store) AllAlerts(includeResolved bool) []*Alert {
 	s.agentsMu.RLock()
 	defer s.agentsMu.RUnlock()
-	var out []*Alert
+	out := []*Alert{}
 	for _, a := range s.agents {
 		for _, al := range a.Alerts {
 			if !includeResolved && al.Resolved {
@@ -700,13 +804,33 @@ func (s *Store) ListUninstallRequests() []*UninstallRequest {
 // RemoveAgent 移除主机（卸载批准后清理 / 管理员删除离线主机）
 func (s *Store) RemoveAgent(agentID string) {
 	s.agentsMu.Lock()
+	// 机器维度黑名单需要 machineid：先取出再删记录
+	mid := ""
+	if a, ok := s.agents[agentID]; ok {
+		mid = a.MachineID
+	}
 	delete(s.agents, agentID)
 	delete(s.series, agentID)
 	delete(s.logs, agentID)
+	if mid != "" {
+		// 同一台机器可能有多条记录（改名重连后旧名记录仍在）：
+		// 仅当被删记录是该 machineid 的最后一条时才拉黑机器维度，
+		// 否则删除闲置旧名会误杀同机在线的新名记录
+		for _, a := range s.agents {
+			if a.MachineID == mid {
+				mid = ""
+				break
+			}
+		}
+	}
 	s.agentsMu.Unlock()
-	// 加入黑名单：该主机重新连接/被发现时拒绝注册，防止删除后重出现
+	// 加入黑名单：该主机重新连接/被发现时拒绝注册，防止删除后重出现。
+	// 同时以 machineid 维度拉黑——同一台机器改名/重装 agent 重连同样拒绝
 	s.tombMu.Lock()
 	s.tombstones[agentID] = true
+	if mid != "" {
+		s.tombstones[machineTombKey(mid)] = true
+	}
 	s.tombMu.Unlock()
 	s.saveTombstones()
 }
@@ -721,6 +845,48 @@ func (s *Store) SetAgentRemark(agentID, remark string) bool {
 	}
 	a.Remark = remark
 	return true
+}
+
+// SetAsset 更新主机 CMDB 资产信息（整体替换；调用方负责合并与校验），变更后触发持久化
+func (s *Store) SetAsset(agentID string, asset *AssetInfo) bool {
+	s.agentsMu.Lock()
+	a, ok := s.agents[agentID]
+	if ok {
+		a.Asset = asset
+	}
+	if ok && s.OnPersist != nil {
+		go s.OnPersist()
+	}
+	s.agentsMu.Unlock()
+	return ok
+}
+
+// GetAsset 读取主机资产信息副本（不存在返回 nil）
+func (s *Store) GetAsset(agentID string) *AssetInfo {
+	s.agentsMu.RLock()
+	defer s.agentsMu.RUnlock()
+	if a, ok := s.agents[agentID]; ok && a.Asset != nil {
+		cp := *a.Asset
+		return &cp
+	}
+	return nil
+}
+
+// ClearOrgRefs 清理所有资产中对指定部门的归属引用（删除部门时调用）
+func (s *Store) ClearOrgRefs(orgID string) int {
+	s.agentsMu.Lock()
+	n := 0
+	for _, a := range s.agents {
+		if a.Asset != nil && a.Asset.OrgID == orgID {
+			a.Asset.OrgID = ""
+			n++
+		}
+	}
+	if n > 0 && s.OnPersist != nil {
+		go s.OnPersist()
+	}
+	s.agentsMu.Unlock()
+	return n
 }
 
 // IsTombstoned 检查主机是否已被管理员删除（黑名单）

@@ -10,17 +10,19 @@ import (
 // Persistence 持久化批准状态与离线计数（服务端重启后恢复）。
 // 只存必要的稳定字段，不存指标/日志等易变数据。
 type PersistRecord struct {
-	AgentID       string  `json:"agent_id"`
-	Approval      string  `json:"approval"`
-	Remark        string  `json:"remark,omitempty"`
-	BoundServerID string  `json:"bound_server_id,omitempty"`
-	ApprovedAt    int64   `json:"approved_at,omitempty"`
-	OfflineCount  int     `json:"offline_count"`
-	OSVersion     string  `json:"os_version,omitempty"`
-	Kernel        string  `json:"kernel,omitempty"`
-	DiskTotalKB   uint64  `json:"disk_total_kb,omitempty"`
-	DiskUsedKB    uint64  `json:"disk_used_kb,omitempty"`
-	DiskPercent   float64 `json:"disk_percent,omitempty"`
+	AgentID       string     `json:"agent_id"`
+	MachineID     string     `json:"machineid,omitempty"` // 主机唯一标识（跨重启恢复，供改名重连继承）
+	Approval      string     `json:"approval"`
+	Remark        string     `json:"remark,omitempty"`
+	BoundServerID string     `json:"bound_server_id,omitempty"`
+	ApprovedAt    int64      `json:"approved_at,omitempty"`
+	OfflineCount  int        `json:"offline_count"`
+	OSVersion     string     `json:"os_version,omitempty"`
+	Kernel        string     `json:"kernel,omitempty"`
+	DiskTotalKB   uint64     `json:"disk_total_kb,omitempty"`
+	DiskUsedKB    uint64     `json:"disk_used_kb,omitempty"`
+	DiskPercent   float64    `json:"disk_percent,omitempty"`
+	Asset         *AssetInfo `json:"asset,omitempty"` // CMDB 资产信息（责任人/环境等，管理员维护）
 }
 
 type Persister struct {
@@ -55,14 +57,16 @@ func (p *Persister) Load() error {
 		}
 		a, ok := p.st.agents[r.AgentID]
 		if !ok {
-			a = &Agent{AgentID: r.AgentID, Approval: r.Approval}
+			a = &Agent{AgentID: r.AgentID, MachineID: r.MachineID, Approval: r.Approval}
 			p.st.agents[r.AgentID] = a
 		}
 		a.Approval = r.Approval
+		a.MachineID = r.MachineID
 		a.Remark = r.Remark
 		a.BoundServerID = r.BoundServerID
 		a.ApprovedAt = r.ApprovedAt
 		a.OfflineCount = r.OfflineCount
+		a.Asset = r.Asset
 		if r.OSVersion != "" {
 			a.OSVersion = r.OSVersion
 			a.Kernel = r.Kernel
@@ -83,12 +87,14 @@ func (p *Persister) Save() error {
 			continue
 		}
 		list = append(list, &PersistRecord{
-			AgentID: a.AgentID, Approval: a.Approval, Remark: a.Remark,
+			AgentID: a.AgentID, MachineID: a.MachineID,
+			Approval: a.Approval, Remark: a.Remark,
 			BoundServerID: a.BoundServerID, ApprovedAt: a.ApprovedAt,
 			OfflineCount: a.OfflineCount,
 			OSVersion:    a.OSVersion, Kernel: a.Kernel,
 			DiskTotalKB: a.DiskTotalKB, DiskUsedKB: a.DiskUsedKB,
 			DiskPercent: a.DiskPercent,
+			Asset:       a.Asset,
 		})
 	}
 	p.st.agentsMu.RUnlock()
