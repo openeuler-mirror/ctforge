@@ -36,17 +36,17 @@ CTForge 将 eBPF 防护与 Web 化运维能力整合到统一平台。
         ┌──────────────┼──────────────┐
         │              │              │
 ┌───────▼──────┐ ┌─────▼──────┐ ┌────▼───────┐
-│ ctforge-agent│ │ctforge-agent│ │ctforge-agent│
-│  (Host A)    │ │  (Host B)   │ │  (Host C)  │
-│ ┌──────────┐ │ │             │ │ ┌──────────┐│
-│ │ctforge桥接│ │ │             │ │ │ctforge桥接││
-│ └────┬─────┘ │ │             │ │ └────┬─────┘│
-│      │unix/tcp│ │             │ │      │unix/tcp│
-│ ┌────▼─────┐ │ │             │ │ ┌────▼─────┐│
-│ │ ctforged │ │ │             │ │ │ ctforged ││
-│ │ (eBPF)   │ │ │             │ │ │ (eBPF)   ││
-│ └──────────┘ │ │             │ │ └──────────┘│
-└──────────────┘ └─────────────┘ └─────────────┘
+│  ctforged    │ │  ctforged  │ │  ctforged  │
+│ (Host A)     │ │ (Host B)   │ │ (Host C)   │
+│ ┌──────────┐ │ │            │ │ ┌──────────┐│
+│ │内嵌agent │ │ │            │ │ │内嵌agent ││
+│ │线程(桥接)│ │ │            │ │ │线程(桥接)││
+│ │    │unix │ │ │            │ │ │    │unix ││
+│ │ ┌──▼────┐ │ │            │ │ │ ┌──▼────┐││
+│ │ │eBPF   │ │ │            │ │ │ │eBPF   │││
+│ │ └───────┘ │ │            │ │ │ └───────┘││
+│ └──────────┘ │ │            │ │ └──────────┘│
+└──────────────┘ └────────────┘ └─────────────┘
 ```
 
 ### 2.2 组件说明
@@ -54,8 +54,7 @@ CTForge 将 eBPF 防护与 Web 化运维能力整合到统一平台。
 | 组件 | 语言 | 职责 |
 |------|------|------|
 | `ctforge-server` | Go | 中心服务端，REST API + WebSocket + SSH 跳板 |
-| `ctforge-agent` | C | 客户端代理，部署到被管主机，采集数据 + 执行命令 |
-| `ctforged` | C | eBPF 守护进程，加载/卸载 payload 模块 |
+| `ctforged` | C | 合体进程：eBPF 守护进程 + 内嵌 agent 线程（原 ctforge-agent 已并入，单进程单服务） |
 | `ctforgectl` | C | 本地管理 CLI，通过 unix socket 控制 ctforged |
 | `frontend` | Vue3 | Web 控制台，TDesign 组件库 |
 
@@ -94,29 +93,27 @@ ctforge/
     │   ├── go.sum
     │   └── Dockerfile
     │
-    ├── clients/             # C 客户端
-    │   ├── include/
-    │   │   └── ctforge.h    # 协议头文件
-    │   ├── src/
-    │   │   ├── agent.c      # 主循环 + 消息分发
-    │   │   ├── ctforge.c    # CTForge eBPF 桥接 ★新增
-    │   │   ├── net.c        # TCP/TLS 连接
-    │   │   ├── util.c       # 工具函数
-    │   │   ├── metrics.c    # 指标采集
-    │   │   ├── config.c     # 配置管理
-    │   │   ├── terminal.c   # PTY 终端
-    │   │   ├── files.c      # 文件管理
-    │   │   ├── sysadmin.c   # 系统服务管理
-    │   │   ├── sysops.c     # 软件包/安全审计
-    │   │   ├── binding.c    # 身份绑定
-    │   │   ├── anomaly.c    # 异常检测
-    │   │   ├── hardware.c   # 硬件信息采集
-    │   │   ├── portforward.c# 端口转发
-    │   │   ├── tls.c        # TLS 封装
-    │   │   ├── discover.c   # UDP 发现
-    │   │   └── uninstall.c  # 受保护卸载
-    │   ├── Makefile
-    │   └── ctforge-agent.conf.example
+    ├── agent/               # C 侧统一组件目录（源码自 feature 树 security/ctforge 同步）
+    │   ├── ctforged/        # eBPF 守护进程（合体：含内嵌 agent 线程）
+    │   │   ├── ctforged.c   # daemon 主程序（启动 agent 线程 + 逆序清理）
+    │   │   ├── server.c     # JSON-RPC 服务（workpool 异步）
+    │   │   ├── payload*.c   # payload 加载/管理（eBPF + kmod 双后端）
+    │   │   ├── agent/       # 原 clients 的 18 个 agent 模块（已合体，无独立产物）
+    │   │   │   ├── agent.c  # 主循环 + 消息分发（线程化：ctc_agent_main）
+    │   │   │   ├── ctforge.c# CTForge eBPF 桥接（unix socket 自连同进程）
+    │   │   │   ├── net.c    # TCP/TLS 连接
+    │   │   │   ├── config.c # 配置管理（agent 线程配置，合一进 ctforge.cfg 的 agent 段）
+    │   │   │   └── …        # metrics/terminal/files/sysadmin/… 共 18 模块
+    │   │   ├── ctforge.cfg  # 合一配置样例（daemon 字段 + machineid + agent 段）
+    │   │   └── ctforged.service
+    │   ├── ctforgectl/      # 本地管理 CLI
+    │   ├── common/          # daemon 公共库（config/log/tools/signature）
+    │   ├── include/         # daemon 头文件
+    │   ├── libbpf/          # patched libbpf（per-program 签名验证）
+    │   ├── ctforge-signer/  # 签名/密钥工具链（构建宿主用）
+    │   ├── payload-ebpf/    # 38 个 eBPF payload 模块
+    │   ├── payload-kmod/    # 内核模块 payload
+    │   └── Makefile         # C 侧子树构建入口
     │
     ├── frontend/            # Vue3 前端
     │   ├── src/
@@ -250,22 +247,20 @@ char *ctc_ctforge_exec(const char *method, const char *params);
 
 | 组件 | 依赖 |
 |------|------|
-| ctforged | clang, libbpf, libelf, libuv, json-c, openssl, liblzma |
-| ctforge-agent | gcc, openssl（静态 OpenSSL 可选；无则自动回退到系统 OpenSSL） |
+| ctforged（含内嵌 agent） | clang, libbpf, libelf, libuv, json-c, openssl, liblzma |
 | ctforge-server | Go ≥ 1.26（必须 `CGO_ENABLED=0`，产物要跑在 alpine 容器里） |
 | frontend | Node.js ≥ 22.12, npm |
 
 ### 5.2 容器内构建（推荐，零宿主依赖）
 
-`src/server/Dockerfile` 是一个 5 阶段多阶段构建，全部编译都在容器里完成：
+`src/server/Dockerfile` 是一个 4 阶段多阶段构建，全部编译都在容器里完成：
 
 | Stage | 基础镜像 | 产出 |
 |-------|----------|------|
 | `frontend` | node:22-alpine | `dist/`（`npm ci && npm run build`） |
 | `backend` | golang:1.26-alpine | `ctforge-server`（`CGO_ENABLED=0` 静态） |
-| `agent-builder` | alpine:3.20 | `ctforge-agent-amd64`（gcc + musl + 静态 OpenSSL） |
-| `ctforged-builder` | alpine:3.20 | `ctforged-amd64` + `ctforgectl`（clang + 静态 libbpf/elf/zstd/ssl/lzma/uv/json-c） |
-| runtime | alpine:3.20 | 以上全部产物，落在 `/app/bin/` 与 `/usr/local/bin/` |
+| `ctforged-builder` | alpine:3.20 | `ctforged-amd64`（含内嵌 agent 线程）+ `ctforgectl`（clang + 静态 libbpf/elf/zstd/ssl/lzma/uv/json-c） |
+| runtime | alpine:3.20 | 以上全部产物，落在 `/app/bin/`（ctforge-agent* 为合体二进制软链）与 `/usr/local/bin/` |
 
 ```bash
 docker compose up -d --build
@@ -280,29 +275,34 @@ docker compose up -d --build
 
 ### 5.3 宿主机构建（开发/无 Docker 环境）
 
-**首次构建前需生成 ECDSA key 与 SM2 头文件（仅 ctforged 需要）：**
+**新版 ctforged 无编译期 key 依赖**（签名密钥为运行时 PEM，由 daemon 启动时按 `ctforge.cfg` 加载）：
 
 ```bash
-mkdir -p src/key/CTFORGED
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
-  -out src/key/CTFORGED/private.pem
-openssl pkey -in src/key/CTFORGED/private.pem -pubout \
-  -out src/key/CTFORGED/public.pem
-cd src/key && gcc -O2 -std=c99 -o user_sm2_test user_sm2_test.c -lssl -lcrypto
-./user_sm2_test                      # 生成 sm2_signature.h
-cp sm2_signature.h CTFORGED/ && cd ../..
+# 可选：生成运行时 SM2 密钥对（部署到目标机 /etc/ctforge/）
+mkdir -p /etc/ctforge
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:SM2 \
+  -out /etc/ctforge/private.pem
+openssl pkey -in /etc/ctforge/private.pem -pubout \
+  -out /etc/ctforge/public.pem
+```
+
+构建（ctforged/ctforgectl/common/libbpf 源码统一在 `src/agent/` 下）：
+
+```bash
+make ctforged ctforgectl agent
 ```
 
 **一键构建：**
 
 ```bash
-make all          # 前端 + 服务端 + agent + ctforged + ctforgectl
+make all          # 前端 + 服务端 + ctforged（含内嵌 agent）+ ctforgectl
                   # 产物自动拷到 src/server/bin/ 供 /download/* 使用
+                  # ctforge-agent* 与 ctforged 为同一合体二进制
 
 # 单独构建
-make ctforged    # eBPF 守护进程（需先执行上面的 keygen）
+make ctforged    # eBPF 守护进程 + 内嵌 agent 线程
 make ctforgectl  # 管理 CLI
-make agent       # C 客户端
+make payload     # eBPF payload 模块（src/agent/payload-ebpf + payload-kmod）
 make server      # Go 服务端（已默认 CGO_ENABLED=0）
 make frontend    # Vue3 前端
 
@@ -341,8 +341,8 @@ sudo cp -r src/frontend/dist/* /usr/local/share/ctforge/static/
 # 3. 启动服务端
 ./src/server/bin/ctforge-server -http :8080 -sock :9000 -static src/frontend/dist
 
-# 4. 在需要 eBPF 防护的主机安装 ctforged
-sudo make -C src/ctforged install && sudo systemctl enable --now ctforged
+# 4. 在需要 eBPF 防护的主机安装 ctforged（cfg/service/二进制，源码在 src/agent/）
+sudo make install && sudo systemctl enable --now ctforged
 ```
 
 ```
@@ -352,14 +352,14 @@ sudo make -C src/ctforged install && sudo systemctl enable --now ctforged
 - HTTP API 集成测试
 - 权限验证测试
 
-### 6.2 C Agent 测试
+### 6.2 C 侧测试（合体 agent）
 
 ```bash
-# 语法检查
+# 语法检查（含 ctforged/agent/ 18 个模块）
 make test  # 包含 gcc -fsyntax-only 检查
 
-# 完整编译
-make agent
+# 完整编译（daemon + 内嵌 agent）
+make ctforged
 ```
 
 ### 6.3 前端测试
@@ -373,7 +373,7 @@ npm run build    # TypeScript 编译 + Vite 打包
 ### 6.4 端到端测试
 
 1. 启动 `ctforge-server`
-2. 在目标主机运行 `ctforge-agent`
+2. 在目标主机安装合体 `ctforged`（含内嵌 agent 线程）
 3. 浏览器访问 Web 控制台
 4. 在 **CTForge 管理** 页面操作 payload 模块
 5. 验证模块加载/卸载结果
