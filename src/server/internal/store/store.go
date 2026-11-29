@@ -319,6 +319,11 @@ func (s *Store) SetOnline(agentID string, online bool) {
 	s.agentsMu.Lock()
 	defer s.agentsMu.Unlock()
 	if a, ok := s.agents[agentID]; ok {
+		// 上线时刻随 false→true 转变记录（此前由 Register 盲写，
+		// 无会话的注册也会刷新上线时间）
+		if online && !a.Online {
+			a.OnlineAt = time.Now().UnixMilli()
+		}
 		a.Online = online
 		a.LastSeen = time.Now()
 	}
