@@ -20,6 +20,7 @@ type ScriptParams struct {
 	ServerID     string
 	DiscoverPort int
 	UseTLS       bool
+	Payloads     []string // 可下发的 payload 模块清单（ctforge_<name>.so.xz）
 }
 
 // GenScript 生成一键安装 shell 脚本
@@ -47,29 +48,105 @@ func GenScript(p *ScriptParams) string {
 	if len(p.ServerIPs) > 0 {
 		serverHosts = strings.Join(p.ServerIPs, ",")
 	}
-	// 提前计算 ctforged 下载 URL（替换 /download/agent → /download/ctforged）
+	// 提前计算配套组件下载 URL（替换 /download/agent 前缀派生）
 	ctfdURL := strings.Replace(dl, "/download/agent", "/download/ctforged", 1)
+	ctlURL := strings.Replace(dl, "/download/agent", "/download/ctforgectl", 1)
+	payloadBase := strings.Replace(dl, "/download/agent", "/download/payload/", 1)
+	// payload 清单（服务端渲染时枚举镜像内已签名模块）
+	var payloadList string
+	for _, name := range p.Payloads {
+		payloadList += " " + name
+	}
+	payloadList = strings.TrimSpace(payloadList)
+	if payloadList == "" {
+		payloadList = " " // 保持循环展开合法（空清单跳过下发）
+	}
 	// 用 Go 字符串替换把 ctfdURL 嵌入到模板中（避免 Sprintf 占位符错位）
 	script := fmt.Sprintf(`#!/bin/sh
-# ctforge agent 一键安装脚本
-# 支持发行版：Fedora/RHEL/CentOS/Debian/Ubuntu/openSUSE/Alpine
+# ctforge 一键安装脚本（合体形态：agent 已内嵌于 ctforged，单进程单服务）
+# 全家桶：ctforged（eBPF daemon + 内嵌 agent）+ ctforgectl + payload 模块 + 运行库依赖
+# 二进制为 glibc 动态链接（openEuler 容器构建，dlopen 可加载 eBPF payload 模块）；
+# 适用于 glibc 系目标：CTyunOS/openEuler/Fedora/RHEL/CentOS/Debian/Ubuntu/openSUSE
+# （musl 系 Alpine/OpenWrt 原生环境需 glibc 兼容层，不在本脚本支持范围）
 # 要求：root 或 sudo
 set -e
 
-echo "==> CTForge Agent Installer"
+echo "==> CTForge Installer (ctforged + 内嵌 agent + ctforgectl + payload)"
 
 # ---- 参数解析 ----
 # --ctforged-only：单独安装 ctforged（跳过 agent 安装与幂等检测）
 # --force-agent：强制重装 agent 二进制（更新旧版，不受幂等限制）
+# --skip-payload：跳过 payload 模块下发（仅装二进制）
+# --skip-deps：跳过运行库依赖安装（离线环境/依赖已就位）
 CTFD_ONLY=0
 FORCE_AGENT=0
+SKIP_PAYLOAD=0
+SKIP_DEPS=0
 for arg in "$@"; do
     [ "$arg" = "--ctforged-only" ] && CTFD_ONLY=1
     [ "$arg" = "--force-agent" ] && FORCE_AGENT=1
+    [ "$arg" = "--skip-payload" ] && SKIP_PAYLOAD=1
+    [ "$arg" = "--skip-deps" ] && SKIP_DEPS=1
 done
 
 # --force-agent 等效于 CTF_FORCE=1
 [ "$FORCE_AGENT" = "1" ] && export CTF_FORCE=1
+
+# ---- 运行库依赖就位（glibc 动态二进制配套，幂等：已齐则零安装）----
+# ctforged/ctforgectl/payload 需：libelf.so.1 libz.so.1 libssl.so.3 libcrypto.so.3
+# liblzma.so.5 libuv.so.1 libjson-c.so.5 libzstd.so.1
+install_runtime_deps() {
+    missing=""
+    for lib in libelf.so.1 libz.so.1 libssl.so.3 libcrypto.so.3 liblzma.so.5 libuv.so.1 libjson-c.so.5 libzstd.so.1; do
+        ldconfig -p 2>/dev/null | grep -q "$lib" || missing="$missing $lib"
+    done
+    if [ -z "$missing" ]; then
+        echo "==> 运行库依赖已就位，跳过安装"
+        return 0
+    fi
+    echo "==> 补齐运行库依赖:$missing"
+    # openEuler/CTyunOS/Fedora/RHEL/CentOS 系
+    if command -v dnf >/dev/null 2>&1; then
+        dnf install -y elfutils-libelf zlib openssl-libs xz-libs libuv json-c zstd 2>/dev/null \
+            || echo "警告：dnf 安装失败，若 ctforged 启动报缺库请手工安装上述包"
+    elif command -v yum >/dev/null 2>&1; then
+        yum install -y elfutils-libelf zlib openssl-libs xz-libs libuv json-c zstd 2>/dev/null \
+            || echo "警告：yum 安装失败，若 ctforged 启动报缺库请手工安装上述包"
+    # Debian/Ubuntu 系
+    elif command -v apt-get >/dev/null 2>&1; then
+        apt-get update -qq 2>/dev/null || true
+        apt-get install -y libelf1 zlib1g libssl3 liblzma5 libuv1 libjson-c5 libzstd1 2>/dev/null \
+            || echo "警告：apt 安装失败，若 ctforged 启动报缺库请手工安装上述包"
+    # openSUSE 系
+    elif command -v zypper >/dev/null 2>&1; then
+        zypper --non-interactive install libelf1 zlib libopenssl3 liblzma5 libuv1 libjson-c5 libzstd1 2>/dev/null \
+            || echo "警告：zypper 安装失败，若 ctforged 启动报缺库请手工安装上述包"
+    else
+        echo "警告：未识别的包管理器，请手工安装：$missing"
+    fi
+}
+
+# ---- payload 模块下发：从服务端逐个下载已签名 .so.xz 到 payload 目录 ----
+download_payloads() {
+    PAYLOAD_BASE="__PAYLOAD_BASE__"
+    PAYLOAD_LIST="__PAYLOAD_LIST__"
+    mkdir -p /usr/share/ctforge/payload
+    ok_cnt=0
+    for pname in $PAYLOAD_LIST; do
+        target="/usr/share/ctforge/payload/$pname"
+        if command -v curl >/dev/null 2>&1; then
+            curl -fsSL -o "$target.d" "$PAYLOAD_BASE$pname" 2>/dev/null \
+                || { echo "警告：payload $pname 下载失败（跳过）"; continue; }
+        else
+            wget -q -O "$target.d" "$PAYLOAD_BASE$pname" 2>/dev/null \
+                || { echo "警告：payload $pname 下载失败（跳过）"; continue; }
+        fi
+        mv "$target.d" "$target"
+        chmod 0400 "$target"
+        ok_cnt=$((ok_cnt + 1))
+    done
+    echo "==> payload 模块下发完成：$ok_cnt 个 → /usr/share/ctforge/payload"
+}
 
 # ---- 权限检查 ----
 if [ "$(id -u)" != "0" ]; then
@@ -78,23 +155,27 @@ if [ "$(id -u)" != "0" ]; then
     exit 1
 fi
 
-# ---- 幂等检测：已在运行则跳过（--ctforged-only 且无 --force-agent 时跳过此检测）----
+# ---- 幂等检测：合体形态已在运行则跳过（--ctforged-only 且无 --force-agent 时跳过此检测）----
+# 注：旧版独立 ctforge-agent 不再视为已安装（升级路径：继续安装并清理旧服务）
 if [ "$CTFD_ONLY" != "1" ] && [ "$FORCE_AGENT" != "1" ]; then
     if [ "${CTF_FORCE:-0}" != "1" ]; then
-        if [ -f /etc/ctforge/agent.conf ] && grep -q '^server_host=' /etc/ctforge/agent.conf 2>/dev/null; then
-            for b in /usr/local/bin/ctforge-agent /usr/bin/ctforge-agent /bin/ctforge-agent /opt/bin/ctforge-agent; do
-                if [ -x "$b" ]; then
-                    echo "==> 已检测到 CTForge Agent：$b"
-                    echo "    配置：/etc/ctforge/agent.conf"
-                    if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-                        systemctl is-active ctforge-agent >/dev/null 2>&1 || systemctl restart ctforge-agent >/dev/null 2>&1 || true
-                    elif [ -x /etc/init.d/ctforge-agent ]; then
-                        /etc/init.d/ctforge-agent start >/dev/null 2>&1 || true
-                    fi
-                    echo "==> 跳过安装（幂等）。如需强制重装：sudo CTF_FORCE=1 sh <script>"
-                    exit 0
+        # 新合一配置（ctforge.cfg 顶层扁平 agent 字段）或旧版嵌套 "agent" 段、旧版 agent.conf 均视为已安装
+        INSTALLED=0
+        if [ -f /etc/ctforge/ctforge.cfg ] && { grep -q '"server_host"' /etc/ctforge/ctforge.cfg 2>/dev/null || grep -q '"agent"' /etc/ctforge/ctforge.cfg 2>/dev/null; }; then
+            INSTALLED=1
+        elif [ -f /etc/ctforge/agent.conf ] && grep -q '^server_host=' /etc/ctforge/agent.conf 2>/dev/null; then
+            INSTALLED=1
+        fi
+        if [ "$INSTALLED" = "1" ]; then
+            if [ -x /usr/sbin/ctforged ]; then
+                echo "==> 已检测到 CTForge（合体 ctforged）：/usr/sbin/ctforged"
+                echo "    配置：/etc/ctforge/ctforge.cfg"
+                if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+                    systemctl is-active ctforged >/dev/null 2>&1 || systemctl restart ctforged >/dev/null 2>&1 || true
                 fi
-            done
+                echo "==> 跳过安装（幂等）。如需强制重装：sudo CTF_FORCE=1 sh <script>"
+                exit 0
+            fi
         fi
     fi
 fi
@@ -124,14 +205,45 @@ if [ "$CTFD_ONLY" = "1" ] && [ "$FORCE_AGENT" != "1" ]; then
         exit 1
     fi
     chmod +x "$CTFD_TMPBIN"
+    # 就地换代：本脚本可能正由运行中的合体 agent（ctforged 内嵌线程）执行，
+    # 不能先停服务自杀。mv(rename) 覆盖目标不影响运行中的旧 inode，避开
+    # ETXTBSY；仅当 mv 失败（如跨设备退化为拷贝）才退回先停服务再覆盖
     mkdir -p /usr/sbin /etc/ctforge /usr/share/ctforge/payload /var/log/ctforge
-    cp "$CTFD_TMPBIN" /usr/sbin/ctforged && chmod 755 /usr/sbin/ctforged
+    if mv "$CTFD_TMPBIN" /usr/sbin/ctforged 2>/dev/null; then
+        :
+    else
+        if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+            systemctl stop ctforged >/dev/null 2>&1 || true
+        fi
+        pkill -x ctforged >/dev/null 2>&1 || true
+        sleep 1
+        cp "$CTFD_TMPBIN" /usr/sbin/ctforged || { echo "错误：无法写入 /usr/sbin/ctforged"; exit 1; }
+    fi
+    chmod 755 /usr/sbin/ctforged
     rm -f "$CTFD_TMPBIN"
     echo "==> ctforged 已安装到 /usr/sbin/ctforged"
-    # 写默认配置（如不存在）
+    # ctforgectl 管理命令行
+    if [ "$SKIP_DEPS" != "1" ]; then
+        install_runtime_deps
+    fi
+    CTFD_CTL_TMP=$(mktemp /tmp/ctforgectl.XXXXXX)
+    CTFD_CTL_URL="__CTL_URL__"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL -o "$CTFD_CTL_TMP" "$CTFD_CTL_URL" 2>/dev/null || { echo "错误：ctforgectl 下载失败"; exit 1; }
+    else
+        wget -q -O "$CTFD_CTL_TMP" "$CTFD_CTL_URL" 2>/dev/null || { echo "错误：ctforgectl 下载失败"; exit 1; }
+    fi
+    mv "$CTFD_CTL_TMP" /usr/sbin/ctforgectl && chmod 755 /usr/sbin/ctforgectl
+    echo "==> ctforgectl 已安装到 /usr/sbin/ctforgectl"
+    # payload 模块下发
+    if [ "$SKIP_PAYLOAD" != "1" ]; then
+        download_payloads
+    fi
+    # 写默认配置（如不存在；machineid 留空由 ctforged 首启生成并持久化）
     if [ ! -f /etc/ctforge/ctforge.cfg ]; then
         cat > /etc/ctforge/ctforge.cfg <<'CFGEOF'
 {
+    "machineid": "",
     "listen": "127.0.0.1:7000",
     "payload_dir": "/usr/share/ctforge/payload",
     "log_dir": "/var/log/ctforge",
@@ -151,7 +263,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-ExecStart=/usr/sbin/ctforged -c /etc/ctforge/ctforge.cfg
+ExecStart=/usr/sbin/ctforged
 Restart=always
 RestartSec=10
 
@@ -160,13 +272,21 @@ WantedBy=multi-user.target
 UNIT
         systemctl daemon-reload
         systemctl enable ctforged >/dev/null 2>&1 || true
-        systemctl restart ctforged
-        echo "==> ctforged 已通过 systemd 启动"
+        # 延迟重启：运行中的旧实例可能正执行本脚本（合体 agent），直接 restart
+        # 会连带杀掉执行者导致回包丢失。systemd-run 临时单元在独立 cgroup 中
+        # 执行，不受旧服务 stop 波及；不可用时退回直接重启
+        if systemd-run --unit=ctforge-upgrade --collect /bin/sh -c 'sleep 3; systemctl restart ctforged' >/dev/null 2>&1; then
+            echo "==> ctforged 将在数秒后经 systemd 就地重启"
+        else
+            systemctl restart ctforged
+            echo "==> ctforged 已通过 systemd 启动"
+        fi
     else
-        nohup /usr/sbin/ctforged > /var/log/ctforged.log 2>&1 &
-        echo "==> ctforged 已后台启动（PID: $!）"
+        # 无 systemd：setsid 脱离会话后延迟杀旧起新（pkill 按名匹配，不会误杀 sh）
+        (setsid /bin/sh -c 'sleep 3; pkill -x ctforged; sleep 1; exec /usr/sbin/ctforged' </dev/null >>/var/log/ctforge/ctforged.log 2>&1 &)
+        echo "==> ctforged 将在数秒后后台重启"
     fi
-    echo "==> 完成！ctforged 已就绪"
+    echo "==> 完成！ctforged + ctforgectl + payload 全家桶已就绪"
     exit 0
 fi
 
@@ -202,133 +322,166 @@ fi
 
 chmod +x "$TMPBIN"
 
-# ---- 下载 ctforged eBPF 守护进程（可选，失败不阻断 agent 安装） ----
-CTFD_TMPBIN=$(mktemp /tmp/ctforged.XXXXXX)
-CTFD_URL="__CTFD_URL__"
-CTFD_DL_OK=0
-if command -v curl >/dev/null 2>&1; then
-    if curl -fsSL -o "$CTFD_TMPBIN" "$CTFD_URL" 2>/dev/null; then
-        CTFD_DL_OK=1
+# 合体形态：下载的即 ctforged（内嵌 agent 线程），无需二次下载 daemon
+
+# ---- 安装二进制到 /usr/sbin/ctforged ----
+# 就地换代：mv(rename) 覆盖运行中的二进制不影响旧 inode（避开 ETXTBSY）。
+# 本脚本可能正由内嵌 agent（ctforged 线程）执行，不能先停服务自杀；
+# 仅当 mv 失败（如跨设备）才退回先停服务再覆盖
+mkdir -p /usr/sbin
+if mv "$TMPBIN" /usr/sbin/ctforged 2>/dev/null; then
+    :
+else
+    if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+        systemctl stop ctforged >/dev/null 2>&1 || true
     fi
-elif command -v wget >/dev/null 2>&1; then
-    if wget -q -O "$CTFD_TMPBIN" "$CTFD_URL" 2>/dev/null; then
-        CTFD_DL_OK=1
+    pkill -x ctforged >/dev/null 2>&1 || true
+    sleep 1
+    if ! cp "$TMPBIN" /usr/sbin/ctforged 2>/dev/null; then
+        echo "错误：无法写入 /usr/sbin/ctforged"
+        exit 1
     fi
 fi
-if [ "$CTFD_DL_OK" = "1" ]; then
-    chmod +x "$CTFD_TMPBIN"
-    mkdir -p /usr/sbin 2>/dev/null
-    if cp "$CTFD_TMPBIN" /usr/sbin/ctforged 2>/dev/null; then
-        chmod 755 /usr/sbin/ctforged
-        echo "==> ctforged 已安装到 /usr/sbin/ctforged"
-        # 写默认配置
-        if [ ! -f /etc/ctforge/ctforge.cfg ]; then
-            mkdir -p /etc/ctforge /usr/share/ctforge/payload /var/log/ctforge
-            cat > /etc/ctforge/ctforge.cfg <<'CFGEOF'
+chmod 755 /usr/sbin/ctforged
+echo "==> 已安装到 /usr/sbin/ctforged（合体：eBPF daemon + agent 线程）"
+
+# ---- 运行库依赖（glibc 动态链接配套，--skip-deps 跳过）----
+if [ "$SKIP_DEPS" != "1" ]; then
+    install_runtime_deps
+fi
+
+# ---- ctforgectl 管理命令行（与 ctforged 同源构建，版本配套）----
+CTL_TMPBIN=$(mktemp /tmp/ctforgectl.XXXXXX)
+CTL_URL="__CTL_URL__"
+if command -v curl >/dev/null 2>&1; then
+    curl -fsSL -o "$CTL_TMPBIN" "$CTL_URL" 2>/dev/null || { echo "错误：ctforgectl 下载失败"; exit 1; }
+else
+    wget -q -O "$CTL_TMPBIN" "$CTL_URL" 2>/dev/null || { echo "错误：ctforgectl 下载失败"; exit 1; }
+fi
+mv "$CTL_TMPBIN" /usr/sbin/ctforgectl && chmod 755 /usr/sbin/ctforgectl
+echo "==> ctforgectl 已安装到 /usr/sbin/ctforgectl"
+
+# ---- payload 模块下发（--skip-payload 跳过）----
+if [ "$SKIP_PAYLOAD" != "1" ]; then
+    download_payloads
+fi
+
+# ---- 清理旧版独立 agent（升级路径）----
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl stop ctforge-agent >/dev/null 2>&1 || true
+    systemctl disable ctforge-agent >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/ctforge-agent.service
+    [ -f /etc/systemd/system/ctforge-agent.service ] || systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+rm -f /etc/init.d/ctforge-agent 2>/dev/null
+for d in /usr/local/bin /usr/bin /bin /opt/bin; do
+    rm -f "$d/ctforge-agent" 2>/dev/null
+done
+rm -f "$TMPBIN"
+trap - EXIT
+
+# ---- 写入配置（合一：daemon 与 agent 线程共用 /etc/ctforge/ctforge.cfg，agent 字段顶层扁平）----
+mkdir -p /etc/ctforge /usr/share/ctforge/payload /var/log/ctforge
+NEED_CFG=0
+if [ ! -f /etc/ctforge/ctforge.cfg ]; then
+    NEED_CFG=1
+elif ! grep -q '"server_host"' /etc/ctforge/ctforge.cfg 2>/dev/null && ! grep -q '"agent"' /etc/ctforge/ctforge.cfg 2>/dev/null; then
+    NEED_CFG=1
+fi
+if [ "$NEED_CFG" = "1" ]; then
+    # 已有 machineid 则保留（ctforged 首启生成后持久化，重装不变）
+    MID=$(sed -n 's/.*"machineid"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /etc/ctforge/ctforge.cfg 2>/dev/null | head -n1)
+    # 旧版 agent.conf 若有绑定/标识则迁移（升级免重新批准）
+    BSD=""; BIP=""; BPORT=""; APPR=""; AID=""; ANAME=""
+    if [ -f /etc/ctforge/agent.conf ]; then
+        BSD=$(sed -n 's/^bound_server_id=//p' /etc/ctforge/agent.conf | head -n1)
+        BIP=$(sed -n 's/^bound_server_ip=//p' /etc/ctforge/agent.conf | head -n1)
+        BPORT=$(sed -n 's/^bound_server_port=//p' /etc/ctforge/agent.conf | head -n1)
+        APPR=$(sed -n 's/^approved=//p' /etc/ctforge/agent.conf | head -n1)
+        AID=$(sed -n 's/^agent_id=//p' /etc/ctforge/agent.conf | head -n1)
+        ANAME=$(sed -n 's/^name=//p' /etc/ctforge/agent.conf | head -n1)
+    fi
+    # 绑定归属校验：旧绑定指向其他服务端（换过服务端/服务端重置）时清除，
+    # 交给重新扫描握手（服务端按 agent_id 已批准的可自动重绑），避免永久拒连
+    if [ -n "__SERVER_ID__" ] && [ -n "$BSD" ] && [ "$BSD" != "__SERVER_ID__" ]; then
+        echo "    检测到旧一代服务端的绑定（$BSD），清除后重新握手"
+        BSD=""; BIP=""; BPORT=""; APPR=""
+    fi
+    echo "==> 写入合一配置 /etc/ctforge/ctforge.cfg（daemon + agent 字段顶层扁平）..."
+    cat > /etc/ctforge/ctforge.cfg <<CFGEOF
 {
-    "listen": "127.0.0.1:7000",
+    "machineid": "${MID}",
+    "listen": "unix:///usr/share/ctforge/ctforge.socket",
     "payload_dir": "/usr/share/ctforge/payload",
     "log_dir": "/var/log/ctforge",
-    "private_key": "/etc/ctforge/private.pem",
-    "public_key": "/etc/ctforge/public.pem"
+    "control_uids": [],
+    "server_host": "%s",
+    "server_port": %d,
+    "agent_id": "${AID}",
+    "name": "${ANAME}",
+    "use_tls": %d,
+    "tls_skip_verify": 0,
+    "server_fingerprint": "%s",
+    "token": "%s",
+    "discover_enable": 1,
+    "discover_port": %d,
+    "metrics_interval": 30,
+    "heartbeat_interval": 10,
+    "log_level": 1,
+    "bound_server_id": "${BSD}",
+    "bound_server_ip": "${BIP}",
+    "bound_server_port": ${BPORT:-0},
+    "approved": ${APPR:-0}
 }
 CFGEOF
-            chmod 644 /etc/ctforge/ctforge.cfg
-        fi
-    fi
-fi
-rm -f "$CTFD_TMPBIN"
-
-# ---- 确定安装目录并安装二进制 ----
-# OpenWrt / 精简系统的 /usr/local/bin 可能不存在，需逐级回退
-BIN_PATH=""
-for d in /usr/local/bin /usr/bin /bin /opt/bin; do
-    [ -d "$d" ] || continue
-    if cp "$TMPBIN" "$d/ctforge-agent" 2>/dev/null; then
-        chmod 755 "$d/ctforge-agent" 2>/dev/null && BIN_PATH="$d/ctforge-agent" && break
-    fi
-done
-
-# 若所有目录都不存在，尝试创建 /usr/local/bin
-if [ -z "$BIN_PATH" ]; then
-    mkdir -p /usr/local/bin 2>/dev/null
-    if cp "$TMPBIN" /usr/local/bin/ctforge-agent 2>/dev/null; then
-        chmod 755 /usr/local/bin/ctforge-agent && BIN_PATH="/usr/local/bin/ctforge-agent"
+    chmod 644 /etc/ctforge/ctforge.cfg
+else
+    echo "==> 已有合一配置 /etc/ctforge/ctforge.cfg，保留 machineid/token/绑定不覆盖"
+    # 绑定归属校验：合一配置中的绑定指向其他服务端时同样清除（服务端按
+    # agent_id 已批准的可自动重绑），避免旧绑定导致永久拒连
+    CUR_BSD=$(sed -n 's/.*"bound_server_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /etc/ctforge/ctforge.cfg 2>/dev/null | head -n1)
+    if [ -n "__SERVER_ID__" ] && [ -n "$CUR_BSD" ] && [ "$CUR_BSD" != "__SERVER_ID__" ]; then
+        echo "    合一配置中的绑定指向旧一代服务端（$CUR_BSD），清除后重新握手"
+        sed -i 's/"bound_server_id"[[:space:]]*:[[:space:]]*"[^"]*"/"bound_server_id":""/' /etc/ctforge/ctforge.cfg
+        sed -i 's/"bound_server_ip"[[:space:]]*:[[:space:]]*"[^"]*"/"bound_server_ip":""/' /etc/ctforge/ctforge.cfg
+        sed -i 's/"approved"[[:space:]]*:[[:space:]]*[0-9][0-9]*/"approved":0/' /etc/ctforge/ctforge.cfg
     fi
 fi
 
-if [ -z "$BIN_PATH" ]; then
-    echo "错误：无法安装二进制到任何标准目录"
-    echo "提示：请检查 /usr/local/bin 或 /usr/bin 是否可写"
-    rm -f "$TMPBIN"
-    exit 1
-fi
-
-# ---- 清理其他目录的旧版本，避免 systemd 指向过期二进制 ----
-for d in /usr/local/bin /usr/bin /bin /opt/bin; do
-    f="$d/ctforge-agent"
-    [ "$f" = "$BIN_PATH" ] && continue
-    if [ -f "$f" ]; then
-        cmp -s "$TMPBIN" "$f" 2>/dev/null || { rm -f "$f" && echo "    清理旧版本：$f"; }
-    fi
-done
-
-echo "==> 已安装到 $BIN_PATH"
-rm -f "$TMPBIN"
-
-# ---- 写入配置 ----
-echo "==> 写入配置 /etc/ctforge/agent.conf..."
-mkdir -p /etc/ctforge
-cat > /etc/ctforge/agent.conf <<'EOF'
-server_host=%s
-server_port=%d
-use_tls=%d
-server_fingerprint=%s
-token=%s
-discover_enable=1
-discover_port=%d
-metrics_interval=30
-heartbeat_interval=10
-log_level=1
-# 批准制：agent 会主动广播，服务端批准后才会正式接入
-# 绑定的服务端 ID（批准后写入，agent 重连时校验）
-bound_server_id=
-# 服务端候选地址列表（逗号分隔，agent 自动切换）
-# server_host 为空时，agent 会依次尝试此列表
-EOF
-
-# ---- 按 init 系统注册自启动服务 ----
+# ---- 按 init 系统注册自启动服务（合体：单一 ctforged 服务）----
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-    echo "==> 注册 systemd 服务..."
-    cat > /etc/systemd/system/ctforge-agent.service <<'UNIT'
+    echo "==> 注册 systemd 服务 ctforged..."
+    cat > /etc/systemd/system/ctforged.service <<'UNIT'
 [Unit]
-Description=ctforge monitoring agent
-After=network-online.target
+Description=CTForge Daemon (eBPF + embedded agent)
 Wants=network-online.target
+After=network-online.target
 
 [Service]
-ExecStart=__BIN_PATH__ -c /etc/ctforge/agent.conf
+Type=simple
+ExecStart=/usr/sbin/ctforged
 Restart=always
 RestartSec=5
-Nice=19
-CPUQuota=5%%
-MemoryLimit=64M
-ProtectSystem=full
-NoNewPrivileges=false
 
 [Install]
 WantedBy=multi-user.target
 UNIT
-    sed -i "s|__BIN_PATH__|$BIN_PATH|g" /etc/systemd/system/ctforge-agent.service
     systemctl daemon-reload
-    systemctl enable ctforge-agent 2>/dev/null || true
-    systemctl restart ctforge-agent
-    echo "    状态查询：systemctl status ctforge-agent"
+    systemctl enable ctforged 2>/dev/null || true
+    # 延迟重启（同 CTFD_ONLY 路径）：运行中的旧实例可能正执行本脚本，
+    # systemd-run 独立 cgroup 延迟重启保证脚本先正常回包退出
+    if systemd-run --unit=ctforge-upgrade --collect /bin/sh -c 'sleep 3; systemctl restart ctforged' >/dev/null 2>&1; then
+        echo "==> ctforged 将在数秒后经 systemd 就地重启"
+    else
+        systemctl restart ctforged
+        echo "==> ctforged 已通过 systemd 重启"
+    fi
+    echo "    状态查询：systemctl status ctforged"
 
 elif [ -f /sbin/procd ] || [ -d /etc/init.d ] && [ -f /sbin/init ]; then
     # OpenWrt procd
-    echo "==> 注册 OpenWrt procd 服务..."
-    cat > /etc/init.d/ctforge-agent <<'UNIT'
+    echo "==> 注册 OpenWrt procd 服务 ctforged..."
+    cat > /etc/init.d/ctforged <<'UNIT'
 #!/bin/sh /etc/rc.common
 START=99
 STOP=10
@@ -336,63 +489,67 @@ USE_PROCD=1
 
 start_service() {
     procd_open_instance
-    procd_set_param command __BIN_PATH__ -c /etc/ctforge/agent.conf
+    procd_set_param command /usr/sbin/ctforged
     procd_set_param respawn 3600 5 5
     procd_set_param stdout 1
     procd_set_param stderr 1
-    procd_set_param nice 19
     procd_close_instance
 }
 UNIT
-    sed -i "s|__BIN_PATH__|$BIN_PATH|g" /etc/init.d/ctforge-agent
-    chmod +x /etc/init.d/ctforge-agent
-    /etc/init.d/ctforge-agent enable
-    /etc/init.d/ctforge-agent start
-    echo "    状态查询：/etc/init.d/ctforge-agent status"
+    chmod +x /etc/init.d/ctforged
+    /etc/init.d/ctforged enable
+    /etc/init.d/ctforged start
+    echo "    状态查询：/etc/init.d/ctforged status"
 
 elif [ -d /etc/init.d ]; then
     # SysV init
-    echo "==> 注册 SysV init 服务..."
-    cat > /etc/init.d/ctforge-agent <<'UNIT'
+    echo "==> 注册 SysV init 服务 ctforged..."
+    cat > /etc/init.d/ctforged <<'UNIT'
 #!/bin/sh
 # chkconfig: 2345 99 10
 ### BEGIN INIT INFO
-# Provides:          ctforge-agent
+# Provides:          ctforged
 # Required-Start:    $network
 # Required-Stop:     $network
 # Default-Start:     2 3 4 5
 # Default-Stop:      0 1 6
-# Description:       ctforge monitoring agent
+# Description:       CTForge Daemon (eBPF + embedded agent)
 ### END INIT INFO
 case "$1" in
-  start)   __BIN_PATH__ -c /etc/ctforge/agent.conf & echo $! > /var/run/ctforge-agent.pid ;;
-  stop)    [ -f /var/run/ctforge-agent.pid ] && kill $(cat /var/run/ctforge-agent.pid) ;;
+  start)   /usr/sbin/ctforged & echo $! > /var/run/ctforged.pid ;;
+  stop)    [ -f /var/run/ctforged.pid ] && kill $(cat /var/run/ctforged.pid) ;;
   restart) $0 stop; sleep 1; $0 start ;;
-  status)  [ -f /var/run/ctforge-agent.pid ] && kill -0 $(cat /var/run/ctforge-agent.pid) && echo running || echo stopped ;;
+  status)  [ -f /var/run/ctforged.pid ] && kill -0 $(cat /var/run/ctforged.pid) && echo running || echo stopped ;;
   *) echo "usage: $0 {start|stop|restart|status}"; exit 1 ;;
 esac
 UNIT
-    sed -i "s|__BIN_PATH__|$BIN_PATH|g" /etc/init.d/ctforge-agent
-    chmod +x /etc/init.d/ctforge-agent
-    chkconfig --add ctforge-agent 2>/dev/null || update-rc.d ctforge-agent defaults 2>/dev/null || true
-    /etc/init.d/ctforge-agent start
+    chmod +x /etc/init.d/ctforged
+    chkconfig --add ctforged 2>/dev/null || update-rc.d ctforged defaults 2>/dev/null || true
+    /etc/init.d/ctforged start
 else
     # 无 init 系统（容器等）：直接后台起
     echo "==> 未检测到 init 系统，直接后台启动..."
-    nohup __BIN_PATH__ -c /etc/ctforge/agent.conf > /var/log/ctforge-agent.log 2>&1 &
-    echo $! > /var/run/ctforge-agent.pid
-    echo "    已作为后台进程启动（PID: $(cat /var/run/ctforge-agent.pid)）"
+    nohup /usr/sbin/ctforged > /var/log/ctforged.log 2>&1 &
+    echo $! > /var/run/ctforged.pid
+    echo "    已作为后台进程启动（PID: $(cat /var/run/ctforged.pid)）"
 fi
 
 echo ""
-echo "==> 安装完成！"
+echo "==> 安装完成！（全家桶：ctforged + ctforgectl + payload）"
 echo "    服务端将在控制台的【批准管理】中看到本机（%s），批准后开始监控。"
-echo "    日志查看：journalctl -u ctforge-agent -f 或 tail -f /var/log/ctforge-agent.log"
+echo "    本机管理：/usr/sbin/ctforgectl（控制 ctforged 的 payload 加载/策略下发）"
+echo "    payload 目录：/usr/share/ctforge/payload（服务端配套下发的已签名模块）"
+echo "    日志查看：journalctl -u ctforged -f 或 tail -f /var/log/ctforged.log"
 `,
 		dl,
 		serverHosts, port, useTLS, p.Fingerprint, p.RegKey, discPort, p.ServerHost)
-	// 最终替换：把 __CTFD_URL__ 占位符替换为实际 URL
-	return strings.Replace(script, "__CTFD_URL__", ctfdURL, 1)
+	// 最终替换：把占位符替换为实际 URL/清单（Sprintf 之外的字符串替换，避免位置错位）
+	script = strings.ReplaceAll(script, "__CTFD_URL__", ctfdURL)
+	script = strings.ReplaceAll(script, "__CTL_URL__", ctlURL)
+	script = strings.ReplaceAll(script, "__PAYLOAD_BASE__", payloadBase)
+	script = strings.ReplaceAll(script, "__PAYLOAD_LIST__", payloadList)
+	script = strings.ReplaceAll(script, "__SERVER_ID__", p.ServerID)
+	return script
 }
 
 // GenCurlCommand 生成一行 curl 命令（用户直接粘贴执行）
