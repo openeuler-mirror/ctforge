@@ -11,15 +11,18 @@
       </template>
       <template #actions>
         <t-space>
-          <t-button theme="warning" size="small" @click="onChangeIP">改IP</t-button>
-          <t-button theme="success" size="small" @click="onRemoteUpgrade">升级</t-button>
-          <t-button theme="danger" size="small" @click="onRemoteUninstall">卸载</t-button>
+          <t-button v-if="canEditConfig" theme="warning" size="small" @click="onChangeIP">改IP</t-button>
+          <t-button v-if="canUpgrade" theme="success" size="small" @click="onRemoteUpgrade">升级</t-button>
+          <t-button v-if="canUpgrade" theme="danger" size="small" @click="onRemoteUninstall">卸载</t-button>
           <t-button theme="default" size="small" @click="onSetRemark">备注</t-button>
           <t-button theme="primary" :loading="loadingAgent" @click="fetchAll">刷新</t-button>
         </t-space>
       </template>
       <t-descriptions v-if="agent" :column="4">
         <t-descriptions-item label="Agent ID">{{ agent.agent_id }}</t-descriptions-item>
+        <t-descriptions-item label="主机唯一标识">
+          <span :title="agent.machineid">{{ agent.machineid || '-' }}</span>
+        </t-descriptions-item>
         <t-descriptions-item label="IP">{{ agent.ip }}</t-descriptions-item>
         <t-descriptions-item label="系统">{{ agent.os }} / {{ agent.arch }}</t-descriptions-item>
         <t-descriptions-item label="版本">{{ agent.version }}</t-descriptions-item>
@@ -94,11 +97,15 @@ import * as echarts from 'echarts';
 import dayjs from 'dayjs';
 
 import { getAgent, getLogs, getMetrics, http, type Agent, type LogEntry, type MetricPoint } from '@/api/agent';
+import { hasPerm } from '@/utils/auth';
 
 const route = useRoute();
 const query = computed(() => route.query as { agent: string; hostname?: string });
 
 const agent = ref<Agent | null>(null);
+// 动作按钮权限：改IP 属配置变更（agent.file.edit）；升级/卸载需 agent.upgrade
+const canEditConfig = hasPerm('agent.file.edit');
+const canUpgrade = hasPerm('agent.upgrade');
 const logs = ref<LogEntry[]>([]);
 const series = ref<MetricPoint[]>([]);
 const loadingAgent = ref(false);
