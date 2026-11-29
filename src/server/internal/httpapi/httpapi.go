@@ -160,9 +160,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/audit", s.withAuth(auth.RoleAdmin, s.handleAudit))
 	s.mux.HandleFunc("/api/audit/logins", s.withAuth(auth.RoleViewer, s.handleLoginAudit))
 
-	// 监控数据
+	// 监控数据（server_id 供前端比对 agent 绑定归属）
 	s.mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		ok(w, map[string]any{"status": "up", "time": time.Now().Unix()})
+		ok(w, map[string]any{"status": "up", "time": time.Now().Unix(), "server_id": s.agent.ServerID()})
 	})
 	s.mux.HandleFunc("/api/agents", s.withAuth(auth.RoleViewer, s.handleAgents))
 	s.mux.HandleFunc("/api/agents/", s.withAuth(auth.RoleViewer, s.handleAgentByID))
