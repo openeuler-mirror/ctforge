@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# kbuild entry for the ctforge_nlreg external module.
+# The wrapper Makefile rewrites the kernel tree's generated release
+# files to the target's release string (vermagic must match the
+# payload host's uname -r) and restores them right after the build.
+
+obj-m := ctforge_nlreg.o
+
+# shared protocol constants with the daemon: ctforge_nl.h lives
+# in the ctforge include dir, two levels up from here
+ccflags-y += -I$(src)/../../include
