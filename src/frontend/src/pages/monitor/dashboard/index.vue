@@ -60,6 +60,23 @@
       </t-col>
     </t-row>
 
+    <!-- 未恢复告警明细：数据已在手，此前统计卡只给计数；行可点进主机详情 -->
+    <t-card v-if="!firstLoad && alertsList.length" :bordered="false" class="alert-panel" style="margin-top: 12px">
+      <template #title>
+        <t-space :size="8" align="center">
+          <span>未恢复告警</span>
+          <t-tag theme="danger" variant="light" size="small">{{ alertsList.length }} 条待处理</t-tag>
+        </t-space>
+      </template>
+      <div v-for="(a, i) in alertsList.slice(0, 6)" :key="a.id || i" class="alert-row" @click="goDetail({ agent_id: a.agent_id })">
+        <t-tag :theme="alertTheme(a.level)" variant="light" size="small" class="alert-kind">{{ a.kind }}</t-tag>
+        <span class="alert-host">{{ hostName(a.agent_id) }}</span>
+        <span class="alert-title">{{ a.title }}</span>
+        <span class="dim alert-at">{{ fmtTime(a.created_at) }}</span>
+      </div>
+      <div v-if="alertsList.length > 6" class="dim alert-more">还有 {{ alertsList.length - 6 }} 条未展示，主机侧处理后将自动消失</div>
+    </t-card>
+
     <!-- Row2：资源聚合 -->
     <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col v-for="r in resourceCards" :key="r.label" :span="3">
@@ -141,7 +158,7 @@ import * as echarts from 'echarts';
 
 import {
   listAgents, listAlerts, listHistory, listOrgs, getStatsOverview,
-  type Agent, type HistEvent, type OrgUnit,
+  type Agent, type AlertItem, type HistEvent, type OrgUnit,
 } from '@/api/agent';
 
 const router = useRouter();
@@ -149,6 +166,7 @@ const agents = ref<Agent[]>([]);
 const ov = ref<Record<string, number>>({});
 const history = ref<HistEvent[]>([]);
 const alertsOpen = ref(0);
+const alertsList = ref<AlertItem[]>([]); // 未恢复告警明细（此前只用了计数）
 const orgs = ref<OrgUnit[]>([]);
 const loading = ref(false);
 const lastRefresh = ref('-');
@@ -160,6 +178,15 @@ let timer: number | undefined;
 const PALETTE = ['#0052D9', '#2BA471', '#E37318', '#8E4EC6', '#D9494B', '#029CD4', '#BBB813', '#4A3B7B'];
 
 const orgName = (id?: string) => (id ? orgs.value.find((o) => o.id === id)?.name || id : '');
+
+// ---------- 告警明细 ----------
+const hostName = (id: string) => {
+  const a = agents.value.find((x) => x.agent_id === id);
+  return a ? (a.remark || a.hostname || id) : id;
+};
+function alertTheme(level?: string): 'danger' | 'warning' {
+  return level === 'warn' || level === 'warning' ? 'warning' : 'danger';
+}
 
 async function fetchAll() {
   loading.value = true;
@@ -174,7 +201,8 @@ async function fetchAll() {
     agents.value = as || [];
     ov.value = o || {};
     history.value = hi || [];
-    alertsOpen.value = ((al as any[]) || []).length;
+    alertsList.value = (al as AlertItem[]) || [];
+    alertsOpen.value = alertsList.value.length;
     orgs.value = os || [];
     lastRefresh.value = new Date().toLocaleTimeString('zh-CN', { hour12: false });
     refreshFailed.value = false;
@@ -341,6 +369,46 @@ onUnmounted(() => {
 }
 .refresh-retry {
   margin-left: 12px;
+}
+.alert-panel :global(.t-card__body) {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.alert-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+.alert-row + .alert-row {
+  border-top: 1px solid var(--td-component-stroke);
+}
+.alert-row:hover .alert-host {
+  color: var(--td-brand-color);
+}
+.alert-kind {
+  width: 64px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.alert-host {
+  font-size: 13px;
+  min-width: 120px;
+  color: var(--td-text-color-primary);
+}
+.alert-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.alert-at {
+  white-space: nowrap;
+}
+.alert-more {
+  margin-top: 8px;
 }
 .stat-card :global(.t-card__body) {
   padding: 14px 18px;
