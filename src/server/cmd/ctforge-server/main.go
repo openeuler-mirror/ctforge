@@ -198,14 +198,12 @@ func main() {
 	pfMgr := portfwd.NewManager(agentSrv)
 
 	// AI 分析配置
-	aiCfg := &ai.Config{}
 	aiCfgPath := *dataDir + "/ai.json"
+	aiCfg := ai.Config{}
 	if data, err := os.ReadFile(aiCfgPath); err == nil {
-		_ = json.Unmarshal(data, aiCfg)
+		_ = json.Unmarshal(data, &aiCfg)
 	}
-	aiAnalyzer := ai.NewAnalyzer(aiCfg)
-	// AI 配置保存路径（httpapi 里用 os.WriteFile 直接落盘）
-	_ = aiCfgPath
+	aiAnalyzer := ai.NewAnalyzer(&aiCfg)
 
 	// agentconn 回调：掉线告警 + 异常上报
 	agentSrv.OnOffline = func(agentID string) {
@@ -277,7 +275,7 @@ func main() {
 		Ident: ident, Tasks: tasksMgr, Rules: rulesMgr,
 		Engine: engine, Deploy: dep,
 		Perms: permsMgr, Hist: histMgr, PF: pfMgr,
-		AI: aiAnalyzer, AICfg: aiCfg,
+		AI: aiAnalyzer, AICfgPath: aiCfgPath,
 		DataDir:  *dataDir,
 		Settings: settings,
 	})

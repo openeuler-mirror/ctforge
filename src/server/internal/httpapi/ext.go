@@ -392,11 +392,7 @@ func (s *Server) handleAIConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		if s.aiCfg == nil {
-			ok(w, &ai.Config{})
-			return
-		}
-		cp := *s.aiCfg
+		cp := s.ai.Config()
 		if cp.APIKey != "" {
 			cp.APIKey = "configured"
 		}
@@ -408,15 +404,13 @@ func (s *Server) handleAIConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// 若前端回传 "configured" 表示未修改，保留原 key
-		if cfg.APIKey == "configured" && s.aiCfg != nil {
-			cfg.APIKey = s.aiCfg.APIKey
+		if cfg.APIKey == "configured" {
+			cfg.APIKey = s.ai.Config().APIKey
 		}
-		if s.aiCfg != nil {
-			*s.aiCfg = cfg
-			// 落盘
-			if data, err := json.MarshalIndent(&cfg, "", "  "); err == nil {
-				_ = os.WriteFile(s.aiCfgPath, data, 0600)
-			}
+		s.ai.UpdateCfg(cfg)
+		// 落盘
+		if data, err := json.MarshalIndent(&cfg, "", "  "); err == nil {
+			_ = os.WriteFile(s.aiCfgPath, data, 0600)
 		}
 		s.auth.AddAudit(sess.Username, "ai_config", "", clientIP(r), true, "")
 		ok(w, map[string]any{"ok": true})

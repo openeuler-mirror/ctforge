@@ -50,7 +50,6 @@ type Server struct {
 	perms     *perms.Manager
 	hist      *history.Manager
 	pf        *portfwd.Manager
-	aiCfg     *ai.Config
 	ai        *ai.Analyzer
 	aiCfgPath string
 	dataDir   string // 运行时数据目录（持久化 deploy_config 等）
@@ -71,10 +70,9 @@ type Deps struct {
 	Hist      *history.Manager
 	PF        *portfwd.Manager
 	AI        *ai.Analyzer
-	AICfg     *ai.Config
+	Settings  *store.Settings
 	AICfgPath string
 	DataDir   string // 运行时数据目录（持久化 deploy_config.json）
-	Settings  *store.Settings
 }
 
 func New(d Deps) *Server {
@@ -84,7 +82,7 @@ func New(d Deps) *Server {
 		ident: d.Ident, tasks: d.Tasks, rules: d.Rules,
 		engine: d.Engine, deploy: d.Deploy,
 		perms: d.Perms, hist: d.Hist, pf: d.PF,
-		aiCfg: d.AICfg, ai: d.AI, aiCfgPath: d.AICfgPath,
+		ai: d.AI, aiCfgPath: d.AICfgPath,
 		dataDir: d.DataDir, settings: d.Settings,
 	}
 	s.routes()
@@ -250,12 +248,8 @@ func (s *Server) routes() {
 
 	// AI 可用性（所有登录用户可查）
 	s.mux.HandleFunc("/api/ai/status", s.withAuth(auth.RoleViewer, func(w http.ResponseWriter, r *http.Request) {
-		enabled := s.ai != nil && s.ai.Enabled()
-		model := ""
-		if s.aiCfg != nil {
-			model = s.aiCfg.Model
-		}
-		ok(w, map[string]any{"enabled": enabled, "model": model})
+		cfg := s.ai.Config()
+		ok(w, map[string]any{"enabled": cfg.Enabled && cfg.APIKey != "", "model": cfg.Model})
 	}))
 
 	// 终端 WS（auth 在升级前校验）
