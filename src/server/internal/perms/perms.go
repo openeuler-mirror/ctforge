@@ -7,12 +7,26 @@
 package perms
 
 import (
+	crand "crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 )
+
+// ErrGroupNotFound 组授权的目标用户组不存在
+var ErrGroupNotFound = errors.New("user group not found")
+
+// ErrOrgNotFound 组织（部门）不存在
+var ErrOrgNotFound = errors.New("org not found")
+
+// ErrOrgCycle 组织架构不能形成环（不能把自己或自己的后代设为上级部门）
+var ErrOrgCycle = errors.New("org parent cycle")
 
 // ---- 功能权限点 ----
 
@@ -30,6 +44,7 @@ const (
 	PermSysLog        = "agent.syslog"    // 系统日志
 	PermSecurity      = "agent.security"  // 安全审计
 	PermPortForward   = "agent.portfwd"   // 端口转发
+	PermDocker        = "agent.docker"    // Docker 容器操作（启停/删除/创建/compose）
 	PermUpgrade       = "agent.upgrade"   // 远程升级
 	PermUninstall     = "agent.uninstall" // 远程卸载
 	PermDeploy        = "system.deploy"   // 部署新客户端
@@ -43,6 +58,7 @@ const (
 	PermTopology      = "system.topology" // 拓扑
 	PermAI            = "system.ai"       // AI 分析
 	PermGroup         = "system.group"    // 分组管理
+	PermCMDB          = "system.cmdb"     // 资产信息维护（CMDB 编辑）
 	PermBilling       = "system.all"      // 全部（超管）
 )
 
@@ -72,7 +88,8 @@ var PermGroups = []PermGroupDef{
 		Perms: []string{
 			PermAgentView, PermAgentMetrics, PermAgentLogs, PermSysLog, PermSecurity, PermStats, PermTopology,
 			PermTerminal, PermFileView, PermService, PermPkg, PermCmdExec,
-			PermFileEdit, PermSysUser, PermPortForward, PermUpgrade, PermUninstall, PermTask, PermAlert,
+			PermFileEdit, PermSysUser, PermPortForward, PermDocker, PermUpgrade, PermUninstall,
+			PermTask, PermAlert, PermApproval, PermAI, PermCMDB,
 		},
 	},
 	{
@@ -81,19 +98,31 @@ var PermGroups = []PermGroupDef{
 	},
 }
 
+// adminPlane 管理面权限点：仅超管/显式授权可用（不进 L1-L3 预设组，
+// 供 PermLevel 返回等级 4，兜底策略据此对无授权用户拒绝）。
+var adminPlane = map[string]int{
+	PermDeploy:   4, // 部署脚本/版本发布
+	PermNotify:   4, // 通知配置
+	PermAccounts: 4, // 账户与授权管理
+	PermAudit:    4, // 操作审计（全局）
+	PermGroup:    4, // 分组/部门/RBAC 管理
+	PermBilling:  4, // 超管
+}
+
 // AllPerms 返回全部权限点（供前端勾选）
 func AllPerms() []string {
 	return []string{
 		PermAgentView, PermAgentMetrics, PermAgentLogs, PermTerminal,
 		PermFileView, PermFileEdit, PermCmdExec, PermService, PermPkg,
-		PermSysUser, PermSysLog, PermSecurity, PermPortForward,
+		PermSysUser, PermSysLog, PermSecurity, PermPortForward, PermDocker,
 		PermUpgrade, PermUninstall, PermDeploy, PermApproval, PermTask,
 		PermAlert, PermNotify, PermAccounts, PermAudit, PermStats,
-		PermTopology, PermAI, PermGroup,
+		PermTopology, PermAI, PermGroup, PermCMDB,
 	}
 }
 
-// PermLevel 返回权限点所属等级
+// PermLevel 返回权限点所属等级（1=只读 2=运维 3=高级 4=管理面）。
+// 预设组未覆盖的管理面权限点查 adminPlane；未知权限点返回 0。
 func PermLevel(p string) int {
 	for _, g := range PermGroups {
 		for _, x := range g.Perms {
@@ -102,7 +131,7 @@ func PermLevel(p string) int {
 			}
 		}
 	}
-	return 0
+	return adminPlane[p]
 }
 
 // ---- 分组 ----
@@ -112,6 +141,30 @@ type Group struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
 	Agents      []string `json:"agents"` // 组内主机（一个主机可在多组）
+	CreatedAt   int64    `json:"created_at"`
+}
+
+// ---- 用户组（RBAC：一组用户共享授权） ----
+
+type UserGroup struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Members     []string `json:"members"` // 成员用户名
+	CreatedAt   int64    `json:"created_at"`
+}
+
+// ---- 组织架构（部门树：主机归属 → 成员默认可见） ----
+
+// OrgUnit 组织部门：树形结构（ParentID 指向上级部门）。
+// 联动语义：主机资产（CMDB）归属某部门（org_id）后，该部门及其
+// 下级部门的成员默认可见该主机（只读）；责任人与部门均可分配主机。
+type OrgUnit struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	ParentID    string   `json:"parent_id,omitempty"` // 上级部门（空=顶级）
+	Description string   `json:"description,omitempty"`
+	Members     []string `json:"members"` // 成员账户
 	CreatedAt   int64    `json:"created_at"`
 }
 
@@ -125,8 +178,11 @@ type MachineScope struct {
 }
 
 // Grant 账户授权
+// SubjectType 区分授权对象："user"（默认，Username=用户名）与
+// "group"（Username=用户组 ID，组成员共享本授权）
 type Grant struct {
 	Username     string       `json:"username"`
+	SubjectType  string       `json:"subject_type,omitempty"` // "" / "user" = 用户；"group" = 用户组
 	Permissions  []string     `json:"permissions"`
 	Scope        MachineScope `json:"scope"`
 	ExpiresAt    int64        `json:"expires_at"` // 0 = 永不过期
@@ -185,17 +241,23 @@ func (g *Grant) CanAccess(agentID string, agentGroups []string) bool {
 // ---- 管理器 ----
 
 type Manager struct {
-	mu     sync.RWMutex
-	path   string
-	groups map[string]*Group
-	grants map[string]*Grant
+	mu          sync.RWMutex
+	path        string
+	groups      map[string]*Group      // 主机分组
+	userGroups  map[string]*UserGroup  // 用户组
+	orgs        map[string]*OrgUnit    // 组织部门
+	grants      map[string]*Grant      // 用户授权（key=用户名）
+	groupGrants map[string]*Grant      // 用户组授权（key=组 ID）
 }
 
 func NewManager(path string) (*Manager, error) {
 	m := &Manager{
-		path:   path,
-		groups: make(map[string]*Group),
-		grants: make(map[string]*Grant),
+		path:        path,
+		groups:      make(map[string]*Group),
+		userGroups:  make(map[string]*UserGroup),
+		orgs:        make(map[string]*OrgUnit),
+		grants:      make(map[string]*Grant),
+		groupGrants: make(map[string]*Grant),
 	}
 	if err := m.load(); err != nil {
 		if !os.IsNotExist(err) {
@@ -209,8 +271,11 @@ func NewManager(path string) (*Manager, error) {
 }
 
 type persistShape struct {
-	Groups []*Group `json:"groups"`
-	Grants []*Grant `json:"grants"`
+	Groups      []*Group     `json:"groups"`
+	Grants      []*Grant     `json:"grants"`
+	UserGroups  []*UserGroup `json:"user_groups,omitempty"`
+	GroupGrants []*Grant     `json:"group_grants,omitempty"`
+	Orgs        []*OrgUnit   `json:"orgs,omitempty"`
 }
 
 func (m *Manager) load() error {
@@ -228,6 +293,15 @@ func (m *Manager) load() error {
 	for _, g := range s.Grants {
 		m.grants[g.Username] = g
 	}
+	for _, g := range s.UserGroups {
+		m.userGroups[g.ID] = g
+	}
+	for _, g := range s.GroupGrants {
+		m.groupGrants[g.Username] = g
+	}
+	for _, o := range s.Orgs {
+		m.orgs[o.ID] = o
+	}
 	return nil
 }
 
@@ -238,6 +312,15 @@ func (m *Manager) save() error {
 	}
 	for _, g := range m.grants {
 		s.Grants = append(s.Grants, g)
+	}
+	for _, g := range m.userGroups {
+		s.UserGroups = append(s.UserGroups, g)
+	}
+	for _, g := range m.groupGrants {
+		s.GroupGrants = append(s.GroupGrants, g)
+	}
+	for _, o := range m.orgs {
+		s.Orgs = append(s.Orgs, o)
 	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
@@ -296,6 +379,274 @@ func (m *Manager) DeleteGroup(id string) error {
 		}
 		gr.Scope.Groups = out
 	}
+	for _, gr := range m.groupGrants {
+		out := gr.Scope.Groups[:0]
+		for _, g := range gr.Scope.Groups {
+			if g != id {
+				out = append(out, g)
+			}
+		}
+		gr.Scope.Groups = out
+	}
+	return m.save()
+}
+
+// ---- 用户组操作 ----
+
+func (m *Manager) ListUserGroups() []*UserGroup {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]*UserGroup, 0, len(m.userGroups))
+	for _, g := range m.userGroups {
+		cp := *g
+		out = append(out, &cp)
+	}
+	return out
+}
+
+func (m *Manager) GetUserGroup(id string) *UserGroup {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if g, ok := m.userGroups[id]; ok {
+		cp := *g
+		return &cp
+	}
+	return nil
+}
+
+func (m *Manager) UpsertUserGroup(g *UserGroup) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if g.ID == "" {
+		g.ID = "ug-" + time.Now().Format("20060102150405")
+	}
+	if g.CreatedAt == 0 {
+		g.CreatedAt = time.Now().UnixMilli()
+	}
+	m.userGroups[g.ID] = g
+	return m.save()
+}
+
+func (m *Manager) DeleteUserGroup(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.userGroups, id)
+	// 组授权一并删除（授权对象已不存在）
+	delete(m.groupGrants, id)
+	return m.save()
+}
+
+// UserGroupsOfUser 用户所属的用户组 ID 列表
+func (m *Manager) UserGroupsOfUser(username string) []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []string{}
+	for id, g := range m.userGroups {
+		for _, u := range g.Members {
+			if u == username {
+				out = append(out, id)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// randOrgID 部门 ID：时间戳 + 随机后缀（避免同秒创建父子部门时 ID 撞车）
+func randOrgID() string {
+	b := make([]byte, 3)
+	if _, err := crand.Read(b); err != nil {
+		return fmt.Sprintf("org-%d", time.Now().UnixNano())
+	}
+	return "org-" + time.Now().Format("20060102150405") + "-" + hex.EncodeToString(b)
+}
+
+// ---- 组织部门操作 ----
+
+// ListOrgs 部门列表（按创建时间排序）
+func (m *Manager) ListOrgs() []*OrgUnit {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]*OrgUnit, 0, len(m.orgs))
+	for _, o := range m.orgs {
+		cp := *o
+		out = append(out, &cp)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
+	return out
+}
+
+// GetOrg 按 ID 取部门副本（不存在返回 nil）
+func (m *Manager) GetOrg(id string) *OrgUnit {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if o, ok := m.orgs[id]; ok {
+		cp := *o
+		return &cp
+	}
+	return nil
+}
+
+// isDescendant 判断 ancestor 是否为 org 的祖先（沿 ParentID 向上走）
+// 调用方持有写锁或已保证一致性快照
+func (m *Manager) isDescendantLocked(orgID, ancestor string) bool {
+	seen := map[string]bool{}
+	cur := orgID
+	for cur != "" && !seen[cur] {
+		seen[cur] = true
+		if cur == ancestor {
+			return true
+		}
+		o, ok := m.orgs[cur]
+		if !ok {
+			return false
+		}
+		cur = o.ParentID
+	}
+	return false
+}
+
+// UpsertOrg 新建/更新部门：父部门须存在；不能以自身或后代为父（防环）
+func (m *Manager) UpsertOrg(o *OrgUnit) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if o.ID == "" {
+		o.ID = randOrgID()
+	}
+	if o.ParentID != "" && o.ParentID != o.ID {
+		if _, ok := m.orgs[o.ParentID]; !ok {
+			return ErrOrgNotFound
+		}
+	}
+	if o.ParentID != "" && (o.ParentID == o.ID || m.isDescendantLocked(o.ParentID, o.ID)) {
+		return ErrOrgCycle
+	}
+	if o.CreatedAt == 0 {
+		o.CreatedAt = time.Now().UnixMilli()
+	}
+	m.orgs[o.ID] = o
+	return m.save()
+}
+
+// DeleteOrg 删除部门：子部门上提到被删部门的上级（顶级则置空）；
+// 资产引用清理由调用方（httpapi）触发 store.ClearOrgRefs。
+func (m *Manager) DeleteOrg(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o, ok := m.orgs[id]
+	if !ok {
+		return ErrOrgNotFound
+	}
+	parent := o.ParentID
+	delete(m.orgs, id)
+	for _, c := range m.orgs {
+		if c.ParentID == id {
+			c.ParentID = parent
+		}
+	}
+	return m.save()
+}
+
+// OrgsOfUser 用户所在部门 ID 列表
+func (m *Manager) OrgsOfUser(username string) []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []string{}
+	for id, o := range m.orgs {
+		for _, u := range o.Members {
+			if u == username {
+				out = append(out, id)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// OrgDescendants 部门的所有下级部门 ID（含自身；用于父部门成员可见子部门主机）
+func (m *Manager) OrgDescendants(orgID string) []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []string{orgID}
+	children := map[string][]string{}
+	for id, o := range m.orgs {
+		if o.ParentID != "" {
+			children[o.ParentID] = append(children[o.ParentID], id)
+		}
+	}
+	queue := []string{orgID}
+	seen := map[string]bool{orgID: true}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, c := range children[cur] {
+			if !seen[c] {
+				seen[c] = true
+				out = append(out, c)
+				queue = append(queue, c)
+			}
+		}
+	}
+	return out
+}
+
+// OrgVisibleSet 用户可见的部门 ID 集合：所在部门 ∪ 其全部下级部门
+func (m *Manager) OrgVisibleSet(username string) map[string]bool {
+	set := map[string]bool{}
+	for _, id := range m.OrgsOfUser(username) {
+		for _, d := range m.OrgDescendants(id) {
+			set[d] = true
+		}
+	}
+	return set
+}
+
+// ---- 组授权操作 ----
+
+func (m *Manager) ListGroupGrants() []*Grant {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]*Grant, 0, len(m.groupGrants))
+	for _, g := range m.groupGrants {
+		cp := *g
+		out = append(out, &cp)
+	}
+	return out
+}
+
+func (m *Manager) GetGroupGrant(groupID string) *Grant {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if g, ok := m.groupGrants[groupID]; ok {
+		cp := *g
+		return &cp
+	}
+	return nil
+}
+
+func (m *Manager) UpsertGroupGrant(g *Grant) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.userGroups[g.Username]; !ok {
+		return ErrGroupNotFound // 组不存在
+	}
+	g.SubjectType = "group"
+	g.UpdatedAt = time.Now().UnixMilli()
+	if g.CreatedAt == 0 {
+		if old, ok := m.groupGrants[g.Username]; ok {
+			g.CreatedAt = old.CreatedAt
+		} else {
+			g.CreatedAt = g.UpdatedAt
+		}
+	}
+	m.groupGrants[g.Username] = g
+	return m.save()
+}
+
+func (m *Manager) DeleteGroupGrant(groupID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.groupGrants, groupID)
 	return m.save()
 }
 
@@ -360,58 +711,203 @@ func (m *Manager) DeleteGrant(username string) error {
 	return m.save()
 }
 
-// Check 综合判断：权限点 + 机器范围 + 有效期
+// Check 综合判断：权限点 + 机器范围 + 有效期。
+// 授权来源取并集：直接用户授权，或用户所属用户组的任一组授权满足即通过。
 func (m *Manager) Check(username, perm, agentID string) bool {
-	m.mu.RLock()
-	gr, ok := m.grants[username]
-	if !ok {
-		m.mu.RUnlock()
-		return false
+	now := time.Now()
+	check := func(g *Grant) bool {
+		if g == nil || !g.Valid(now) || !g.Has(perm) {
+			return false
+		}
+		if agentID == "" {
+			return true
+		}
+		return g.CanAccess(agentID, m.GroupsOfAgent(agentID))
 	}
-	cp := *gr
+	m.mu.RLock()
+	gr := m.grants[username]
+	cp := Grant{}
+	if gr != nil {
+		cp = *gr
+	}
+	// 用户所属组 → 组授权副本
+	ugIDs := []string{}
+	for id, g := range m.userGroups {
+		for _, u := range g.Members {
+			if u == username {
+				ugIDs = append(ugIDs, id)
+				break
+			}
+		}
+	}
+	ggs := make([]Grant, 0, len(ugIDs))
+	for _, id := range ugIDs {
+		if gg, ok := m.groupGrants[id]; ok {
+			c := *gg
+			ggs = append(ggs, c)
+		}
+	}
 	m.mu.RUnlock()
 
-	if !cp.Valid(time.Now()) {
-		return false
-	}
-	if !cp.Has(perm) {
-		return false
-	}
-	if agentID == "" {
+	if gr != nil && check(&cp) {
 		return true
 	}
-	// 需要机器范围校验
-	agentGroups := m.GroupsOfAgent(agentID)
-	return cp.CanAccess(agentID, agentGroups)
+	for i := range ggs {
+		if check(&ggs[i]) {
+			return true
+		}
+	}
+	return false
 }
 
-// AllowedAgents 返回该用户可见的主机集合；nil 表示全部
-func (m *Manager) AllowedAgents(username string, allAgents []string) map[string]bool {
+// HasAnyGrant 用户是否存在任何显式授权（用户直接授权或所属组的组授权）。
+// 无任何授权时调用方按账户角色兜底（见 httpapi.hasPerm）。
+func (m *Manager) HasAnyGrant(username string) bool {
 	m.mu.RLock()
-	gr, ok := m.grants[username]
-	if !ok {
-		m.mu.RUnlock()
-		return map[string]bool{}
+	defer m.mu.RUnlock()
+	if g, ok := m.grants[username]; ok && len(g.Permissions) > 0 {
+		return true
 	}
-	cp := *gr
+	for id, g := range m.userGroups {
+		for _, u := range g.Members {
+			if u != username {
+				continue
+			}
+			if gg, ok := m.groupGrants[id]; ok && len(gg.Permissions) > 0 {
+				return true
+			}
+			break
+		}
+	}
+	return false
+}
+
+// EffectivePerms 用户生效权限点并集（直接授权 ∪ 所属组授权；均含有效期校验），
+// 供 /api/me/grant 输出（前端菜单过滤依据）。
+func (m *Manager) EffectivePerms(username string) []string {
+	now := time.Now()
+	m.mu.RLock()
+	gr := m.grants[username]
+	ggs := []*Grant{}
+	for id, g := range m.userGroups {
+		for _, u := range g.Members {
+			if u == username {
+				if gg, ok := m.groupGrants[id]; ok {
+					ggs = append(ggs, gg)
+				}
+				break
+			}
+		}
+	}
 	m.mu.RUnlock()
 
-	if !cp.Valid(time.Now()) {
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(list []string) {
+		for _, p := range list {
+			if !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+	}
+	if gr != nil && gr.Valid(now) {
+		add(gr.Permissions)
+	}
+	for _, gg := range ggs {
+		if gg.Valid(now) {
+			add(gg.Permissions)
+		}
+	}
+	return out
+}
+
+// EffectiveScopeAll 生效机器范围是否含全部主机（任一有效授权 scope.All 即全部）
+func (m *Manager) EffectiveScopeAll(username string) bool {
+	now := time.Now()
+	m.mu.RLock()
+	gr := m.grants[username]
+	ggs := []*Grant{}
+	for id, g := range m.userGroups {
+		for _, u := range g.Members {
+			if u == username {
+				if gg, ok := m.groupGrants[id]; ok {
+					ggs = append(ggs, gg)
+				}
+				break
+			}
+		}
+	}
+	m.mu.RUnlock()
+	if gr != nil && gr.Valid(now) && gr.Scope.All {
+		return true
+	}
+	for _, gg := range ggs {
+		if gg.Valid(now) && gg.Scope.All {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowedAgents 返回该用户可见的主机集合；nil 表示全部。
+// 用户授权与所属组授权取并集。
+func (m *Manager) AllowedAgents(username string, allAgents []string) map[string]bool {
+	now := time.Now()
+	m.mu.RLock()
+	gr := m.grants[username]
+	ugIDs := []string{}
+	for id, g := range m.userGroups {
+		for _, u := range g.Members {
+			if u == username {
+				ugIDs = append(ugIDs, id)
+				break
+			}
+		}
+	}
+	ggs := make([]*Grant, 0, len(ugIDs))
+	for _, id := range ugIDs {
+		if gg, ok := m.groupGrants[id]; ok {
+			c := *gg
+			ggs = append(ggs, &c)
+		}
+	}
+	var cp *Grant
+	if gr != nil {
+		c := *gr
+		cp = &c
+	}
+	m.mu.RUnlock()
+
+	var grants []*Grant
+	if cp != nil && cp.Valid(now) {
+		grants = append(grants, cp)
+	}
+	for _, gg := range ggs {
+		if gg.Valid(now) {
+			grants = append(grants, gg)
+		}
+	}
+	if len(grants) == 0 {
 		return map[string]bool{}
 	}
-	if cp.Scope.All {
-		return nil // 全部
+	for _, g := range grants {
+		if g.Scope.All {
+			return nil // 全部
+		}
 	}
 	allowed := make(map[string]bool)
-	for _, a := range cp.Scope.Agents {
-		allowed[a] = true
-	}
-	for _, ag := range allAgents {
-		groups := m.GroupsOfAgent(ag)
-		for _, g := range groups {
-			for _, sg := range cp.Scope.Groups {
-				if g == sg {
-					allowed[ag] = true
+	for _, g := range grants {
+		for _, a := range g.Scope.Agents {
+			allowed[a] = true
+		}
+		for _, ag := range allAgents {
+			groups := m.GroupsOfAgent(ag)
+			for _, grp := range groups {
+				for _, sg := range g.Scope.Groups {
+					if grp == sg {
+						allowed[ag] = true
+					}
 				}
 			}
 		}
