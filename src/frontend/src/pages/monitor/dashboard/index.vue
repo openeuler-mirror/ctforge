@@ -69,7 +69,12 @@
     <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col v-for="c in statCards" :key="c.label" :span="2">
         <t-card :bordered="false" class="stat-card">
-          <div class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</div>
+          <div v-if="c.ring != null" class="stat-ring-wrap">
+            <div class="stat-ring" :style="{ '--ring-pct': c.ring, '--ring-color': c.color }">
+              <span class="stat-ring-num" :style="{ color: c.color }">{{ displayValue(c) }}</span>
+            </div>
+          </div>
+          <div v-else class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</div>
           <div class="stat-label">{{ c.label }}</div>
           <div class="stat-sub dim">{{ c.sub }}</div>
         </t-card>
@@ -296,7 +301,8 @@ const lastRefreshAbs = computed(() =>
   lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('YYYY-MM-DD HH:mm:ss') : '');
 
 // ---------- 统计卡 ----------
-const statCards = computed(() => {
+type StatCard = { label: string; value: number | string; color: string; sub: string; ring?: number };
+const statCards = computed<StatCard[]>(() => {
   const o = ov.value || {};
   const online = o.online ?? agents.value.filter((a) => a.online && !a.discovered).length;
   const offline = o.offline ?? agents.value.filter((a) => !a.online && !a.discovered).length;
@@ -308,7 +314,7 @@ const statCards = computed(() => {
     { label: '离线', value: offline, color: '#D9494B', sub: `累计离线 ${o.offline_total || 0} 次` },
     { label: '待接入', value: pending, color: '#E37318', sub: pending ? '等待 agent 连接' : '无待接入' },
     { label: '未恢复告警', value: alertsOpen.value, color: alertsOpen.value > 0 ? '#D9494B' : '#2BA471', sub: alertsOpen.value > 0 ? '需关注' : '一切正常' },
-    { label: '可用率', value: `${avail}%`, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入' },
+    { label: '可用率', value: `${avail}%`, ring: avail, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入' },
   ];
 });
 
@@ -568,6 +574,37 @@ onUnmounted(() => {
 }
 .refresh-select {
   width: 110px;
+}
+.stat-ring-wrap {
+  display: flex;
+  align-items: center;
+  height: 34px;
+}
+.stat-ring {
+  --ring-pct: 0;
+  --ring-color: var(--td-brand-color);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: conic-gradient(var(--ring-color) calc(var(--ring-pct) * 1%), var(--td-bg-color-component) 0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.stat-ring::before {
+  content: '';
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--td-bg-color-container);
+}
+.stat-ring-num {
+  position: relative;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .stat-card :global(.t-card__body) {
   padding: 14px 18px;
