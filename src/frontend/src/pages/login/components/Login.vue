@@ -5,7 +5,7 @@
     <div class="login-container">
       <div class="title-container">
         <h1 class="title margin-no">CTForge</h1>
-        <h1 class="title">主机监控与运维平台</h1>
+        <h1 class="title">智能安全系统</h1>
         <div class="sub-title">
           <p class="tip">使用管理员账户登录</p>
         </div>
@@ -51,7 +51,7 @@
       </div>
     </div>
 
-    <footer class="copyright">CTForge · Linux 主机集中监控与运维</footer>
+    <footer class="copyright">CTForge智能安全系统</footer>
   </div>
 </template>
 
@@ -86,7 +86,7 @@ async function onSubmit(ctx: any) {
     const res = await login(formData.value.account, formData.value.password);
     saveAuth(res.token, res.username, res.role, res.expires_at);
     MessagePlugin.success('登录成功');
-    const redirect = (router.currentRoute.value.query.redirect as string) || '/monitor/agents';
+    const redirect = (router.currentRoute.value.query.redirect as string) || '/monitor/dashboard';
     router.push(redirect);
   } catch (e: any) {
     MessagePlugin.error(e.message || '登录失败');
