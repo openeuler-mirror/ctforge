@@ -1,0 +1,498 @@
+// 版本信息与 agent 版本发布管理：
+//   /api/versions           内置组件版本（构建期 versions.json）+ 当前发布版本
+//   /api/agent-releases     已发布 agent 版本列表 / 发布 / 激活 / 删除
+//   /download/agent 与 /download/ctforged 优先分发已发布版本（未发布回退内置）
+// 合体形态说明：agent 无独立二进制，ctforge-agent 即合体 ctforged（内嵌 agent 线程），
+// 发布的"agent 版本"即合体二进制版本；升级走 MsgUpgrade（ctc_upgrade_json 合体感知）。
+package httpapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"ctforge/server/internal/auth"
+	"ctforge/server/internal/perms"
+)
+
+// ==================== 内置版本（构建期 versions.json） ====================
+
+type builtinVersions struct {
+	Ctforged string `json:"ctforged"` // 合体二进制 daemon 侧版本（v0.1.1-20261127）
+	Agent    string `json:"agent"`    // agent 协议侧版本（0.2.1）
+}
+
+var (
+	builtinOnce  sync.Once
+	builtinCache builtinVersions
+)
+
+// builtinVersionsLoad 读取构建期版本清单：CTF_VERSIONS_FILE > /app/versions.json > ./versions.json
+func builtinVersionsLoad() builtinVersions {
+	builtinOnce.Do(func() {
+		candidates := []string{os.Getenv("CTF_VERSIONS_FILE"), "/app/versions.json", "versions.json"}
+		for _, c := range candidates {
+			if c == "" {
+				continue
+			}
+			data, err := os.ReadFile(c)
+			if err != nil {
+				continue
+			}
+			var v builtinVersions
+			if json.Unmarshal(data, &v) == nil && (v.Ctforged != "" || v.Agent != "") {
+				builtinCache = v
+				return
+			}
+		}
+	})
+	return builtinCache
+}
+
+// ==================== agent 版本发布存储 ====================
+
+type ReleaseFile struct {
+	Name   string `json:"name"`   // 存储文件名
+	SHA256 string `json:"sha256"` // 内容摘要（升级下发供 agent 校验）
+	Size   int64  `json:"size"`
+}
+
+type AgentRelease struct {
+	Version     string                  `json:"version"`
+	Notes       string                  `json:"notes,omitempty"`
+	PublishedAt int64                   `json:"published_at"`
+	PublishedBy string                  `json:"published_by,omitempty"`
+	Files       map[string]*ReleaseFile `json:"files"` // arch → file（amd64/arm64）
+}
+
+type releaseManifest struct {
+	Versions []AgentRelease `json:"versions"`
+	Latest   string         `json:"latest"` // 生效版本；空 = 未发布（用内置）
+}
+
+var (
+	relMu    sync.Mutex
+	relOnce  sync.Once
+	relMani  releaseManifest
+)
+
+func (s *Server) releasesDir() string { return filepath.Join(s.dataDir, "agent-releases") }
+
+// releasesLoad 启动时恢复发布清单（失败静默：视为未发布过）
+func (s *Server) releasesLoad() {
+	relOnce.Do(func() {
+		data, err := os.ReadFile(filepath.Join(s.releasesDir(), "manifest.json"))
+		if err != nil {
+			return
+		}
+		_ = json.Unmarshal(data, &relMani)
+	})
+}
+
+func (s *Server) releasesSave() error {
+	data, err := json.MarshalIndent(relMani, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := s.releasesDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, "manifest.json.tmp")
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, "manifest.json"))
+}
+
+// releaseFind 按版本号查发布记录
+func releaseFind(version string) *AgentRelease {
+	for i := range relMani.Versions {
+		if relMani.Versions[i].Version == version {
+			return &relMani.Versions[i]
+		}
+	}
+	return nil
+}
+
+// releaseLatest 当前生效的发布版本（无发布返回 nil，用内置）
+func releaseLatest() *AgentRelease {
+	if relMani.Latest == "" {
+		return nil
+	}
+	return releaseFind(relMani.Latest)
+}
+
+// releaseFileInfo 当前生效版本的指定 arch 文件（无发布回退内置二进制）
+func (s *Server) releaseFileInfo(arch string) (path string, sha string, version string) {
+	relMu.Lock()
+	rel := releaseLatest()
+	var f *ReleaseFile
+	ver := ""
+	if rel != nil {
+		f = rel.Files[arch]
+		ver = rel.Version
+	}
+	relMu.Unlock()
+	if f != nil {
+		return filepath.Join(s.releasesDir(), f.Name), f.SHA256, ver
+	}
+	// 回退内置：合体二进制（amd64 默认）
+	bin := builtinAgentBinPath(arch)
+	if bin == "" {
+		return "", "", ""
+	}
+	return bin, builtinBinSHA(bin), builtinVersionsLoad().Agent
+}
+
+// builtinAgentBinPath 内置合体二进制候选路径（与 /download/agent 口径一致）
+func builtinAgentBinPath(arch string) string {
+	binDir := os.Getenv("CTF_AGENT_BIN_DIR")
+	if binDir == "" {
+		binDir = "bin"
+	}
+	var names []string
+	switch arch {
+	case "arm64", "aarch64":
+		names = []string{"ctforge-agent-arm64", "ctforged-arm64"}
+	case "amd64", "x86_64":
+		names = []string{"ctforge-agent-amd64", "ctforged-amd64"}
+	default:
+		names = []string{"ctforge-agent-amd64", "ctforged-amd64", "ctforge-agent-arm64"}
+	}
+	for _, n := range names {
+		for _, d := range []string{binDir, "/usr/local/bin"} {
+			p := filepath.Join(d, n)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+var (
+	binSHAMu    sync.Mutex
+	binSHACache = map[string]string{}
+)
+
+// builtinBinSHA 内置二进制 sha256（缓存；文件更换极少）
+func builtinBinSHA(path string) string {
+	binSHAMu.Lock()
+	defer binSHAMu.Unlock()
+	if v, ok := binSHACache[path]; ok {
+		return v
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	binSHACache[path] = sum
+	return sum
+}
+
+// archKey 归一化架构参数（uname 风格 → Go 风格；缺省 amd64 兼容旧行为）
+func archKey(q string) string {
+	switch q {
+	case "arm64", "aarch64":
+		return "arm64"
+	case "amd64", "x86_64":
+		return "amd64"
+	}
+	return "amd64"
+}
+
+// ==================== /api/versions ====================
+
+// handleVersions GET /api/versions：内置组件版本 + 当前发布（viewer 可见，供页面版本对比）
+func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	s.releasesLoad()
+	bv := builtinVersionsLoad()
+	relMu.Lock()
+	rel := releaseLatest()
+	relMu.Unlock()
+	var relOut *AgentRelease
+	if rel != nil {
+		cp := *rel
+		relOut = &cp
+	}
+	ok(w, map[string]any{
+		"ctforged":     bv.Ctforged, // 页面与各主机 daemon 版本对比的基准
+		"agent":        bv.Agent,    // 内置 agent 版本（未发布时的升级目标）
+		"agent_release": relOut,      // 当前生效的发布版本（nil = 未发布）
+	})
+}
+
+// ==================== /api/agent-releases ====================
+
+var versionRe = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$`)
+
+const maxReleaseSize = 128 << 20 // 128MB 上限（合体二进制 ~3MB，留足余量）
+
+// handleAgentReleases GET 列表 / POST 发布（multipart）
+//   GET  /api/agent-releases                       → { versions, latest, builtin: {version, files} }
+//   POST /api/agent-releases                       → 发布（multipart: version/notes/file_amd64/file_arm64）
+//   POST /api/agent-releases/{version}/activate    → 设为生效版本
+//   POST /api/agent-releases/{version}/delete      → 删除发布
+func (s *Server) handleAgentReleases(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	if sess == nil {
+		fail(w, http.StatusForbidden, 40300, "权限不足")
+		return
+	}
+	s.releasesLoad()
+
+	rest := strings.TrimPrefix(r.URL.Path, "/api/agent-releases")
+	rest = strings.Trim(rest, "/")
+	// 版本发布/激活/删除：system.deploy（菜单 perm 一致）；
+	// 列表查看保持登录可读（升级弹窗需读取可选版本）
+	if !(rest == "" && r.Method == http.MethodGet) && !s.hasPerm(sess.Username, perms.PermDeploy, "") {
+		s.auth.AddAudit(sess.Username, "perm_denied", perms.PermDeploy, clientIP(r), false, "")
+		fail(w, http.StatusForbidden, 40300, "无 agent 版本发布权限（system.deploy）")
+		return
+	}
+	switch {
+	case rest == "" && r.Method == http.MethodGet:
+		s.releaseList(w)
+	case rest == "" && r.Method == http.MethodPost:
+		s.releasePublish(w, r, sess)
+	case strings.HasSuffix(rest, "/activate") && r.Method == http.MethodPost:
+		s.releaseActivate(w, r, strings.TrimSuffix(rest, "/activate"), sess)
+	case strings.HasSuffix(rest, "/delete") && r.Method == http.MethodPost:
+		s.releaseDelete(w, r, strings.TrimSuffix(rest, "/delete"), sess)
+	default:
+		fail(w, http.StatusNotFound, 40400, "unknown agent-releases action")
+	}
+}
+
+func (s *Server) releaseList(w http.ResponseWriter) {
+	relMu.Lock()
+	versions := make([]AgentRelease, len(relMani.Versions))
+	copy(versions, relMani.Versions)
+	latest := relMani.Latest
+	relMu.Unlock()
+
+	sort.Slice(versions, func(i, j int) bool { return versions[i].PublishedAt > versions[j].PublishedAt })
+
+	// 内置信息（各 arch sha256 + 版本）
+	files := map[string]*ReleaseFile{}
+	for _, arch := range []string{"amd64", "arm64"} {
+		if p := builtinAgentBinPath(arch); p != "" {
+			if st, err := os.Stat(p); err == nil {
+				files[arch] = &ReleaseFile{Name: p, SHA256: builtinBinSHA(p), Size: st.Size()}
+			}
+		}
+	}
+	ok(w, map[string]any{
+		"versions": versions,
+		"latest":   latest,
+		"builtin": map[string]any{
+			"version": builtinVersionsLoad().Agent,
+			"files":   files,
+		},
+	})
+}
+
+func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		fail(w, http.StatusBadRequest, 40020, "multipart 解析失败: "+err.Error())
+		return
+	}
+	version := strings.TrimSpace(r.FormValue("version"))
+	notes := strings.TrimSpace(r.FormValue("notes"))
+	if !versionRe.MatchString(version) {
+		fail(w, http.StatusBadRequest, 40021, "版本号格式无效（期望 0.2.1 / v0.1.1-20261127 形式）")
+		return
+	}
+
+	dir := s.releasesDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		fail(w, http.StatusInternalServerError, 50010, err.Error())
+		return
+	}
+
+	rel := AgentRelease{
+		Version:     version,
+		Notes:       notes,
+		PublishedAt: time.Now().Unix(),
+		PublishedBy: sess.Username,
+		Files:       map[string]*ReleaseFile{},
+	}
+
+	// 归一化版本号（去 v 前缀做存储名），同版本重发布覆盖旧文件
+	safe := strings.TrimPrefix(version, "v")
+	for _, arch := range []string{"amd64", "arm64"} {
+		fh := fileFromForm(r, "file_"+arch)
+		if fh == nil {
+			continue
+		}
+		in, err := fh.Open()
+		if err != nil {
+			fail(w, http.StatusBadRequest, 40022, "读取上传文件失败: "+err.Error())
+			return
+		}
+		name := fmt.Sprintf("agent-%s-%s", safe, arch)
+		path := filepath.Join(dir, name)
+		out, err := os.OpenFile(path+".part", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			in.Close()
+			fail(w, http.StatusInternalServerError, 50011, err.Error())
+			return
+		}
+		h := sha256.New()
+		n, err := io.Copy(io.MultiWriter(out, h), io.LimitReader(in, maxReleaseSize+1))
+		out.Close()
+		in.Close()
+		if err != nil {
+			_ = os.Remove(path + ".part")
+			fail(w, http.StatusInternalServerError, 50012, "落盘失败: "+err.Error())
+			return
+		}
+		if n == 0 {
+			_ = os.Remove(path + ".part")
+			fail(w, http.StatusBadRequest, 40023, "上传文件为空")
+			return
+		}
+		if n > maxReleaseSize {
+			_ = os.Remove(path + ".part")
+			fail(w, http.StatusBadRequest, 40024, "文件超过大小上限 128MB")
+			return
+		}
+		// ELF 魔数校验（与 agent 升级侧口径一致）
+		head, _ := os.ReadFile(path + ".part")
+		if len(head) < 4 || head[0] != 0x7f || head[1] != 'E' || head[2] != 'L' || head[3] != 'F' {
+			_ = os.Remove(path + ".part")
+			fail(w, http.StatusBadRequest, 40025, "上传文件不是有效的 ELF 二进制")
+			return
+		}
+		if err := os.Rename(path+".part", path); err != nil {
+			fail(w, http.StatusInternalServerError, 50013, err.Error())
+			return
+		}
+		rel.Files[arch] = &ReleaseFile{Name: name, SHA256: hex.EncodeToString(h.Sum(nil)), Size: n}
+	}
+
+	if len(rel.Files) == 0 {
+		fail(w, http.StatusBadRequest, 40026, "至少需要上传一个架构的二进制（file_amd64 / file_arm64）")
+		return
+	}
+
+	relMu.Lock()
+	// 同版本重发布：合并文件（允许先发 amd64 后补 arm64）
+	if old := releaseFind(version); old != nil {
+		for arch, f := range old.Files {
+			if rel.Files[arch] == nil {
+				rel.Files[arch] = f
+			}
+		}
+		relMani.Versions = append(filteredVersions(version), rel)
+	} else {
+		relMani.Versions = append(relMani.Versions, rel)
+	}
+	relMani.Latest = version // 发布即生效
+	err := s.releasesSave()
+	relMu.Unlock()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, 50014, "保存发布清单失败: "+err.Error())
+		return
+	}
+
+	s.auth.AddAudit(sess.Username, "agent_release_publish", "server", clientIP(r), true,
+		fmt.Sprintf("%s arch=%s", version, strings.Join(mapKeys(rel.Files), ",")))
+	ok(w, rel)
+}
+
+func filteredVersions(exclude string) []AgentRelease {
+	out := make([]AgentRelease, 0, len(relMani.Versions))
+	for _, v := range relMani.Versions {
+		if v.Version != exclude {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func mapKeys(m map[string]*ReleaseFile) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func fileFromForm(r *http.Request, field string) *multipart.FileHeader {
+	if r.MultipartForm == nil {
+		return nil
+	}
+	fhs := r.MultipartForm.File[field]
+	if len(fhs) == 0 {
+		return nil
+	}
+	return fhs[0]
+}
+
+func (s *Server) releaseActivate(w http.ResponseWriter, r *http.Request, version string, sess *auth.Session) {
+	relMu.Lock()
+	if releaseFind(version) == nil {
+		relMu.Unlock()
+		fail(w, http.StatusNotFound, 40430, "发布版本不存在: "+version)
+		return
+	}
+	relMani.Latest = version
+	err := s.releasesSave()
+	relMu.Unlock()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, 50015, err.Error())
+		return
+	}
+	s.auth.AddAudit(sess.Username, "agent_release_activate", "server", clientIP(r), true, version)
+	ok(w, map[string]any{"latest": version})
+}
+
+func (s *Server) releaseDelete(w http.ResponseWriter, r *http.Request, version string, sess *auth.Session) {
+	relMu.Lock()
+	rel := releaseFind(version)
+	if rel == nil {
+		relMu.Unlock()
+		fail(w, http.StatusNotFound, 40431, "发布版本不存在: "+version)
+		return
+	}
+	// 删除文件（best-effort）
+	for _, f := range rel.Files {
+		_ = os.Remove(filepath.Join(s.releasesDir(), f.Name))
+	}
+	relMani.Versions = filteredVersions(version)
+	if relMani.Latest == version {
+		relMani.Latest = "" // 回退内置
+	}
+	err := s.releasesSave()
+	relMu.Unlock()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, 50016, err.Error())
+		return
+	}
+	s.auth.AddAudit(sess.Username, "agent_release_delete", "server", clientIP(r), true, version)
+	ok(w, map[string]any{"deleted": version})
+}

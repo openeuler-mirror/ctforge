@@ -1,3 +1,6 @@
+// 交互终端：WebSocket 会话管理（注册表、挂起恢复、输出缓冲）、
+// 终端建立/attach、SSH 跳板机复用的 TermSession 抽象。
+// agent 掉线时由 main.go 注入的回调统一清理会话。
 package httpapi
 
 import (
@@ -11,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"ctforge/server/internal/auth"
+	"ctforge/server/internal/perms"
 	"ctforge/server/internal/proto"
 	"github.com/gorilla/websocket"
 )
@@ -303,18 +308,37 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 		token = trimBearer(r.Header.Get("Authorization"))
 	}
 	sess := (*authSession)(nil)
+	var verify *auth.Session
 	if s.auth != nil {
 		ss, valid := s.auth.Verify(token)
 		if !valid {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		verify = ss
 		sess = &authSession{user: ss.Username}
 	}
 
 	agentID := r.URL.Query().Get("agent_id")
 	sessionID := r.URL.Query().Get("session_id")
 	suspend := r.URL.Query().Get("suspend") == "1"
+
+	// 统一权限门：终端会话须具备 agent.terminal 权限点，且目标主机对该用户可见
+	// （含复用已有会话的 attach 路径——校验目标机器而非只验 token）。
+	// 未开启鉴权（s.auth == nil，如本地开发）时保持原行为。
+	target := agentID
+	if target == "" && sessionID != "" {
+		if existing := termReg.get(sessionID); existing != nil {
+			target = existing.AgentID
+		}
+	}
+	if verify != nil && target != "" {
+		if !s.hasPerm(verify.Username, perms.PermTerminal, target) {
+			s.auth.AddAudit(verify.Username, "perm_denied", perms.PermTerminal+":"+target, clientIP(r), false, "ws/terminal")
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+	}
 
 	// 复用已有会话（挂起后重新进入，或同一个 session_id 重连）
 	if sessionID != "" {
@@ -550,6 +574,12 @@ func (s *Server) handleTerminalByID(w http.ResponseWriter, r *http.Request) {
 	ts := termReg.get(id)
 	if ts == nil {
 		fail(w, http.StatusNotFound, 40401, "session not found")
+		return
+	}
+	// 会话属主校验：仅创建人本人或 admin 可关闭他人会话
+	sess := sessionFrom(r.Context())
+	if sess != nil && ts.owner != "" && ts.owner != sess.Username && sess.Role != auth.RoleAdmin {
+		fail(w, http.StatusForbidden, 40300, "不能关闭其他用户的终端会话")
 		return
 	}
 	ts.mu.Lock()

@@ -1,3 +1,15 @@
+// Package httpapi 实现控制面 HTTP 服务：REST API、WebSocket 通道与产物分发端点。
+//
+// 控制面整体分层（main.go 装配，本包为最上层的对外 HTTP 边界）：
+//
+//	/console  handleAgents/handleMetrics/…      机器纳管、监控、文件、服务、审计
+//	/console  handleLogin/handleAccounts/…      账户、会话、权限（auth/perms 包）
+//	/deploy   handleDeployScript/handleDownload* 一键安装脚本渲染与全家桶分发
+//	/eBPF     ctforge.go                         payload 模块 insmod/rmmod/mod 控制通道
+//	/extend   ext.go                             分组授权、历史、端口转发、AI、统计
+//	/term     terminal.go                        WebSocket 交互终端与文件收发
+//
+// 本文件：路由注册（routes）、鉴权中间件、会话与基础响应工具。
 package httpapi
 
 import (
@@ -42,6 +54,7 @@ type Server struct {
 	ai        *ai.Analyzer
 	aiCfgPath string
 	dataDir   string // 运行时数据目录（持久化 deploy_config 等）
+	settings  *store.Settings
 }
 
 // Deps 服务端依赖注入
@@ -61,6 +74,7 @@ type Deps struct {
 	AICfg     *ai.Config
 	AICfgPath string
 	DataDir   string // 运行时数据目录（持久化 deploy_config.json）
+	Settings  *store.Settings
 }
 
 func New(d Deps) *Server {
@@ -71,10 +85,11 @@ func New(d Deps) *Server {
 		engine: d.Engine, deploy: d.Deploy,
 		perms: d.Perms, hist: d.Hist, pf: d.PF,
 		aiCfg: d.AICfg, ai: d.AI, aiCfgPath: d.AICfgPath,
-		dataDir: d.DataDir,
+		dataDir: d.DataDir, settings: d.Settings,
 	}
 	s.routes()
 	s.loadDeployConfig()
+	s.releasesLoad()
 	return s
 }
 
@@ -143,6 +158,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/accounts", s.withAuth(auth.RoleAdmin, s.handleAccounts))
 	s.mux.HandleFunc("/api/accounts/", s.withAuth(auth.RoleAdmin, s.handleAccountByName))
 	s.mux.HandleFunc("/api/audit", s.withAuth(auth.RoleAdmin, s.handleAudit))
+	s.mux.HandleFunc("/api/audit/logins", s.withAuth(auth.RoleViewer, s.handleLoginAudit))
 
 	// 监控数据
 	s.mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -157,10 +173,19 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/deploy/config", s.withAuth(auth.RoleAdmin, s.handleDeployConfig))
 	s.mux.HandleFunc("/download/agent", s.handleDownloadAgent)
 	s.mux.HandleFunc("/download/ctforged", s.handleDownloadCtforged)
+	s.mux.HandleFunc("/download/ctforgectl", s.handleDownloadCtforgectl)
+	s.mux.HandleFunc("/download/payload/", s.handleDownloadPayload)
+
+	// 版本信息与 agent 版本发布（页面版本对比基准 + 发布存储）
+	s.mux.HandleFunc("/api/versions", s.withAuth(auth.RoleViewer, s.handleVersions))
+	s.mux.HandleFunc("/api/agent-releases", s.withAuth(auth.RoleViewer, s.handleAgentReleases))
+	s.mux.HandleFunc("/api/agent-releases/", s.withAuth(auth.RoleViewer, s.handleAgentReleases))
 
 	// 批准管理
 	s.mux.HandleFunc("/api/approvals", s.withAuth(auth.RoleViewer, s.handleApprovals))
 	s.mux.HandleFunc("/api/approvals/", s.withAuth(auth.RoleOperator, s.handleApprovalAction))
+	// 全局设置（默认批准开关）
+	s.mux.HandleFunc("/api/settings", s.withAuth(auth.RoleViewer, s.handleSettings))
 
 	// 定时任务
 	s.mux.HandleFunc("/api/tasks", s.withAuth(auth.RoleViewer, s.handleTasks))
@@ -187,6 +212,18 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/grants", s.withAuth(auth.RoleAdmin, s.handleGrants))
 	s.mux.HandleFunc("/api/grants/", s.withAuth(auth.RoleAdmin, s.handleGrantByUser))
 	s.mux.HandleFunc("/api/me/grant", s.handleMyGrant)
+	// RBAC：用户组 + 组授权（组成员共享授权，与用户直接授权取并集）
+	s.mux.HandleFunc("/api/user-groups", s.withAuth(auth.RoleViewer, s.handleUserGroups))
+	s.mux.HandleFunc("/api/user-groups/", s.withAuth(auth.RoleAdmin, s.handleUserGroupByID))
+	s.mux.HandleFunc("/api/group-grants", s.withAuth(auth.RoleAdmin, s.handleGroupGrants))
+	s.mux.HandleFunc("/api/group-grants/", s.withAuth(auth.RoleAdmin, s.handleGroupGrantByID))
+	// CMDB 资产管理（责任人默认 admin，管理员可分配）
+	s.mux.HandleFunc("/api/cmdb", s.withAuth(auth.RoleViewer, s.handleCMDB))
+	s.mux.HandleFunc("/api/cmdb/", s.withAuth(auth.RoleViewer, s.handleCMDBByAgent))
+
+	// 组织架构（部门树：主机归属 → 成员默认可见）
+	s.mux.HandleFunc("/api/orgs", s.withAuth(auth.RoleViewer, s.handleOrgs))
+	s.mux.HandleFunc("/api/orgs/", s.withAuth(auth.RoleAdmin, s.handleOrgByID))
 	s.mux.HandleFunc("/api/me/ssh-keys", s.withAuth(auth.RoleViewer, s.handleMySSHKeys))
 
 	// 上下线历史
@@ -244,7 +281,12 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
-	ok(w, s.st.ListAgents())
+	all := s.st.ListAgents()
+	// 可见性隔离：非 admin 仅返回 授权范围 ∪ 名下 ∪ 部门 主机
+	if sess := sessionFrom(r.Context()); sess != nil {
+		all = filterAgents(all, s.visibleAgentSet(sess))
+	}
+	ok(w, all)
 }
 
 // /api/agents/{id}[/...]
@@ -256,6 +298,12 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parts[0]
+
+	// 派发层统一可见性门：所有 /api/agents/{id}/... 子资源（metrics/logs/
+	// files/terminal/...）仅对可见主机放行；非可见返回 403。
+	if !s.requireAgentVisible(w, r, id) {
+		return
+	}
 
 	if len(parts) == 1 {
 		switch r.Method {
@@ -278,8 +326,8 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			sess := sessionFrom(r.Context())
-			if sess == nil || !requireRole(sess, auth.RoleOperator) {
-				fail(w, http.StatusForbidden, 40300, "权限不足")
+			if sess == nil || !requireRole(sess, auth.RoleAdmin) {
+				fail(w, http.StatusForbidden, 40300, "权限不足（仅管理员可删除主机）")
 				return
 			}
 			s.st.RemoveAgent(id)
@@ -378,12 +426,18 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request, id string
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	if s.requirePerm(w, r, perms.PermAgentMetrics, id) == nil {
+		return
+	}
 	ok(w, s.st.Series(id))
 }
 
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermAgentLogs, id) == nil {
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -397,6 +451,9 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request, id string) {
 func (s *Server) handleLogsAnalyze(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermAgentLogs, id) == nil {
 		return
 	}
 	keyword := r.URL.Query().Get("keyword")
@@ -415,9 +472,8 @@ func (s *Server) handleLogsAnalyze(w http.ResponseWriter, r *http.Request, id st
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	// 客户端配置读写：统一按 agent.file.edit（L3）
+	if s.requirePerm(w, r, perms.PermFileEdit, id) == nil {
 		return
 	}
 	ac, online := s.agent.Get(id)
@@ -458,9 +514,14 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request, id string)
 }
 
 func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	// 文件读（列表/下载）按 agent.file.view（L2）；写（上传/编辑/删除）按 agent.file.edit（L3）
+	var required string
+	if r.Method == http.MethodGet {
+		required = perms.PermFileView
+	} else {
+		required = perms.PermFileEdit
+	}
+	if s.requirePerm(w, r, required, id) == nil {
 		return
 	}
 	ac, online := s.agent.Get(id)
@@ -551,6 +612,9 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request, id string) 
 // GET  /api/agents/{id}/services?filter=sshd
 // POST /api/agents/{id}/services {name,action}
 func (s *Server) handleServices(w http.ResponseWriter, r *http.Request, id string) {
+	if s.requirePerm(w, r, perms.PermService, id) == nil {
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
@@ -602,6 +666,9 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request, id strin
 // POST /api/agents/{id}/packages/upgrade {packages:[...]}
 // GET  /api/agents/{id}/packages/history
 func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request, id string) {
+	if s.requirePerm(w, r, perms.PermPkg, id) == nil {
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
@@ -670,6 +737,9 @@ func (s *Server) handleSecurity(w http.ResponseWriter, r *http.Request, id strin
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	if s.requirePerm(w, r, perms.PermSecurity, id) == nil {
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
@@ -704,7 +774,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, 40001, "invalid body")
 		return
 	}
-	sess, err := s.auth.Login(req.Username, req.Password, clientIP(r))
+	sess, err := s.auth.Login(req.Username, req.Password, clientIP(r), r.UserAgent())
 	if err != nil {
 		fail(w, http.StatusUnauthorized, 40102, err.Error())
 		return
@@ -721,7 +791,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	h := r.Header.Get("Authorization")
 	token := strings.TrimPrefix(h, "Bearer ")
 	if token != "" {
-		s.auth.Logout(token)
+		s.auth.Logout(token, clientIP(r), r.UserAgent())
 	}
 	ok(w, map[string]any{"ok": true})
 }
@@ -767,8 +837,13 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	switch r.Method {
 	case http.MethodGet:
+		// 账户名为 CMDB 责任人下拉与 RBAC 页等处的引用数据，登录即可读；
+		// 写操作（新建/改密/禁用/删除）按 system.accounts 校验（见各写分支）
 		ok(w, s.auth.ListAccounts())
 	case http.MethodPost:
+		if s.requirePerm(w, r, perms.PermAccounts, "") == nil {
+			return
+		}
 		var req struct {
 			Username    string    `json:"username"`
 			Password    string    `json:"password"`
@@ -800,7 +875,22 @@ func (s *Server) handleAccountByName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method {
+	case http.MethodGet:
+		// 单账户详情（改密/编辑弹窗回显）：system.accounts
+		if s.requirePerm(w, r, perms.PermAccounts, "") == nil {
+			return
+		}
+		for _, a := range s.auth.ListAccounts() {
+			if a.Username == name {
+				ok(w, a)
+				return
+			}
+		}
+		fail(w, http.StatusNotFound, 40401, "account not found")
 	case http.MethodPut:
+		if s.requirePerm(w, r, perms.PermAccounts, "") == nil {
+			return
+		}
 		var req struct {
 			Role     *auth.Role `json:"role,omitempty"`
 			Disabled *bool      `json:"disabled,omitempty"`
@@ -816,6 +906,9 @@ func (s *Server) handleAccountByName(w http.ResponseWriter, r *http.Request) {
 		}
 		ok(w, map[string]any{"ok": true})
 	case http.MethodDelete:
+		if s.requirePerm(w, r, perms.PermAccounts, "") == nil {
+			return
+		}
 		if err := s.auth.DeleteAccount(name, clientIP(r)); err != nil {
 			fail(w, http.StatusBadRequest, 40002, err.Error())
 			return
@@ -831,11 +924,38 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	// 操作审计（全局跨用户数据）：按 system.audit 校验
+	if s.requirePerm(w, r, perms.PermAudit, "") == nil {
+		return
+	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
 	ok(w, s.auth.Audit(limit))
+}
+
+// handleLoginAudit GET /api/audit/logins：登录审计（登录/登出/失败尝试）。
+// 管理员可见全局；其余角色服务端强制只返回本人的记录。
+func (s *Server) handleLoginAudit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	sess := sessionFrom(r.Context())
+	if sess == nil {
+		fail(w, http.StatusUnauthorized, 40100, "unauthorized")
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 1000 {
+		limit = 300
+	}
+	user := ""
+	if sess.Role != auth.RoleAdmin {
+		user = sess.Username // 非管理员：仅本人
+	}
+	ok(w, s.auth.LoginAudit(limit, user))
 }
 
 // ---- helpers ----
@@ -872,6 +992,9 @@ func clientIP(r *http.Request) string {
 // POST /api/agents/{id}/sys-users/passwd {username,new_password}
 // POST /api/agents/{id}/sys-users/lock   {username,lock}
 func (s *Server) handleSysUsers(w http.ResponseWriter, r *http.Request, id string) {
+	if s.requirePerm(w, r, perms.PermSysUser, id) == nil {
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
@@ -956,6 +1079,9 @@ func (s *Server) handleSysLog(w http.ResponseWriter, r *http.Request, id string)
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
@@ -993,6 +1119,9 @@ func (s *Server) handleSysLog(w http.ResponseWriter, r *http.Request, id string)
 func (s *Server) handleNet(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermAgentView, id) == nil {
 		return
 	}
 	ac, online := s.agent.Get(id)
@@ -1083,9 +1212,8 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, id string) {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermCmdExec, id)
+	if sess == nil {
 		return
 	}
 	ac, online := s.agent.Get(id)

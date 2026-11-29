@@ -27,7 +27,7 @@ func TestManagerLifecycle(t *testing.T) {
 	}
 
 	// 登录验证（需要 ip 参数）
-	sess, err := mgr.Login("testuser", "testpass", "127.0.0.1")
+	sess, err := mgr.Login("testuser", "testpass", "127.0.0.1", "test-agent")
 	if err != nil {
 		t.Fatalf("Login failed: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestManagerLifecycle(t *testing.T) {
 	}
 
 	// 登出
-	mgr.Logout(sess.Token)
+	mgr.Logout(sess.Token, "127.0.0.1", "test-agent")
 	_, ok = mgr.Verify(sess.Token)
 	if ok {
 		t.Error("expected Verify to fail after Logout")
@@ -117,7 +117,7 @@ func TestPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManager reload failed: %v", err)
 	}
-	if _, err := mgr2.Login("persist", "pass123", "127.0.0.1"); err != nil {
+	if _, err := mgr2.Login("persist", "pass123", "127.0.0.1", "test-agent"); err != nil {
 		t.Errorf("Login after reload failed: %v", err)
 	}
 }
@@ -139,13 +139,13 @@ func TestChangePassword(t *testing.T) {
 	}
 
 	// 旧密码不能登录
-	_, err = mgr.Login("pwuser", "oldpass", "127.0.0.1")
+	_, err = mgr.Login("pwuser", "oldpass", "127.0.0.1", "test-agent")
 	if err == nil {
 		t.Error("expected Login to fail with old password")
 	}
 
 	// 新密码可以登录
-	_, err = mgr.Login("pwuser", "newpass", "127.0.0.1")
+	_, err = mgr.Login("pwuser", "newpass", "127.0.0.1", "test-agent")
 	if err != nil {
 		t.Errorf("expected Login to succeed with new password, got: %v", err)
 	}

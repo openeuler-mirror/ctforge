@@ -1,13 +1,18 @@
+// 部署与分发：一键安装脚本渲染（全家桶：ctforged + ctforgectl + payload）、
+// 二进制/模块下载端点、批准管理、定时任务、告警与通知配置。
+// 配套端点：/api/deploy/script.sh、/download/{agent,ctforged,ctforgectl,payload/*}。
 package httpapi
 
 import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +20,7 @@ import (
 	"ctforge/server/internal/auth"
 	"ctforge/server/internal/deploy"
 	"ctforge/server/internal/notify"
+	"ctforge/server/internal/perms"
 	"ctforge/server/internal/proto"
 	"ctforge/server/internal/rules"
 	"ctforge/server/internal/store"
@@ -28,6 +34,11 @@ import (
 func (s *Server) handleDeployScript(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	// 部署脚本生成：system.deploy（原始脚本 /api/deploy/script.sh 保持公开，
+	// 供目标主机 curl|bash 引导安装；仅返回安装器不含凭据）
+	if s.requirePerm(w, r, perms.PermDeploy, "") == nil {
 		return
 	}
 	// 优先级：批准管理保存的自定义地址 > URL ?host= 参数 > 自动检测
@@ -48,6 +59,7 @@ func (s *Server) handleDeployScript(w http.ResponseWriter, r *http.Request) {
 		Fingerprint:  s.deployFingerprint(),
 		DiscoverPort: 9001,
 		UseTLS:       false,
+		Payloads:     s.listPayloads(),
 	}
 	if s.deploy != nil {
 		p.RegKey = s.regKey()
@@ -84,6 +96,114 @@ func buildServerIPs(primary string, all []string) []string {
 	return out
 }
 
+// handleDownloadCtforgectl 下载 ctforgectl 管理命令行
+// 查找路径：CTF_CTL_BIN_DIR 环境变量 > bin/ctforgectl > /usr/sbin/ctforgectl
+func (s *Server) handleDownloadCtforgectl(w http.ResponseWriter, r *http.Request) {
+	binDir := os.Getenv("CTF_CTL_BIN_DIR")
+	if binDir == "" {
+		binDir = "bin"
+	}
+	candidates := []string{
+		filepath.Join(binDir, "ctforgectl"),
+		"/usr/sbin/ctforgectl",
+		"/usr/local/sbin/ctforgectl",
+	}
+	var path string
+	for _, c := range candidates {
+		st, err := os.Stat(c)
+		if err == nil && !st.IsDir() {
+			path = c
+			break
+		}
+	}
+	if path == "" {
+		fail(w, http.StatusNotFound, 40412, "ctforgectl binary not found (searched: "+strings.Join(candidates, ", ")+")")
+		return
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		fail(w, http.StatusNotFound, 40413, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="ctforgectl"`)
+	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+	http.ServeFile(w, r, path)
+}
+
+// handleDownloadPayload 下载 payload 模块
+// 路径：/download/payload/<name>.so.xz（name 不带 ctforge_ 前缀也可，自动补全）
+// 查找目录：CTF_PAYLOAD_DIR 环境变量 > /app/payload > /usr/share/ctforge/payload
+func (s *Server) handleDownloadPayload(w http.ResponseWriter, r *http.Request) {
+	dir := os.Getenv("CTF_PAYLOAD_DIR")
+	if dir == "" {
+		dir = "/app/payload"
+	}
+	name := strings.TrimPrefix(r.URL.Path, "/download/payload/")
+	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "..") {
+		fail(w, http.StatusBadRequest, 40010, "payload name required: /download/payload/<name>.so.xz")
+		return
+	}
+	// 模块名约定：文件为 ctforge_<name>.so.xz；允许调用方省略 ctforge_ 前缀
+	if !strings.HasPrefix(name, "ctforge_") {
+		name = "ctforge_" + name
+	}
+	// 仅允许字母数字下划线连字符 + 固定后缀，防路径注入
+	if !strings.HasSuffix(name, ".so.xz") || !isSafeModuleName(strings.TrimSuffix(name, ".so.xz")) {
+		fail(w, http.StatusBadRequest, 40011, "invalid payload name (expect ctforge_<name>.so.xz)")
+		return
+	}
+	path := filepath.Join(dir, name)
+	st, err := os.Stat(path)
+	if err != nil || st.IsDir() {
+		fail(w, http.StatusNotFound, 40414, "payload not found: "+name)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+	http.ServeFile(w, r, path)
+}
+
+// listPayloads 枚举可下发的 payload 模块（供部署脚本嵌入清单）
+func (s *Server) listPayloads() []string {
+	dir := os.Getenv("CTF_PAYLOAD_DIR")
+	if dir == "" {
+		dir = "/app/payload"
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		n := e.Name()
+		if e.IsDir() || !strings.HasSuffix(n, ".so.xz") {
+			continue
+		}
+		base := strings.TrimSuffix(n, ".so.xz")
+		if isSafeModuleName(base) {
+			out = append(out, n)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// isSafeModuleName 模块名仅允许字母数字下划线连字符（防路径穿越/注入）
+func isSafeModuleName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, c := range name {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) handleDeployScriptRaw(w http.ResponseWriter, r *http.Request) {
 	// 供 curl | sh 直接拉取，无需鉴权（脚本不含敏感信息，token 由服务端注入）
 	// 优先级：批准管理保存的自定义地址 > URL ?host= 参数 > 自动检测
@@ -98,8 +218,9 @@ func (s *Server) handleDeployScriptRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	p := &deploy.ScriptParams{
 		ServerHost: host, ServerIPs: buildServerIPs(host, enumerateServerIPs()),
-		ServerPort: s.deployPort(),
+		ServerPort:   s.deployPort(),
 		DiscoverPort: 9001, UseTLS: false,
+		Payloads:     s.listPayloads(),
 	}
 	if s.deploy != nil {
 		p.RegKey = s.regKey()
@@ -130,6 +251,10 @@ func (s *Server) deployFingerprint() string {
 // GET  返回当前配置 + 服务端所有非回环 IP
 // PUT  保存自定义下载地址（空字符串恢复自动检测）
 func (s *Server) handleDeployConfig(w http.ResponseWriter, r *http.Request) {
+	// 部署配置读写：system.deploy
+	if s.requirePerm(w, r, perms.PermDeploy, "") == nil {
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		ips := enumerateServerIPs()
@@ -264,6 +389,21 @@ func (s *Server) loadDeployConfig() {
 func (s *Server) handleDownloadAgent(w http.ResponseWriter, r *http.Request) {
 	arch := r.URL.Query().Get("arch")
 
+	// 已发布版本优先分发（版本管理页发布；无发布回退内置候选链）
+	s.releasesLoad()
+	if p, sha, ver := s.releaseFileInfo(archKey(arch)); p != "" {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="ctforge-agent"`)
+		if st, err := os.Stat(p); err == nil {
+			w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+		}
+		w.Header().Set("X-Binary-Arch", arch)
+		w.Header().Set("X-Agent-Version", ver)
+		w.Header().Set("X-Agent-SHA256", sha)
+		http.ServeFile(w, r, p)
+		return
+	}
+
 	// 架构 → 候选路径
 	var candidates []string
 	binDir := os.Getenv("CTF_AGENT_BIN_DIR")
@@ -327,6 +467,21 @@ func (s *Server) handleDownloadAgent(w http.ResponseWriter, r *http.Request) {
 // 查找路径：CTF_CTFD_BIN_DIR 环境变量 > bin/ctforged-{arch} > /usr/local/sbin/ctforged
 func (s *Server) handleDownloadCtforged(w http.ResponseWriter, r *http.Request) {
 	arch := r.URL.Query().Get("arch")
+
+	// 已发布版本优先分发（合体形态：发布文件即最新 ctforged）
+	s.releasesLoad()
+	if p, sha, ver := s.releaseFileInfo(archKey(arch)); p != "" {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="ctforged"`)
+		if st, err := os.Stat(p); err == nil {
+			w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+		}
+		w.Header().Set("X-Binary-Arch", arch)
+		w.Header().Set("X-Ctforged-Version", ver)
+		w.Header().Set("X-Binary-SHA256", sha)
+		http.ServeFile(w, r, p)
+		return
+	}
 
 	binDir := os.Getenv("CTF_CTFD_BIN_DIR")
 	if binDir == "" {
@@ -407,6 +562,10 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	// 批准管理权限点（菜单 perm: system.approval）
+	if s.requirePerm(w, r, perms.PermApproval, "") == nil {
+		return
+	}
 	all := s.st.ListAgents()
 	pending := make([]*store.Agent, 0)
 	approved := make([]*store.Agent, 0)
@@ -422,11 +581,46 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ok(w, map[string]any{
-		"pending":   pending,
-		"approved":  len(approved),
-		"rejected":  rejected,
-		"server_id": s.serverID(),
+		"pending":     pending,
+		"approved":    len(approved),
+		"rejected":    rejected,
+		"server_id":   s.serverID(),
+		"auto_approve": s.settings.AutoApprove(),
 	})
+}
+
+// handleSettings 全局设置（GET 读 / PUT 写，写需 operator 及以上）。
+// 目前管理批准策略的「默认批准」开关：
+//   - true  = 默认准入：新主机连接（握手）即自动批准
+//   - false = 人工确认：新主机注册为待批准，等管理员批准
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		ok(w, map[string]any{"auto_approve": s.settings.AutoApprove()})
+	case http.MethodPut:
+		// 系统设置属管理面（菜单 perm: system.all）
+		sess := s.requirePerm(w, r, perms.PermBilling, "")
+		if sess == nil {
+			return
+		}
+		var req struct {
+			AutoApprove *bool `json:"auto_approve"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.AutoApprove == nil {
+			fail(w, http.StatusBadRequest, 40001, "invalid body: expect {\"auto_approve\": true|false}")
+			return
+		}
+		if err := s.settings.SetAutoApprove(*req.AutoApprove); err != nil {
+			fail(w, http.StatusInternalServerError, 50000, "保存设置失败: "+err.Error())
+			return
+		}
+		s.auth.AddAudit(sess.Username, "settings_auto_approve",
+			fmt.Sprintf("默认批准=%v", *req.AutoApprove), clientIP(r), true, "")
+		log.Printf("[httpapi] settings.auto_approve = %v by %s", *req.AutoApprove, sess.Username)
+		ok(w, map[string]any{"auto_approve": s.settings.AutoApprove()})
+	default:
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+	}
 }
 
 func (s *Server) handleApprovalAction(w http.ResponseWriter, r *http.Request) {
@@ -434,9 +628,8 @@ func (s *Server) handleApprovalAction(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermApproval, "")
+	if sess == nil {
 		return
 	}
 	// 路径: /api/approvals/{id}/{action}
@@ -480,9 +673,8 @@ func (s *Server) serverID() string {
 // ==================== 定时任务 ====================
 
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermTask, "")
+	if sess == nil {
 		return
 	}
 	switch r.Method {
@@ -507,9 +699,8 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTaskByID(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermTask, "")
+	if sess == nil {
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/tasks/")
@@ -558,9 +749,7 @@ func (s *Server) handleTaskByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTaskRecords(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleViewer) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	if s.requirePerm(w, r, perms.PermTask, "") == nil {
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -579,15 +768,30 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	// 告警中心权限点（菜单 perm: system.alert）
+	if s.requirePerm(w, r, perms.PermAlert, "") == nil {
+		return
+	}
 	includeResolved := r.URL.Query().Get("resolved") == "1"
 	alerts := s.st.AllAlerts(includeResolved)
+	// 可见性隔离：非 admin 仅返回其可见主机的告警
+	if sess := sessionFrom(r.Context()); sess != nil {
+		if set := s.visibleAgentSet(sess); set != nil {
+			filtered := make([]*store.Alert, 0, len(alerts))
+			for _, a := range alerts {
+				if set[a.AgentID] {
+					filtered = append(filtered, a)
+				}
+			}
+			alerts = filtered
+		}
+	}
 	ok(w, alerts)
 }
 
 func (s *Server) handleAlertResolve(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermAlert, "")
+	if sess == nil {
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/alerts/")
@@ -607,9 +811,8 @@ func (s *Server) handleAlertResolve(w http.ResponseWriter, r *http.Request) {
 // PUT  /api/notify/config  {channels:[], rules:[]}
 // POST /api/notify/test    {channel_id}
 func (s *Server) handleNotifyConfig(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleAdmin) {
-		fail(w, http.StatusForbidden, 40300, "仅管理员可配置通知")
+	sess := s.requirePerm(w, r, perms.PermNotify, "")
+	if sess == nil {
 		return
 	}
 	switch r.Method {
@@ -633,9 +836,8 @@ func (s *Server) handleNotifyConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleNotifyChannel(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleAdmin) {
-		fail(w, http.StatusForbidden, 40300, "仅管理员可配置通知")
+	sess := s.requirePerm(w, r, perms.PermNotify, "")
+	if sess == nil {
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/notify/channels/")
@@ -670,9 +872,8 @@ func (s *Server) handleNotifyChannel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleAdmin) {
-		fail(w, http.StatusForbidden, 40300, "仅管理员可测试通知")
+	sess := s.requirePerm(w, r, perms.PermNotify, "")
+	if sess == nil {
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -718,9 +919,8 @@ func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 // GET /api/agents/{id}/files/edit?path=xxx   → 返回文本内容（非 base64）
 // PUT /api/agents/{id}/files/edit            → {path, content} 保存
 func (s *Server) handleFileEdit(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	sess := s.requirePerm(w, r, perms.PermFileEdit, id)
+	if sess == nil {
 		return
 	}
 	ac, online := s.agent.Get(id)
@@ -838,14 +1038,18 @@ func (s *Server) handleUninstallRequests(w http.ResponseWriter, r *http.Request)
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
+	// 卸载申请列表属批准管理域（菜单 perm: system.approval）
+	if s.requirePerm(w, r, perms.PermApproval, "") == nil {
+		return
+	}
 	ok(w, s.st.ListUninstallRequests())
 }
 
 // POST /api/uninstall-requests/{id} {approved:true|false}
 func (s *Server) handleUninstallDecide(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleOperator) {
-		fail(w, http.StatusForbidden, 40300, "权限不足")
+	// 卸载决定按机器级 agent.uninstall 校验（含机器范围）
+	sess := s.requirePerm(w, r, perms.PermUninstall, strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/uninstall-requests/"), "/"))
+	if sess == nil {
 		return
 	}
 	if r.Method != http.MethodPost {

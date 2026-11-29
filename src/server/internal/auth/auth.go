@@ -59,6 +59,17 @@ type AuditEntry struct {
 	Detail string    `json:"detail,omitempty"`
 }
 
+// LoginEntry 登录审计条目：审计平台登录/登出情况
+type LoginEntry struct {
+	Time   time.Time `json:"time"`
+	User   string    `json:"user"`
+	Event  string    `json:"event"` // login / logout
+	OK     bool      `json:"ok"`
+	Reason string    `json:"reason,omitempty"` // 失败原因（用户名或密码错误/账户已被禁用…）
+	IP     string    `json:"ip"`
+	UA     string    `json:"ua,omitempty"` // User-Agent（浏览器标识）
+}
+
 type Manager struct {
 	mu       sync.RWMutex
 	path     string
@@ -66,14 +77,20 @@ type Manager struct {
 	sessions map[string]*Session
 	audit    []AuditEntry
 	auditMax int
+
+	loginLogPath string      // 登录审计 JSONL 落盘路径（accounts.json 同目录）
+	loginLog     []LoginEntry // 登录审计环形缓冲（最新在后）
+	loginLogMax  int
 }
 
 func NewManager(path string) (*Manager, error) {
 	m := &Manager{
-		path:     path,
-		accounts: make(map[string]*Account),
-		sessions: make(map[string]*Session),
-		auditMax: 2000,
+		path:         path,
+		accounts:     make(map[string]*Account),
+		sessions:     make(map[string]*Session),
+		auditMax:     2000,
+		loginLogPath: filepath.Join(filepath.Dir(path), "login_audit.jsonl"),
+		loginLogMax:  2000,
 	}
 	if err := m.load(); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -84,6 +101,7 @@ func NewManager(path string) (*Manager, error) {
 			return nil, err
 		}
 	}
+	m.loadLoginLog()
 	go m.gcSessions()
 	return m, nil
 }
@@ -202,20 +220,23 @@ func (m *Manager) GetSSHPublicKeys(username string) []string {
 	return nil
 }
 
-func (m *Manager) Login(username, password, ip string) (*Session, error) {
+func (m *Manager) Login(username, password, ip, ua string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a, ok := m.accounts[username]
 	if !ok {
 		m.auditLocked(username, "login", "", ip, false, "user not found")
+		m.loginLogLocked(username, "login", false, "用户名或密码错误", ip, ua)
 		return nil, errors.New("用户名或密码错误")
 	}
 	if a.Disabled {
 		m.auditLocked(username, "login", "", ip, false, "account disabled")
+		m.loginLogLocked(username, "login", false, "账户已被禁用", ip, ua)
 		return nil, errors.New("账户已被禁用")
 	}
 	if bcrypt.CompareHashAndPassword([]byte(a.Password), []byte(password)) != nil {
 		m.auditLocked(username, "login", "", ip, false, "bad password")
+		m.loginLogLocked(username, "login", false, "用户名或密码错误", ip, ua)
 		return nil, errors.New("用户名或密码错误")
 	}
 	a.LastLogin = time.Now()
@@ -228,6 +249,7 @@ func (m *Manager) Login(username, password, ip string) (*Session, error) {
 	}
 	m.sessions[s.Token] = s
 	m.auditLocked(username, "login", "", ip, true, "")
+	m.loginLogLocked(username, "login", true, "", ip, ua)
 	_ = m.saveLocked()
 	return s, nil
 }
@@ -237,6 +259,105 @@ func (m *Manager) auditLocked(user, action, target, ip string, ok bool, detail s
 	if len(m.audit) > m.auditMax {
 		m.audit = m.audit[len(m.audit)-m.auditMax:]
 	}
+}
+
+// loginLogLocked 记录登录/登出事件：进内存环形缓冲 + 追加落盘 JSONL。
+// 调用方须已持有写锁。
+func (m *Manager) loginLogLocked(user, event string, ok bool, reason, ip, ua string) {
+	e := LoginEntry{Time: time.Now(), User: user, Event: event, OK: ok, Reason: reason, IP: ip, UA: ua}
+	m.loginLog = append(m.loginLog, e)
+	if n := len(m.loginLog); n > m.loginLogMax {
+		m.loginLog = m.loginLog[n-m.loginLogMax:]
+	}
+	m.appendLoginLogLine(e)
+}
+
+// appendLoginLogLine 单行 JSON 追加落盘（登录/登出低频，逐条写可接受）
+func (m *Manager) appendLoginLogLine(e LoginEntry) {
+	if m.loginLogPath == "" {
+		return
+	}
+	data, err := json.Marshal(e)
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(m.loginLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(data, '\n'))
+}
+
+// loadLoginLog 启动时加载登录审计（取尾部 loginLogMax 条）；
+// 文件超过 2×上限时就地重写裁剪（自然轮转，防无限增长）。
+func (m *Manager) loadLoginLog() {
+	if m.loginLogPath == "" {
+		return
+	}
+	data, err := os.ReadFile(m.loginLogPath)
+	if err != nil {
+		return // 无历史文件属正常
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	total := 0
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var e LoginEntry
+		if json.Unmarshal([]byte(line), &e) != nil {
+			continue // 跳过坏行（可能写入中断）
+		}
+		m.loginLog = append(m.loginLog, e)
+		total++
+	}
+	if n := len(m.loginLog); n > m.loginLogMax {
+		m.loginLog = m.loginLog[n-m.loginLogMax:]
+	}
+	// 超量裁剪：重写文件只留尾部
+	if total > m.loginLogMax*2 {
+		m.rewriteLoginLog()
+	}
+}
+
+// rewriteLoginLog 用内存缓冲重写登录审计文件（须已持有锁或初始化阶段调用）
+func (m *Manager) rewriteLoginLog() {
+	tmp := m.loginLogPath + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return
+	}
+	for _, e := range m.loginLog {
+		data, err := json.Marshal(e)
+		if err != nil {
+			continue
+		}
+		_, _ = f.Write(append(data, '\n'))
+	}
+	f.Close()
+	_ = os.Rename(tmp, m.loginLogPath)
+}
+
+// LoginAudit 查询登录审计，最新在前。user 非空时仅返回该用户的记录
+// （服务端按角色强制过滤：非管理员只能查自己）。
+func (m *Manager) LoginAudit(limit int, user string) []LoginEntry {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	n := len(m.loginLog)
+	start := 0
+	if limit > 0 && n > limit {
+		start = n - limit
+	}
+	out := make([]LoginEntry, 0, n-start)
+	for i := n - 1; i >= start; i-- { // 倒序：最新在前
+		e := m.loginLog[i]
+		if user != "" && e.User != user {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func (m *Manager) saveLocked() error {
@@ -265,9 +386,12 @@ func (m *Manager) Verify(token string) (*Session, bool) {
 	return s, true
 }
 
-func (m *Manager) Logout(token string) {
+func (m *Manager) Logout(token, ip, ua string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if s, ok := m.sessions[token]; ok {
+		m.loginLogLocked(s.Username, "logout", true, "", ip, ua)
+	}
 	delete(m.sessions, token)
 }
 
