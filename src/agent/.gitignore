@@ -1,0 +1,17 @@
+# 构建产物
+*.o
+*.d
+*.a
+ctforged
+ctforgectl
+ctforge-agent
+ctforge-signer
+ctforge-lsiggen
+libbpf/staticobjs/
+# payload 构建产物（build/ 目录与生成的 vmlinux.h；hardbase/*.so 为源码型 payload，勿动）
+payload-ebpf/vmlinux.h
+payload-ebpf/build/
+payload-ebpf/*/build/
+payload-kmod/*/build/
+payload-kmod/*/*.ko
+payload-kmod/*/*.ko.xz
