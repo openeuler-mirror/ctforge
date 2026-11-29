@@ -399,13 +399,50 @@ func (s *Store) AddLog(agentID string, e LogEntry) {
 	s.logs[agentID] = arr
 }
 
+// cloneAgent 返回与活 agent 不共享可变内存的快照副本。
+// 标量字段随 *a 值拷贝；以下仍指向活对象的字段必须处理：
+//   - Alerts：AddAlert/ResolveAlert 会原地改既有元素（Detail/Level/CreatedAt/Resolved…）
+//   - Asset：ClearOrgRefs 会原地改 OrgID
+//   - HBHistory/LatencyHist/NetRxHist/NetTxHist：append 会写共享底层数组
+// 其余指针/切片字段（LastHB/LastMetric/Services/PkgUpdates/Security/NetIfaces）
+// 只被整体替换、安装后不再改写，共享不可变对象是安全的。
+func cloneAgent(a *Agent) *Agent {
+	cp := *a
+	if a.Alerts != nil {
+		cp.Alerts = make([]*Alert, len(a.Alerts))
+		for i, e := range a.Alerts {
+			if e == nil {
+				continue
+			}
+			ec := *e
+			cp.Alerts[i] = &ec
+		}
+	}
+	if a.Asset != nil {
+		ac := *a.Asset
+		cp.Asset = &ac
+	}
+	if a.HBHistory != nil {
+		cp.HBHistory = append([]int64(nil), a.HBHistory...)
+	}
+	if a.LatencyHist != nil {
+		cp.LatencyHist = append([]float64(nil), a.LatencyHist...)
+	}
+	if a.NetRxHist != nil {
+		cp.NetRxHist = append([]float64(nil), a.NetRxHist...)
+	}
+	if a.NetTxHist != nil {
+		cp.NetTxHist = append([]float64(nil), a.NetTxHist...)
+	}
+	return &cp
+}
+
 func (s *Store) ListAgents() []*Agent {
 	s.agentsMu.RLock()
 	defer s.agentsMu.RUnlock()
 	out := make([]*Agent, 0, len(s.agents))
 	for _, a := range s.agents {
-		cp := *a
-		out = append(out, &cp)
+		out = append(out, cloneAgent(a))
 	}
 	return out
 }
@@ -417,8 +454,7 @@ func (s *Store) GetAgent(id string) (*Agent, bool) {
 	if !ok {
 		return nil, false
 	}
-	cp := *a
-	return &cp, true
+	return cloneAgent(a), true
 }
 
 func (s *Store) Series(agentID string) []MetricPoint {
@@ -645,8 +681,7 @@ func (s *Store) AgentByMachineID(machineID string) (*Agent, bool) {
 	defer s.agentsMu.RUnlock()
 	for _, a := range s.agents {
 		if a.MachineID == machineID {
-			cp := *a
-			return &cp, true
+			return cloneAgent(a), true
 		}
 	}
 	return nil, false
