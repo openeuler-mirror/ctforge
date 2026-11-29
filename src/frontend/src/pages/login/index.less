@@ -1,60 +1,105 @@
-.light {
-  &.login-wrapper {
-    background-color: white;
-    background-image: url('@/assets/assets-login-bg-white.png');
-  }
-}
-
-.dark {
-  &.login-wrapper {
-    background-color: var(--td-bg-color-page);
-    background-image: url('@/assets/assets-login-bg-black.png');
-  }
-}
+// ============ CTForge 登录页 · 亮蓝简洁风（平蓝底 + 中央柔光 + 居中舞台） ============
 
 .login-wrapper {
+  --login-text-primary: #ffffff;
+  --login-text-secondary: rgba(222, 238, 255, 0.82);
+  --login-text-dim: rgba(205, 228, 255, 0.72);
+
   height: 100vh;
   display: flex;
-  flex-direction: column;
-  background-size: cover;
-  background-position: 100%;
+  align-items: center;
+  justify-content: center;
   position: relative;
+  overflow: hidden;
+  background-color: #1050e2;
+  background-image:
+    radial-gradient(120% 90% at 50% 38%, rgba(96, 168, 255, 0.38), transparent 68%),
+    linear-gradient(180deg, #1359ee 0%, #1050e2 38%, #1050e2 100%);
+
+  // 精致点阵质感（中央上方，低调不抢戏）
+  &::after {
+    content: '';
+    position: absolute;
+    top: 4%;
+    left: 22%;
+    right: 22%;
+    height: 52%;
+    pointer-events: none;
+    background-image: radial-gradient(rgba(235, 246, 255, 0.13) 1px, transparent 1.2px);
+    background-size: 28px 28px;
+    -webkit-mask-image: radial-gradient(72% 62% at 50% 38%, black, transparent 78%);
+    mask-image: radial-gradient(72% 62% at 50% 38%, black, transparent 78%);
+  }
 }
 
+// ============ 居中容器（无面板） ============
+
 .login-container {
-  position: absolute;
-  top: 22%;
-  left: 5%;
-  min-height: 500px;
+  width: 400px;
+  position: relative;
+  z-index: 1;
+}
+
+.brand-stage {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+
+  .stage-logo {
+    width: 120px;
+    height: auto;
+  }
 }
 
 .title-container {
-  .title {
-    font: var(--td-font-headline-large);
-    color: var(--td-text-color-primary);
-    margin-top: var(--td-comp-margin-xs);
+  text-align: center;
 
-    &.margin-no {
-      margin-top: 0;
+  // 品牌一行锁排（logo 上方）：CTForge + 智能安全系统（光心对齐）
+  .brand-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin: 0 0 18px;
+    white-space: nowrap;
+
+    .title {
+      font-size: 36px;
+      line-height: 1.2;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      color: var(--login-text-primary);
+      margin: 0;
+      text-shadow: 0 2px 22px rgba(6, 36, 110, 0.5);
+    }
+
+    .subtitle {
+      font-size: 36px;
+      line-height: 1.2;
+      font-weight: 600;
+      letter-spacing: 2px;
+      color: var(--login-text-primary);
+      text-shadow: 0 2px 16px rgba(6, 36, 110, 0.45);
     }
   }
 
-  .sub-title {
-    margin-top: var(--td-comp-margin-xxl);
+  .slogan {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 0;
+    font: var(--td-font-body-medium);
+    color: var(--login-text-dim);
+    text-shadow: 0 1px 12px rgba(6, 36, 110, 0.4);
 
-    .tip {
-      display: inline-block;
-      margin-right: var(--td-comp-margin-s);
-      font: var(--td-font-body-medium);
-
-      &:first-child {
-        color: var(--td-text-color-secondary);
-      }
-
-      &:last-child {
-        color: var(--td-text-color-primary);
-        cursor: pointer;
-      }
+    .slogan-dot {
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: rgba(226, 244, 255, 0.7);
+      flex-shrink: 0;
     }
   }
 }
@@ -182,9 +227,11 @@
 .copyright {
   font: var(--td-font-body-medium);
   position: absolute;
-  left: 5%;
-  bottom: 64px;
-  color: var(--td-text-color-secondary);
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  color: var(--login-text-dim);
+  z-index: 1;
 }
 
 @media screen and (height <= 700px) {

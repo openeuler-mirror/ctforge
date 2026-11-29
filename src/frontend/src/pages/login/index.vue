@@ -1,11 +1,27 @@
 <template>
   <div class="login-wrapper">
-    <login-header />
-
     <div class="login-container">
       <div class="title-container">
-        <h1 class="title margin-no">CTForge</h1>
-        <h1 class="title">主机监控与运维平台</h1>
+        <div class="brand-line">
+          <h1 class="title">CTForge</h1>
+          <span class="subtitle">智能安全系统</span>
+        </div>
+
+        <div class="brand-stage">
+          <img class="stage-logo" :src="logoUrl" alt="CTForge" />
+        </div>
+
+        <div class="slogan">
+          <span class="slogan-item">安全可靠</span>
+          <span class="slogan-dot"></span>
+          <span class="slogan-item">智能防护</span>
+          <span class="slogan-dot"></span>
+          <span class="slogan-item">权限管控</span>
+          <span class="slogan-dot"></span>
+          <span class="slogan-item">资产管理</span>
+          <span class="slogan-dot"></span>
+          <span class="slogan-item">主机安全</span>
+        </div>
       </div>
 
       <t-form ref="form" class="item-container" :data="formData" :rules="FORM_RULES" label-width="0" @submit="onSubmit">
@@ -37,7 +53,7 @@
       </t-form>
     </div>
 
-    <footer class="copyright">CTForge · Linux 主机集中监控与运维</footer>
+    <footer class="copyright">© 2019-{{ new Date().getFullYear() }} CTForge. All rights reserved.</footer>
   </div>
 </template>
 
@@ -47,8 +63,9 @@ import { useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 
 import { login } from '@/api/agent';
+import logoUrl from '@/assets/ctforge-logo-light.svg?url';
 
-import LoginHeader from './components/Header.vue';
+import { getPermissionStore } from '@/store';
 import { saveAuth } from '@/utils/auth';
 
 defineOptions({ name: 'LoginIndex' });
@@ -70,8 +87,11 @@ async function onSubmit(ctx: any) {
   try {
     const res = await login(formData.value.account, formData.value.password);
     saveAuth(res.token, res.username, res.role, res.expires_at);
+    // 登录后立即刷新权限面（/api/me/grant → ctc_perms）：
+    // 路由守卫的 meta.perm 校验与菜单过滤都依赖它，不能沿用上一次会话的缓存
+    await getPermissionStore().initStaticRoutes();
     MessagePlugin.success('登录成功');
-    const redirect = (router.currentRoute.value.query.redirect as string) || '/monitor/agents';
+    const redirect = (router.currentRoute.value.query.redirect as string) || '/monitor/dashboard';
     router.push(redirect);
   } catch (e: any) {
     MessagePlugin.error(e.message || '登录失败');
