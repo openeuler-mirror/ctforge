@@ -89,6 +89,9 @@ const (
 	MsgCtfRmmod  = "ctf_rmmod"
 	MsgCtfMod    = "ctf_mod"
 	MsgCtfStatus = "ctf_status"
+	MsgCtfShow   = "ctf_show"   // payload_dir 全量模块目录（name/loaded/path）
+	MsgCtfEvents = "ctf_events" // 事件收集器状态
+	MsgCtfTtl    = "ctf_ttl"    // 限时规则（list/apply/cancel）
 	// ctforged 守护进程状态上报
 	MsgCtfDaemon = "ctf_daemon"
 )
@@ -104,13 +107,14 @@ type Message struct {
 }
 
 type RegisterPayload struct {
-	AgentID  string `json:"agent_id"`
-	Name     string `json:"name"`
-	Hostname string `json:"hostname"`
-	IP       string `json:"ip"`
-	OS       string `json:"os"`
-	Arch     string `json:"arch"`
-	Version  string `json:"version"`
+	AgentID   string `json:"agent_id"`
+	MachineID string `json:"machineid,omitempty"` // 主机唯一标识（机器级，重装/改名不变）
+	Name      string `json:"name"`
+	Hostname  string `json:"hostname"`
+	IP        string `json:"ip"`
+	OS        string `json:"os"`
+	Arch      string `json:"arch"`
+	Version   string `json:"version"`
 }
 
 // DiscoverPayload 是 agent 广播的发现消息
@@ -515,6 +519,7 @@ type CmdExecResult struct {
 
 type HandshakeReqPayload struct {
 	AgentID       string  `json:"agent_id"`
+	MachineID     string  `json:"machineid,omitempty"` // 主机唯一标识（机器级，重装/改名不变）
 	Name          string  `json:"name"`
 	Hostname      string  `json:"hostname"`
 	IP            string  `json:"ip"`
