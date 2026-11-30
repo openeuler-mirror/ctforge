@@ -129,6 +129,7 @@ typedef struct {
     char bound_server_ip[64];
     int  bound_server_port;
     int  approved;
+    int  rebind;               /* 1=服务端授权换绑（绑定身份变更时管理员放行） */
 } ctc_binding;
 
 /* 异常检测状态 */
