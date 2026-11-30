@@ -439,6 +439,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "awk '$1==\"PASS_WARN_AGE\"{print $2}' /etc/login.defs", expect: "7",
     harden: "sed -i 's|^PASS_WARN_AGE.*|PASS_WARN_AGE\\t7|' /etc/login.defs",
   },
+  {
+    key: "faillock", group: "会话", name: "登录失败锁定", desc: "deny=5，unlock_time=900（15 分钟自动解锁）",
+    check: "grep -qs '^deny' /etc/security/faillock.conf && echo ok", expect: "ok",
+    harden: "grep -q '^deny' /etc/security/faillock.conf || { echo 'deny = 5'; echo 'unlock_time = 900'; } >> /etc/security/faillock.conf",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
