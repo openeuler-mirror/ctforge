@@ -200,6 +200,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n net.ipv6.conf.all.forwarding", expect: "0",
     harden: "sysctl -w net.ipv6.conf.all.forwarding=0 && grep -q '^net.ipv6.conf.all.forwarding' /etc/sysctl.conf || echo 'net.ipv6.conf.all.forwarding = 0' >> /etc/sysctl.conf",
   },
+  {
+    key: "net_ipv6_conf_all_accept_ra", group: "网络", name: "IPv6 路由通告拒绝（all）", desc: "net.ipv6.conf.all.accept_ra=0",
+    check: "sysctl -n net.ipv6.conf.all.accept_ra", expect: "0",
+    harden: "sysctl -w net.ipv6.conf.all.accept_ra=0 && grep -q '^net.ipv6.conf.all.accept_ra' /etc/sysctl.conf || echo 'net.ipv6.conf.all.accept_ra = 0' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
