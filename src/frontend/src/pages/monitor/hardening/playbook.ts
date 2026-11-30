@@ -419,6 +419,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^ocredit' /etc/security/pwquality.conf && echo ok", expect: "ok",
     harden: "grep -q '^ocredit' /etc/security/pwquality.conf || echo 'ocredit = -1' >> /etc/security/pwquality.conf",
   },
+  {
+    key: "pwq_maxrepeat", group: "会话", name: "密码重复字符限制", desc: "pwquality maxrepeat = 3",
+    check: "grep -qs '^maxrepeat' /etc/security/pwquality.conf && echo ok", expect: "ok",
+    harden: "grep -q '^maxrepeat' /etc/security/pwquality.conf || echo 'maxrepeat = 3' >> /etc/security/pwquality.conf",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
