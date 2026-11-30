@@ -382,9 +382,18 @@ func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *au
 			fail(w, http.StatusBadRequest, 40024, "文件超过大小上限 128MB")
 			return
 		}
-		// ELF 魔数校验（与 agent 升级侧口径一致）
-		head, _ := os.ReadFile(path + ".part")
-		if len(head) < 4 || head[0] != 0x7f || head[1] != 'E' || head[2] != 'L' || head[3] != 'F' {
+		// ELF 魔数校验（与 agent 升级侧口径一致）：
+		// 只读头部 4 字节——此前整读 .part（上限 128MB）仅为比对魔数，白耗一整块内存
+		hf, err := os.Open(path + ".part")
+		if err != nil {
+			_ = os.Remove(path + ".part")
+			fail(w, http.StatusInternalServerError, 50011, err.Error())
+			return
+		}
+		var head [4]byte
+		_, herr := io.ReadFull(hf, head[:])
+		hf.Close()
+		if herr != nil || head[0] != 0x7f || head[1] != 'E' || head[2] != 'L' || head[3] != 'F' {
 			_ = os.Remove(path + ".part")
 			fail(w, http.StatusBadRequest, 40025, "上传文件不是有效的 ELF 二进制")
 			return
