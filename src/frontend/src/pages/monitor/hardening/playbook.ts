@@ -497,4 +497,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist jffs2' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist jffs2' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_hfs", group: "模块", name: "HFS 文件系统禁用", desc: "blacklist hfs",
+    check: "grep -qs '^blacklist hfs' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist hfs' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
