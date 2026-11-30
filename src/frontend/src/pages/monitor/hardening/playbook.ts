@@ -230,6 +230,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n net.ipv6.conf.default.accept_redirects", expect: "0",
     harden: "sysctl -w net.ipv6.conf.default.accept_redirects=0 && grep -q '^net.ipv6.conf.default.accept_redirects' /etc/sysctl.conf || echo 'net.ipv6.conf.default.accept_redirects = 0' >> /etc/sysctl.conf",
   },
+  {
+    key: "net_ipv6_conf_default_accept_source_route", group: "网络", name: "IPv6 源路由拒绝（default）", desc: "net.ipv6.conf.default.accept_source_route=0",
+    check: "sysctl -n net.ipv6.conf.default.accept_source_route", expect: "0",
+    harden: "sysctl -w net.ipv6.conf.default.accept_source_route=0 && grep -q '^net.ipv6.conf.default.accept_source_route' /etc/sysctl.conf || echo 'net.ipv6.conf.default.accept_source_route = 0' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
