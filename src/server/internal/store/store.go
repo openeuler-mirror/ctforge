@@ -307,13 +307,15 @@ func (s *Store) Discover(a *Agent) {
 	s.agents[a.AgentID] = a
 }
 
-// PruneDiscovered 清理超过 timeout 未再次广播的发现记录
+// PruneDiscovered 清理超过 timeout 未再次广播的发现记录。
+// 只清「未决策」的待接入预记录（pending）：已批准（含从未上线）与已拒绝
+// 的主机保留，否则批准状态/绑定/告警史会随 3 分钟的广播静默一起凭空消失。
 func (s *Store) PruneDiscovered(timeout time.Duration) {
 	s.agentsMu.Lock()
 	defer s.agentsMu.Unlock()
 	cutoff := time.Now().Add(-timeout)
 	for id, a := range s.agents {
-		if a.Discovered && a.LastSeen.Before(cutoff) {
+		if a.Discovered && a.Approval == "pending" && a.LastSeen.Before(cutoff) {
 			delete(s.agents, id)
 		}
 	}
