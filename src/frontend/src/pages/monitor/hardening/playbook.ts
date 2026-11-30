@@ -384,6 +384,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     harden: "echo 'export TMOUT=600' > /etc/profile.d/tmout.sh && chmod 644 /etc/profile.d/tmout.sh",
   },
 
+  {
+    key: "histtimeformat", group: "会话", name: "历史记录时间戳", desc: "HISTTIMEFORMAT（history 带时间）",
+    check: "test -f /etc/profile.d/history.sh && grep -q HISTTIMEFORMAT /etc/profile.d/history.sh && echo ok", expect: "ok",
+    harden: "echo \"export HISTTIMEFORMAT='%F %T '\" > /etc/profile.d/history.sh && chmod 644 /etc/profile.d/history.sh",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
