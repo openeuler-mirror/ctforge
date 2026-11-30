@@ -140,6 +140,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n net.ipv4.conf.all.proxy_arp", expect: "0",
     harden: "sysctl -w net.ipv4.conf.all.proxy_arp=0 && grep -q '^net.ipv4.conf.all.proxy_arp' /etc/sysctl.conf || echo 'net.ipv4.conf.all.proxy_arp = 0' >> /etc/sysctl.conf",
   },
+  {
+    key: "net_ipv4_conf_default_rp_filter", group: "网络", name: "反向路径校验（default）", desc: "net.ipv4.conf.default.rp_filter=1",
+    check: "sysctl -n net.ipv4.conf.default.rp_filter", expect: "1",
+    harden: "sysctl -w net.ipv4.conf.default.rp_filter=1 && grep -q '^net.ipv4.conf.default.rp_filter' /etc/sysctl.conf || echo 'net.ipv4.conf.default.rp_filter = 1' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
