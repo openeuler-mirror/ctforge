@@ -53,6 +53,12 @@
     </t-card>
 
     <t-tabs v-model="tab" style="margin-top: 16px">
+      <t-tab-panel value="overview" label="总览">
+        <div v-if="tab === 'overview'" style="margin-top: 16px">
+          <OverviewPanel :agent-id="query.agent" :meta="agent" />
+        </div>
+      </t-tab-panel>
+
       <t-tab-panel value="monitor" label="监控">
         <t-row :gutter="16" style="margin-top: 16px">
           <t-col :span="6">
@@ -102,6 +108,18 @@
           <NetworkPanel :agent-id="query.agent" />
         </div>
       </t-tab-panel>
+
+      <t-tab-panel value="logs" label="日志分析">
+        <div v-if="tab === 'logs'" style="margin-top: 16px">
+          <LogsPanel :agent-id="query.agent" />
+        </div>
+      </t-tab-panel>
+
+      <t-tab-panel value="syslog" label="系统日志">
+        <div v-if="tab === 'syslog'" style="margin-top: 16px">
+          <SyslogPanel :agent-id="query.agent" />
+        </div>
+      </t-tab-panel>
     </t-tabs>
   </div>
 </template>
@@ -116,16 +134,20 @@ import dayjs from 'dayjs';
 import { getAgent, getLogs, getMetrics, http, type Agent, type LogEntry, type MetricPoint } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
 import HardwarePanel from './HardwarePanel.vue';
+import LogsPanel from './LogsPanel.vue';
 import NetworkPanel from './NetworkPanel.vue';
+import OverviewPanel from './OverviewPanel.vue';
+import SyslogPanel from './SyslogPanel.vue';
 
 const route = useRoute();
 const query = computed(() => route.query as { agent: string; hostname?: string });
 
 const agent = ref<Agent | null>(null);
-// 页签：监控 / 硬件信息 / 网络监控（支持 ?tab= 直达，旧 hardware/network 链接重定向到此）
-const TABS = ['monitor', 'hardware', 'network'] as const;
+// 页签：总览 / 监控 / 硬件信息 / 网络监控 / 日志分析 / 系统日志
+// （支持 ?tab= 直达，旧 overview/hardware/network/logs/syslog 链接重定向到此）
+const TABS = ['overview', 'monitor', 'hardware', 'network', 'logs', 'syslog'] as const;
 const tab = ref<string>(
-  TABS.includes(route.query.tab as any) ? (route.query.tab as string) : 'monitor',
+  TABS.includes(route.query.tab as any) ? (route.query.tab as string) : 'overview',
 );
 // 页签内容切换即卸载（懒渲染）：切回监控页签时重建图表，
 // 并 dispose 掉 DOM 已脱离文档的旧 echarts 实例防泄漏
