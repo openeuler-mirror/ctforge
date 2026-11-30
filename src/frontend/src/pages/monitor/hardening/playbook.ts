@@ -356,6 +356,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "stat -c %a /etc/crontab", expect: "600",
     harden: "chmod 600 /etc/crontab",
   },
+  {
+    key: "perm_cron_d", group: "文件", name: "cron.d 目录权限收敛", desc: "/etc/cron.d 700",
+    check: "stat -c %a /etc/cron.d", expect: "700",
+    harden: "chmod 700 /etc/cron.d",
+  },
   // ---- 会话 ----
   {
     key: 'tmout', group: '会话', name: '登录会话超时', desc: 'TMOUT=600（10 分钟无操作自动登出）',
