@@ -492,4 +492,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist freevxfs' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist freevxfs' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_jffs2", group: "模块", name: "jffs2 文件系统禁用", desc: "blacklist jffs2",
+    check: "grep -qs '^blacklist jffs2' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist jffs2' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
