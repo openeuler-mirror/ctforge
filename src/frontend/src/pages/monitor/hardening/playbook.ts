@@ -482,4 +482,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     harden: "systemctl disable avahi-daemon 2>/dev/null || true",
   },
   // ---- 模块 ----
+  {
+    key: "bl_cramfs", group: "模块", name: "cramfs 文件系统禁用", desc: "blacklist cramfs",
+    check: "grep -qs '^blacklist cramfs' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist cramfs' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
