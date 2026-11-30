@@ -294,6 +294,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sshd -T 2>/dev/null | awk '$1==\"ignorerhosts\"{print $2}'", expect: "yes",
     harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^IgnoreRhosts' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'IgnoreRhosts yes' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
   },
+  {
+    key: "hostbasedauthentication", group: "SSH", name: "基于主机认证禁用", desc: "HostbasedAuthentication no",
+    check: "sshd -T 2>/dev/null | awk '$1==\"hostbasedauthentication\"{print $2}'", expect: "no",
+    harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^HostbasedAuthentication' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'HostbasedAuthentication no' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
+  },
   // ---- 文件 ----
   {
     key: 'shadow_perm', group: '文件', name: 'shadow 权限收敛', desc: '/etc/shadow 600',
