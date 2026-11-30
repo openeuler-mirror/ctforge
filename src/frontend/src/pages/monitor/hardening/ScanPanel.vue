@@ -33,7 +33,7 @@
         <template v-if="scanning">
           <t-progress
             :value="progressPercent"
-            :label="`已扫描 ${done}/${SCAN_ITEMS.length}`"
+            :label="`已扫描 ${done}/${items.length}`"
             style="flex: 1; min-width: 220px"
           />
         </template>
@@ -90,20 +90,37 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 
 import { execCommand } from '@/api/agent';
 import { SCAN_ITEMS, type ScanItem, type ScanStatus } from './scan';
 import { buildReport, reportFileName, type ScanOutcome } from './report';
 
-const props = defineProps<{ agentId: string }>();
+const props = withDefaults(defineProps<{
+  agentId: string;
+  /** 本次扫描的探测清单：缺省全量；自定义扫描页传入勾选子集 */
+  items?: ScanItem[];
+  /** 报告署名的主机名（缺省用 agentId 前缀） */
+  hostLabel?: string;
+}>(), {
+  items: () => [...SCAN_ITEMS],
+  hostLabel: '',
+});
 
 const scanning = ref(false);
 const done = ref(0);
 const outcomes = ref<ScanOutcome[]>([]);
 const reportText = ref('');
 const reportVisible = ref(false);
+const propsItems = computed(() => props.items);
+
+watch(propsItems, () => {
+  // 探测清单变化（勾选变更）即作废上一次的扫描结果
+  outcomes.value = [];
+  reportText.value = '';
+  done.value = 0;
+}, { deep: true });
 
 const count = computed(() => {
   const c = { pass: 0, warn: 0, fail: 0, info: 0 };
@@ -111,7 +128,7 @@ const count = computed(() => {
   return c;
 });
 const progressPercent = computed(() =>
-  Math.round((done.value / SCAN_ITEMS.length) * 100));
+  Math.round((done.value / props.items.length) * 100));
 const categories = computed(() =>
   [...new Set(outcomes.value.map((o) => o.item.category))]);
 
@@ -148,6 +165,11 @@ async function execOne(item: ScanItem): Promise<ScanOutcome> {
 
 async function runScan(): Promise<void> {
   if (!props.agentId || scanning.value) return;
+  const targets = props.items;
+  if (!targets.length) {
+    MessagePlugin.warning('未选择任何扫描项');
+    return;
+  }
   scanning.value = true;
   outcomes.value = [];
   reportText.value = '';
@@ -155,17 +177,17 @@ async function runScan(): Promise<void> {
   try {
     // 分批并发（每批 6）：单主机 exec 排队压力可控
     const BATCH = 6;
-    for (let i = 0; i < SCAN_ITEMS.length; i += BATCH) {
-      const batch = SCAN_ITEMS.slice(i, i + BATCH);
+    for (let i = 0; i < targets.length; i += BATCH) {
+      const batch = targets.slice(i, i + BATCH);
       // eslint-disable-next-line no-await-in-loop
       const rs = await Promise.all(batch.map(execOne));
       outcomes.value.push(...rs);
       done.value += batch.length;
     }
     reportText.value = buildReport(
-      props.agentId.slice(0, 12), props.agentId, outcomes.value);
+      props.hostLabel || props.agentId.slice(0, 12), props.agentId, outcomes.value);
     const c = count.value;
-    MessagePlugin.success(`扫描完成：${SCAN_ITEMS.length} 项，风险 ${c.fail}，警告 ${c.warn}`);
+    MessagePlugin.success(`扫描完成：${targets.length} 项，风险 ${c.fail}，警告 ${c.warn}`);
   } catch (e: any) {
     MessagePlugin.error(`扫描中断: ${e?.message || '未知错误'}`);
   } finally {
@@ -179,7 +201,7 @@ function download(): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = reportFileName(props.agentId);
+  a.download = reportFileName(props.hostLabel || props.agentId.slice(0, 12));
   a.click();
   URL.revokeObjectURL(url);
 }
