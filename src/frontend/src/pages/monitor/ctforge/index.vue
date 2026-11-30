@@ -3,7 +3,7 @@
     <t-card :bordered="false">
       <template #title>
         <t-space align="center">
-          <span>CTForge eBPF 管理</span>
+          <span>入侵检测</span>
           <t-select
             v-model="currentAgent"
             :options="agentOptions"

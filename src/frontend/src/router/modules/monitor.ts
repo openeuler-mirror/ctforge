@@ -184,7 +184,7 @@ export default [
         path: 'ctforge',
         name: 'HardeningCtforge',
         component: () => import('@/pages/monitor/ctforge/index.vue'),
-        meta: { title: { zh_CN: 'CTForge 管理', en_US: 'CTForge'}, perm: 'agent.view', icon: shallowRef(LayersIcon) },
+        meta: { title: { zh_CN: '入侵检测', en_US: 'Intrusion Detection'}, perm: 'agent.view', icon: shallowRef(LayersIcon) },
       },
     ],
   },
