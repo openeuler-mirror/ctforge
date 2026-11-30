@@ -43,23 +43,9 @@ static void *discover_loop(void *arg) {
     ctc_metrics m;
     ctc_collect_metrics(&m);
 
-    /* 探测本机第一个非回环 IPv4，供服务端展示真实 IP（而非回环） */
+    /* 探测本机对外 IPv4，供服务端展示真实 IP（而非回环） */
     char my_ip[64] = "";
-    {
-        struct ifaddrs *ifa = NULL;
-        if (getifaddrs(&ifa) == 0) {
-            for (struct ifaddrs *p = ifa; p; p = p->ifa_next) {
-                if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET) continue;
-                struct sockaddr_in *sa = (struct sockaddr_in *)p->ifa_addr;
-                unsigned char b0 = (unsigned char)(sa->sin_addr.s_addr & 0xFF);
-                if (b0 == 127) continue;
-                snprintf(my_ip, sizeof(my_ip), "%s", inet_ntoa(sa->sin_addr));
-                break;
-            }
-            freeifaddrs(ifa);
-        }
-    }
-    if (!my_ip[0]) snprintf(my_ip, sizeof(my_ip), "127.0.0.1");
+    ctc_detect_local_ip(-1, "255.255.255.255", my_ip, sizeof(my_ip));
 
     char body[1200];
     int blen = snprintf(body, sizeof(body),
