@@ -4,14 +4,7 @@
       <template #title>
         <t-space align="center">
           <span>入侵检测</span>
-          <t-select
-            v-model="currentAgent"
-            :options="agentOptions"
-            placeholder="选择主机"
-            style="width: 260px"
-            :loading="loadingAgents"
-            @change="onAgentChange"
-          />
+          <HostSelect v-model="currentAgent" width="360px" @change="onAgentChange" />
         </t-space>
       </template>
       <template #actions>
@@ -398,11 +391,11 @@ import {
   ctforgeTtl,
   ctforgeLogs,
 } from '@/api/ctforge';
-import { http } from '@/api/agent';
-import type { Agent } from '@/api/agent';
+import { searchAgents } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
 import { getVersions, compareVersion } from '@/api/version';
 import type { VersionsInfo } from '@/api/version';
+import HostSelect from '../hardening/HostSelect.vue';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
 import DumpRender from './components/DumpRender.vue';
@@ -413,8 +406,6 @@ import type { ModuleMeta } from '@/api/ctforge';
 
 // ---------- 主机选择 ----------
 const currentAgent = ref('');
-const agentOptions = ref<{ label: string; value: string }[]>([]);
-const loadingAgents = ref(false);
 
 // ---------- 页签 ----------
 const tab = ref('modules');
@@ -689,22 +680,17 @@ function toLogRows(stdout: string): { text: string; level: string }[] {
   });
 }
 
-// ---------- 加载主机列表 ----------
+// ---------- 初始化目标主机 ----------
+// 万台级：不再全量拉取主机清单；仅取一台在线主机作默认选中，其余靠检索选择
 async function loadAgents() {
-  loadingAgents.value = true;
   try {
-    const list = await http.get<never, Agent[]>('/agents');
-    agentOptions.value = (list || [])
-      .filter((a) => a.online)
-      .map((a) => ({ label: a.name || a.agent_id, value: a.agent_id }));
-    if (!currentAgent.value && agentOptions.value.length > 0) {
-      currentAgent.value = agentOptions.value[0].value;
+    const list = await searchAgents('', 1);
+    if (!currentAgent.value && list.length > 0) {
+      currentAgent.value = list[0].agent_id;
       onAgentChange();
     }
   } catch (e: unknown) {
-    MessagePlugin.error(`加载主机列表失败: ${(e as Error).message}`);
-  } finally {
-    loadingAgents.value = false;
+    MessagePlugin.error(`加载主机失败: ${(e as Error).message}`);
   }
 }
 
