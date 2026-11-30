@@ -434,6 +434,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "awk '$1==\"PASS_MIN_DAYS\"{print $2}' /etc/login.defs", expect: "7",
     harden: "sed -i 's|^PASS_MIN_DAYS.*|PASS_MIN_DAYS\\t7|' /etc/login.defs",
   },
+  {
+    key: "passwarnage", group: "会话", name: "密码过期预警", desc: "/etc/login.defs PASS_WARN_AGE 7",
+    check: "awk '$1==\"PASS_WARN_AGE\"{print $2}' /etc/login.defs", expect: "7",
+    harden: "sed -i 's|^PASS_WARN_AGE.*|PASS_WARN_AGE\\t7|' /etc/login.defs",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
