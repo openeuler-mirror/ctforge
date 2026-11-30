@@ -109,13 +109,13 @@
         </div>
       </t-tab-panel>
 
-      <t-tab-panel value="logs" label="日志分析">
+      <t-tab-panel v-if="canLogs" value="logs" label="日志分析">
         <div v-if="tab === 'logs'" style="margin-top: 16px">
           <LogsPanel :agent-id="query.agent" />
         </div>
       </t-tab-panel>
 
-      <t-tab-panel value="syslog" label="系统日志">
+      <t-tab-panel v-if="canSyslog" value="syslog" label="系统日志">
         <div v-if="tab === 'syslog'" style="margin-top: 16px">
           <SyslogPanel :agent-id="query.agent" />
         </div>
@@ -165,6 +165,9 @@ watch(tab, () => {
 // 动作按钮权限：改IP 属配置变更（agent.file.edit）；升级/卸载需 agent.upgrade
 const canEditConfig = hasPerm('agent.file.edit');
 const canUpgrade = hasPerm('agent.upgrade');
+// 日志页签权限：原独立页面分别为 agent.logs / agent.syslog
+const canLogs = hasPerm('agent.logs');
+const canSyslog = hasPerm('agent.syslog');
 const logs = ref<LogEntry[]>([]);
 const series = ref<MetricPoint[]>([]);
 const loadingAgent = ref(false);
