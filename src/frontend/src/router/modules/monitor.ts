@@ -176,6 +176,27 @@ export default [
     ],
   },
   {
+    path: '/hardening',
+    component: LAYOUT,
+    redirect: '/hardening/ctforge',
+    name: 'hardening',
+    meta: {
+      title: { zh_CN: '安全加固', en_US: 'Hardening' },
+      icon: shallowRef(SecuredIcon),
+      orderNo: 3,
+      // 单页大项：菜单渲染为不可展开的独立入口（点击直达 redirect）
+      single: true,
+    },
+    children: [
+      {
+        path: 'ctforge',
+        name: 'HardeningCtforge',
+        component: () => import('@/pages/monitor/ctforge/index.vue'),
+        meta: { title: { zh_CN: 'CTForge 管理', en_US: 'CTForge'}, perm: 'agent.view', icon: shallowRef(LayersIcon) },
+      },
+    ],
+  },
+  {
     path: '/security',
     component: LAYOUT,
     redirect: '/security/audit',
@@ -183,7 +204,7 @@ export default [
     meta: {
       title: { zh_CN: '审计与管理', en_US: 'Audit & Management' },
       icon: shallowRef(LockOnIcon),
-      orderNo: 3,
+      orderNo: 4,
     },
     children: [
       {
