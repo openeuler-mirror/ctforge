@@ -346,6 +346,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "find /etc/ssh -name 'ssh_host_*_key' ! -perm 600 | wc -l", expect: "0",
     harden: "find /etc/ssh -name 'ssh_host_*_key' -exec chmod 600 {} +",
   },
+  {
+    key: "perm_sshd_config", group: "文件", name: "sshd_config 权限收敛", desc: "/etc/ssh/sshd_config 600",
+    check: "stat -c %a /etc/ssh/sshd_config", expect: "600",
+    harden: "chmod 600 /etc/ssh/sshd_config",
+  },
   // ---- 会话 ----
   {
     key: 'tmout', group: '会话', name: '登录会话超时', desc: 'TMOUT=600（10 分钟无操作自动登出）',
