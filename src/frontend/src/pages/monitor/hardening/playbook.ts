@@ -461,5 +461,10 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "s=$(systemctl is-enabled cups 2>/dev/null) || s=absent; [ \"$s\" = disabled -o \"$s\" = absent ] && echo ok", expect: "ok",
     harden: "systemctl disable cups 2>/dev/null || true",
   },
+  {
+    key: "svc_autofs", group: "服务", name: "autofs 禁用", desc: "disable autofs",
+    check: "s=$(systemctl is-enabled autofs 2>/dev/null) || s=absent; [ \"$s\" = disabled -o \"$s\" = absent ] && echo ok", expect: "ok",
+    harden: "systemctl disable autofs 2>/dev/null || true",
+  },
   // ---- 模块 ----
 ];
