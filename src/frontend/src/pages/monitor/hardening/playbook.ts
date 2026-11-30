@@ -522,4 +522,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist tipc' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist tipc' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_rds", group: "模块", name: "RDS 协议禁用", desc: "blacklist rds",
+    check: "grep -qs '^blacklist rds' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist rds' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
