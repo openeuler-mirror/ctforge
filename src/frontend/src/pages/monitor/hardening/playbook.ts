@@ -512,4 +512,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist squashfs' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist squashfs' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_udf", group: "模块", name: "UDF 文件系统禁用", desc: "blacklist udf",
+    check: "grep -qs '^blacklist udf' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist udf' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
