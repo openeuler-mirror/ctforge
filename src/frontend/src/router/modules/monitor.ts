@@ -178,8 +178,6 @@ export default [
       title: { zh_CN: '安全加固', en_US: 'Hardening' },
       icon: shallowRef(SecuredIcon),
       orderNo: 3,
-      // 单页大项：菜单渲染为不可展开的独立入口（点击直达 redirect）
-      single: true,
     },
     children: [
       {
