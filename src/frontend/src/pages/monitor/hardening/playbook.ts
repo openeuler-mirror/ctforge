@@ -289,6 +289,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sshd -T 2>/dev/null | awk '$1==\"permitemptypasswords\"{print $2}'", expect: "no",
     harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^PermitEmptyPasswords' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'PermitEmptyPasswords no' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
   },
+  {
+    key: "ignorerhosts", group: "SSH", name: "rhosts 忽略", desc: "IgnoreRhosts yes",
+    check: "sshd -T 2>/dev/null | awk '$1==\"ignorerhosts\"{print $2}'", expect: "yes",
+    harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^IgnoreRhosts' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'IgnoreRhosts yes' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
+  },
   // ---- 文件 ----
   {
     key: 'shadow_perm', group: '文件', name: 'shadow 权限收敛', desc: '/etc/shadow 600',
