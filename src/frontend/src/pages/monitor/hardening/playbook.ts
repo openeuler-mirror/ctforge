@@ -389,6 +389,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "test -f /etc/profile.d/history.sh && grep -q HISTTIMEFORMAT /etc/profile.d/history.sh && echo ok", expect: "ok",
     harden: "echo \"export HISTTIMEFORMAT='%F %T '\" > /etc/profile.d/history.sh && chmod 644 /etc/profile.d/history.sh",
   },
+  {
+    key: "pwq_minlen", group: "会话", name: "密码最小长度", desc: "pwquality minlen = 12",
+    check: "grep -qs '^minlen' /etc/security/pwquality.conf && echo ok", expect: "ok",
+    harden: "grep -q '^minlen' /etc/security/pwquality.conf || echo 'minlen = 12' >> /etc/security/pwquality.conf",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
