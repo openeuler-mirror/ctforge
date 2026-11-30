@@ -46,8 +46,8 @@ json_object *ctc_config_read_json(const char *path)
  * （daemon 专用键 listen/payload_dir/log_dir/private_key/public_key/
  *   control_uids/machineid 与 agent 字段零重叠，扁平合一安全） */
 static const char *agent_flat_keys[] = {
-    "server_host", "server_port", "agent_id", "token", "approved",
-    "bound_server_id", "server_fingerprint", "discover_port",
+    "server_host", "server_port", "agent_id", "token",
+    "server_fingerprint", "discover_port",
     "heartbeat_interval", NULL
 };
 
@@ -262,12 +262,8 @@ int ctc_config_load(ctc_config *cfg, const char *path) {
                      sizeof(cfg->server_fingerprint));
         json_get_int(a, "discover_enable", &cfg->discover_enable);
         json_get_int(a, "discover_port", &cfg->discover_port);
-        json_get_str(a, "bound_server_id", cfg->bound_server_id,
-                     sizeof(cfg->bound_server_id));
-        json_get_str(a, "bound_server_ip", cfg->bound_server_ip,
-                     sizeof(cfg->bound_server_ip));
-        json_get_int(a, "bound_server_port", &cfg->bound_server_port);
-        json_get_int(a, "approved", &cfg->approved);
+        /* 旧配置中的绑定/批准字段（bound_server_*、approved）已废弃：
+         * 批准状态以服务端为准，读取时直接忽略 */
         /* agent_id 回退：显式配置 > machineid（主机唯一标识，hostname/IP
          * 会因多机同名/换网撞身份）> defaults 的 hostname/IP 兜底
          * （仅 ctforged 未曾初始化配置的极端情况走到） */
@@ -317,10 +313,8 @@ int ctc_config_load(ctc_config *cfg, const char *path) {
         else if (!strcmp(k, "server_fingerprint")) strncpy(cfg->server_fingerprint, v, sizeof(cfg->server_fingerprint) - 1);
         else if (!strcmp(k, "discover_enable")) cfg->discover_enable = atoi(v);
         else if (!strcmp(k, "discover_port")) cfg->discover_port = atoi(v);
-        else if (!strcmp(k, "bound_server_id")) strncpy(cfg->bound_server_id, v, sizeof(cfg->bound_server_id) - 1);
-        else if (!strcmp(k, "bound_server_ip")) strncpy(cfg->bound_server_ip, v, sizeof(cfg->bound_server_ip) - 1);
-        else if (!strcmp(k, "bound_server_port")) cfg->bound_server_port = atoi(v);
-        else if (!strcmp(k, "approved")) cfg->approved = atoi(v);
+        /* 旧配置中的绑定/批准字段（bound_server_id、bound_server_ip、
+         * bound_server_port、approved）已废弃：读取时忽略 */
     }
     fclose(f);
     return 0;
@@ -356,10 +350,6 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
         json_set_str(root, "server_fingerprint", cfg->server_fingerprint);
         json_set_int(root, "discover_enable", cfg->discover_enable);
         json_set_int(root, "discover_port", cfg->discover_port);
-        json_set_str(root, "bound_server_id", cfg->bound_server_id);
-        json_set_str(root, "bound_server_ip", cfg->bound_server_ip);
-        json_set_int(root, "bound_server_port", cfg->bound_server_port);
-        json_set_int(root, "approved", cfg->approved);
         int rc = ctc_config_write_json(path, root);
         json_object_put(root);
         return rc;
@@ -384,16 +374,11 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
         "tls_skip_verify=%d\n"
         "server_fingerprint=%s\n"
         "discover_enable=%d\n"
-        "discover_port=%d\n"
-        "bound_server_id=%s\n"
-        "bound_server_ip=%s\n"
-        "bound_server_port=%d\n"
-        "approved=%d\n",
+        "discover_port=%d\n",
         cfg->server_host, cfg->server_port, cfg->agent_id, cfg->name,
         cfg->token, cfg->metrics_interval, cfg->heartbeat_interval, cfg->log_level,
         cfg->use_tls, cfg->tls_skip_verify, cfg->server_fingerprint,
-        cfg->discover_enable, cfg->discover_port,
-        cfg->bound_server_id, cfg->bound_server_ip, cfg->bound_server_port, cfg->approved);
+        cfg->discover_enable, cfg->discover_port);
     fclose(f);
     return rename(tmp, path);
 }

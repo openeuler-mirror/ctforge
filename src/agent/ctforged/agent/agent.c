@@ -558,39 +558,27 @@ int ctc_conn_run(ctc_config *cfg) {
     if (ctc_discover_start(cfg) == 0 && cfg->discover_enable)
         fprintf(stderr, "[ctc-agent] LAN discovery broadcast on udp:%d\n", cfg->discover_port);
 
-    ctc_binding binding;
-    ctc_binding_load(&binding, cfg_path);
-    if (binding.approved && binding.bound_server_id[0]) {
-        snprintf(cfg->bound_server_id, sizeof(cfg->bound_server_id), "%s", binding.bound_server_id);
-        snprintf(cfg->bound_server_ip, sizeof(cfg->bound_server_ip), "%s", binding.bound_server_ip);
-        cfg->bound_server_port = binding.bound_server_port;
-        cfg->approved = 1;
-        fprintf(stderr, "[ctc-agent] loaded binding: server_id=%s ip=%s port=%d\n",
-                binding.bound_server_id, binding.bound_server_ip, binding.bound_server_port);
-    } else {
-        fprintf(stderr, "[ctc-agent] no binding yet, will scan for servers\n");
-    }
+    fprintf(stderr, "[ctc-agent] no local binding state, will scan for servers\n");
 
     ctc_anomaly anom;
     ctc_anomaly_init(&anom);
 
     int backoff = 1;
     while (g_running) {
-        /* 未绑定/未批准：先扫描服务端并握手 */
+        /* 未批准：扫描服务端并握手（批准状态以服务端为准） */
         if (!cfg->approved) {
             ctc_binding got;
             int rc = ctc_scan_server(cfg, &got);
             if (rc == 0) {
-                /* 已批准：写入绑定并持久化 */
-                snprintf(cfg->bound_server_id, sizeof(cfg->bound_server_id), "%s", got.bound_server_id);
+                /* 已批准：记住批准来源地址（内存态，不持久化身份） */
                 snprintf(cfg->bound_server_ip, sizeof(cfg->bound_server_ip), "%s",
                          got.bound_server_ip[0] ? got.bound_server_ip : cfg->server_host);
                 cfg->bound_server_port = got.bound_server_port ? got.bound_server_port : cfg->server_port;
                 cfg->approved = 1;
                 ctc_config_save(cfg, cfg_path);
-                fprintf(stderr, "[ctc-agent] APPROVED by server %s (%s:%d), binding saved\n",
-                        cfg->bound_server_id, cfg->bound_server_ip, cfg->bound_server_port);
-                /* 同步配置里的 server_host */
+                fprintf(stderr, "[ctc-agent] APPROVED by server at %s:%d\n",
+                        cfg->bound_server_ip, cfg->bound_server_port);
+                /* 同步配置里的 server_host（register 用） */
                 snprintf(cfg->server_host, sizeof(cfg->server_host), "%s", cfg->bound_server_ip);
                 cfg->server_port = cfg->bound_server_port;
             } else if (rc == 1) {
@@ -609,12 +597,8 @@ int ctc_conn_run(ctc_config *cfg) {
         if (fd < 0) {
             fprintf(stderr, "[ctc-agent] connect %s:%d failed: %s, retry in %ds\n",
                     cfg->server_host, cfg->server_port, strerror(errno), backoff);
-            /* 已绑定但连不上：可能服务端换 IP，清标记触发重新扫描 */
-            if (cfg->approved) {
-                fprintf(stderr, "[ctc-agent] server unreachable, will re-scan (server_id kept)\n");
-                /* 保留 bound_server_id，但允许重新扫描（scan 内部会用 id 认亲） */
-                cfg->approved = 0;
-            }
+            /* 连不上：候选地址可能全部失效，清标记触发重新扫描 */
+            cfg->approved = 0;
             sleep(backoff);
             if (backoff < 30) backoff *= 2;
             continue;
@@ -624,9 +608,8 @@ int ctc_conn_run(ctc_config *cfg) {
             fprintf(stderr, "[ctc-agent] register failed — server may have lost approval, re-scanning\n");
             ctc_tls_cleanup(fd);
             close(fd);
-            /* 服务端重启后内存状态可能丢失：清本地 approved，重新走扫描+握手 */
+            /* 服务端重启/数据重置后批准可能丢失：清本地标记，重新走扫描+握手 */
             cfg->approved = 0;
-            ctc_config_save(cfg, cfg_path);
             sleep(5);
             continue;
         }
