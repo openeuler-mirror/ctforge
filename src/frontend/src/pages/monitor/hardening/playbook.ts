@@ -507,4 +507,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist hfsplus' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist hfsplus' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_squashfs", group: "模块", name: "squashfs 文件系统禁用", desc: "blacklist squashfs",
+    check: "grep -qs '^blacklist squashfs' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist squashfs' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
