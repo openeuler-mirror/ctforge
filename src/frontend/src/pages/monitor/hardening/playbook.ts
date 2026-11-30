@@ -249,6 +249,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^MaxAuthTries' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'MaxAuthTries 4' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
   },
 
+  {
+    key: "logingracetime", group: "SSH", name: "登录宽限期收敛", desc: "LoginGraceTime 60",
+    check: "sshd -T 2>/dev/null | awk '$1==\"logingracetime\"{print $2}'", expect: "60",
+    harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^LoginGraceTime' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'LoginGraceTime 60' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
+  },
   // ---- 文件 ----
   {
     key: 'shadow_perm', group: '文件', name: 'shadow 权限收敛', desc: '/etc/shadow 600',
