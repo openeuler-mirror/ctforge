@@ -537,4 +537,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist bluetooth' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist bluetooth' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_sctp", group: "模块", name: "SCTP 协议禁用", desc: "blacklist sctp",
+    check: "grep -qs '^blacklist sctp' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist sctp' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
