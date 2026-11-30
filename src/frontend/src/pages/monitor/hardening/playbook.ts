@@ -165,6 +165,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n net.ipv4.conf.default.accept_source_route", expect: "0",
     harden: "sysctl -w net.ipv4.conf.default.accept_source_route=0 && grep -q '^net.ipv4.conf.default.accept_source_route' /etc/sysctl.conf || echo 'net.ipv4.conf.default.accept_source_route = 0' >> /etc/sysctl.conf",
   },
+  {
+    key: "net_ipv4_conf_default_log_martians", group: "网络", name: "火星包记录（default）", desc: "net.ipv4.conf.default.log_martians=1",
+    check: "sysctl -n net.ipv4.conf.default.log_martians", expect: "1",
+    harden: "sysctl -w net.ipv4.conf.default.log_martians=1 && grep -q '^net.ipv4.conf.default.log_martians' /etc/sysctl.conf || echo 'net.ipv4.conf.default.log_martians = 1' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
