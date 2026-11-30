@@ -269,6 +269,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sshd -T 2>/dev/null | awk '$1==\"x11forwarding\"{print $2}'", expect: "no",
     harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^X11Forwarding' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'X11Forwarding no' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
   },
+  {
+    key: "maxstartups", group: "SSH", name: "并发未认证连接限制", desc: "MaxStartups 10:30:60",
+    check: "sshd -T 2>/dev/null | awk '$1==\"maxstartups\"{print $2}'", expect: "10:30:60",
+    harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^MaxStartups' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'MaxStartups 10:30:60' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
+  },
   // ---- 文件 ----
   {
     key: 'shadow_perm', group: '文件', name: 'shadow 权限收敛', desc: '/etc/shadow 600',
