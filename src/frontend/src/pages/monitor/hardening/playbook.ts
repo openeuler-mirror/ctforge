@@ -299,6 +299,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sshd -T 2>/dev/null | awk '$1==\"hostbasedauthentication\"{print $2}'", expect: "no",
     harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^HostbasedAuthentication' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'HostbasedAuthentication no' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
   },
+  {
+    key: "sshd_banner", group: "SSH", name: "登录横幅", desc: "Banner /etc/issue.net",
+    check: "sshd -T 2>/dev/null | awk '$1==\"banner\"{print $2}'", expect: "/etc/issue.net",
+    harden: "echo 'Authorized access only.' > /etc/issue.net && mkdir -p /etc/ssh/sshd_config.d && grep -q '^Banner' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'Banner /etc/issue.net' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
+  },
   // ---- 文件 ----
   {
     key: 'shadow_perm', group: '文件', name: 'shadow 权限收敛', desc: '/etc/shadow 600',
