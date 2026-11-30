@@ -261,10 +261,14 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 		}
 	}
 
-	// 绑定归属以 agent 自报（declared）为准，见下方检查：store 的
-	// BoundServerID 只是记录（会被自报值刷新），不能作为拒绑依据——
-	// 否则自报检查落库后，后续握手会被无日志的旧检查遮蔽，换绑授权
-	// 永远无法消费。
+	// 绑定归属以 agent 自报（declared）为准：服务端不再拒绝他端绑定
+	// 的 agent——信任模型为"配置指定服务端地址 + 服务端批准门控"，
+	// agent 逐个尝试配置地址，服务端批准即接管（拒绝手段是批准制
+	// 本身：pending/rejected/黑名单）。自报他端时 ack 附带 rebind 标记，
+	// 让仍带身份校验的旧版 agent 无感换绑到本端。
+	declared := req.BoundServerID
+	rebind := declared != "" && declared != s.serverID
+	ack.Rebind = rebind
 
 	// 先落库（记录系统信息），状态待定
 	a := &store.Agent{
@@ -283,29 +287,6 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 		a.OfflineCount = existing.OfflineCount
 		a.Alerts = existing.Alerts
 	}
-
-	// agent 自报绑定（请求携带 bound_server_id）："绑在别处"以自报为
-	// 准——existing.BoundServerID 可能已被本端 SetApproval 盲写污染
-	// （此前两侧状态分裂：服务端自认已绑定，agent 本地仍绑旧身份，
-	// 无限拒重绑也永不 register）。绑在别处不接管（防冒充语义不
-	// 变）；管理员「重置绑定」授权后放行，ack 携带 rebind 标记。
-	declared := req.BoundServerID
-	rebind := false
-	if declared != "" && declared != s.serverID {
-		if !s.st.ConsumeRebind(req.AgentID) {
-			// 只刷新系统信息与绑定状态：不点亮在线、不改批准
-			s.st.Register(a)
-			s.st.SetBoundServer(req.AgentID, declared)
-			ack.Approved = false
-			ack.Message = "bound to another server; admin: reset binding from console"
-			log.Printf("[agentconn] handshake from %s (%s): still bound to server %s",
-				req.AgentID, req.IP, declared)
-			_ = proto.Encode(conn, &proto.Message{ID: hello.ID, Type: proto.MsgHandshakeAck, Payload: proto.MustPayload(ack)})
-			return
-		}
-		rebind = true
-	}
-	ack.Rebind = rebind
 
 	switch state {
 	case "approved":

@@ -142,30 +142,14 @@ func TestHandshakeOtherServerRejected(t *testing.T) {
 		t.Fatalf("预设失败：应先自动准入")
 	}
 
-	// agent 自报绑在其他服务端：拒绝接管（防冒充语义）；store 记录
-	// 随自报刷新为旧绑定，主机列表据此显示"绑定他处"。
+	// agent 自报绑在其他服务端：服务端照常批准接管（批准制即门控），
+	// ack 附带 rebind 标记让仍校验身份的旧版 agent 无感换绑。
 	ack2 := dialHandshakeFull(t, srv, "mine-agent", "", "another-server")
-	if ack2.Approved {
-		t.Fatalf("自报绑定其他服务端的主机应被拒绝，message=%q", ack2.Message)
+	if !ack2.Approved {
+		t.Fatalf("自报他端绑定应照常批准，message=%q", ack2.Message)
 	}
-	if a, ok := st.GetAgent("mine-agent"); !ok || a.BoundServerID != "another-server" {
-		t.Fatalf("store 应记录自报的旧绑定: %+v", a)
-	}
-
-	// 未授权前持续拒绝（换绑授权是消费性的，不能凭空放行）
-	ack3 := dialHandshakeFull(t, srv, "mine-agent", "", "another-server")
-	if ack3.Approved {
-		t.Fatalf("未授权换绑不应放行，message=%q", ack3.Message)
-	}
-
-	// 管理员授权换绑：下一次握手放行，ack 携带 rebind 标记
-	st.RequestRebind("mine-agent")
-	ack4 := dialHandshakeFull(t, srv, "mine-agent", "", "another-server")
-	if !ack4.Approved || !ack4.Rebind {
-		t.Fatalf("换绑授权后应放行并携带 rebind 标记: %+v", ack4)
-	}
-	if a, ok := st.GetAgent("mine-agent"); !ok || a.BoundServerID != "srv-id-4" {
-		t.Fatalf("换绑后应绑定到本端: %+v", a)
+	if !ack2.Rebind {
+		t.Fatalf("自报他端绑定的 ack 应携带 rebind 标记: %+v", ack2)
 	}
 }
 
