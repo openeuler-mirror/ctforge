@@ -366,6 +366,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "stat -c %a /etc/sudoers", expect: "440",
     harden: "chmod 440 /etc/sudoers",
   },
+  {
+    key: "perm_opasswd", group: "文件", name: "旧密码库权限收敛", desc: "/etc/security/opasswd 600",
+    check: "stat -c %a /etc/security/opasswd", expect: "600",
+    harden: "chmod 600 /etc/security/opasswd",
+  },
   // ---- 会话 ----
   {
     key: 'tmout', group: '会话', name: '登录会话超时', desc: 'TMOUT=600（10 分钟无操作自动登出）',
