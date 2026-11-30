@@ -56,6 +56,8 @@
       :loading="loading"
       row-key="agent_id"
       hover
+      striped
+      :row-class-name="rowClassName"
       :expanded-row-keys="expandedKeys"
       @expand-change="onExpandChange"
       @row-click="onRowClick"
@@ -63,7 +65,7 @@
       <template #hostname="{ row }">
         <div class="host-cell">
           <span v-if="row.remark" class="host-remark" :title="row.hostname">{{ row.remark }}</span>
-          <span v-else>{{ row.hostname }}</span>
+          <span v-else class="host-plain">{{ row.hostname }}</span>
           <span v-if="row.remark" class="host-real">{{ row.hostname }}</span>
         </div>
       </template>
@@ -343,6 +345,11 @@ const columns: PrimaryTableCol[] = [  { colKey: 'online', title: '状态', width
 
 /** 行内展开（解锁/折叠）：当前展开的行 */
 const expandedKeys = ref<Array<string | number>>([]);
+
+/** 离线行整体淡出（tag 保持原色，仅文本变灰，一眼区分可用性） */
+function rowClassName({ row }: { row: Agent }): string {
+  return row.online || row.discovered ? '' : 'row-offline';
+}
 
 function onExpandChange(keys: Array<string | number>) {
   expandedKeys.value = keys;
@@ -682,7 +689,17 @@ onUnmounted(() => window.clearInterval(timer));
 }
 .host-cell { display: flex; flex-direction: column; line-height: 1.3; }
 .host-remark { font-weight: 600; }
+.host-plain { font-weight: 600; }
 .host-real { font-size: 11px; color: var(--td-text-color-secondary); }
+/* 离线行：文本淡出（tag/进度条等组件保持原色） */
+:deep(.row-offline) td {
+  color: var(--td-text-color-placeholder);
+}
+:deep(.row-offline) .host-remark,
+:deep(.row-offline) .host-plain,
+:deep(.row-offline) .host-real {
+  color: var(--td-text-color-placeholder);
+}
 .discover-hint {
   font-size: 12px;
   color: var(--td-text-color-placeholder);
