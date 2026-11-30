@@ -166,6 +166,24 @@ export interface LogEntry {
 }
 
 export const listAgents = () => http.get<never, Agent[]>('/agents');
+
+// ---------- 主机检索 ----------
+// 万台级清单检索：服务端按关键字（主机名/备注/名称/IP/ID/OS）过滤并截断，仅返回摘要。
+// 选主机场景（扫描/加固）一律走此接口，避免全量拉取 /api/agents。
+export interface AgentBrief {
+  agent_id: string;
+  name: string;
+  hostname: string;
+  remark?: string;
+  ip: string;
+  os?: string;
+  os_version?: string;
+  online: boolean;
+}
+export const searchAgents = (keyword = '', limit = 20, onlineOnly = true) =>
+  http.get<never, AgentBrief[]>(
+    `/agents/search?keyword=${encodeURIComponent(keyword)}&limit=${limit}&online=${onlineOnly ? 1 : 0}`,
+  );
 export const getAgent = (id: string) => http.get<never, Agent>(`/agents/${id}`);
 export const getMetrics = (id: string) => http.get<never, MetricPoint[]>(`/agents/${id}/metrics`);
 export const getLogs = (id: string, limit = 200) =>
