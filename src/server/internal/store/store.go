@@ -132,10 +132,6 @@ type Store struct {
 	reqMu        sync.RWMutex
 	uninstallReq map[string]*UninstallRequest
 
-	// 换绑授权（控制台「重置绑定」）：agentID → 授权时刻；握手消费
-	rebindMu sync.Mutex
-	rebinds  map[string]time.Time
-
 	// tombstone：被管理员删除的主机黑名单，拒绝重新注册/上线
 	tombMu     sync.RWMutex
 	tombstones map[string]bool
@@ -616,29 +612,6 @@ type OfflineEvent struct {
 	At        int64  `json:"at"`
 	LastSeen  int64  `json:"last_seen"`
 	DurationS int64  `json:"duration_s,omitempty"`
-}
-
-// RequestRebind 记录控制台发起的换绑授权（「重置绑定」）：下一次
-// 携带他端绑定的握手凭此获准换绑到本服务端。
-func (s *Store) RequestRebind(agentID string) {
-	s.rebindMu.Lock()
-	defer s.rebindMu.Unlock()
-	if s.rebinds == nil {
-		s.rebinds = make(map[string]time.Time)
-	}
-	s.rebinds[agentID] = time.Now()
-}
-
-// ConsumeRebind 消费换绑授权：存在且未过期（30 分钟）返回 true 并清除。
-func (s *Store) ConsumeRebind(agentID string) bool {
-	s.rebindMu.Lock()
-	defer s.rebindMu.Unlock()
-	at, ok := s.rebinds[agentID]
-	if !ok {
-		return false
-	}
-	delete(s.rebinds, agentID)
-	return time.Since(at) < 30*time.Minute
 }
 
 // SetBoundServer 显式改写绑定服务端（Register 合并会保留旧值）。

@@ -542,8 +542,8 @@ type HandshakeAckPayload struct {
 	ServerIP   string `json:"server_ip"`
 	ServerPort int    `json:"server_port"`
 	Message    string `json:"message,omitempty"`
-	// 换绑授权：agent 本地绑定了其他（已下线/被替换的）服务端时，
-	// 管理员「重置绑定」后置 true，新版 agent 据此覆盖本地绑定
+	// 换绑提示：agent 自报绑定在其他服务端时置 true——旧版 agent
+	// （仍做身份校验）据此覆盖本地绑定，无感迁移到本服务端
 	Rebind bool `json:"rebind,omitempty"`
 }
 
