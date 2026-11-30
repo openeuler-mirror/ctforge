@@ -82,6 +82,9 @@
         <t-tooltip v-else :content="`最后在线 ${formatTime(row.last_seen)}`">
           <t-tag theme="default" variant="light">离线</t-tag>
         </t-tooltip>
+        <t-tooltip v-if="boundElsewhere(row)" :content="`绑定在其他服务端（${row.bound_server_id}）：服务端身份变更或残留旧绑定，可在操作菜单中授权换绑`">
+          <t-tag theme="warning" variant="outline" size="small" style="margin-left: 4px">绑定他处</t-tag>
+        </t-tooltip>
       </template>
       <template #metrics="{ row }">
         <template v-if="row.last_heartbeat">
@@ -212,7 +215,7 @@ import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
-import { http, listAgents, listOrgs, type Agent, type OrgUnit } from '@/api/agent';
+import { http, listAgents, listOrgs, rebindAgent, getHealth, type Agent, type OrgUnit } from '@/api/agent';
 import { getRole, hasPerm } from '@/utils/auth';
 
 const router = useRouter();
@@ -236,6 +239,23 @@ function assetOrg(row: Agent): string {
 function assetOwner(row: Agent): string {
   return row.asset?.owner || 'admin';
 }
+
+// 本端服务端身份：与 agent 绑定比对，识别"绑在别处"（服务端身份变更/残留旧绑定）
+const serverId = ref('');
+function boundElsewhere(row: Agent): boolean {
+  return !!(row.bound_server_id && serverId.value && row.bound_server_id !== serverId.value);
+}
+
+/** 授权换绑：下一次握手放行，agent 覆盖本地绑定接入本端 */
+async function onRebind(row: Agent) {
+  try {
+    const res = await rebindAgent(row.agent_id);
+    MessagePlugin.success(res.message || '换绑已授权，等待 agent 下一次握手');
+  } catch (e: any) {
+    MessagePlugin.error(e.message || '授权换绑失败');
+  }
+}
+
 const agents = ref<Agent[]>([]);
 const loading = ref(false);
 let timer: number | undefined;
@@ -356,6 +376,10 @@ function opMenuOptions(row: any) {
   if (perm.config) base.push({ content: '改IP', value: 'changeIP' });
   if (perm.upgrade) base.push({ content: '升级', value: 'upgrade' });
   if (perm.upgrade) base.push({ content: '卸载', value: 'uninstall' });
+  // 绑在别处的主机支持授权换绑（服务端身份变更后接入本端）
+  if (boundElsewhere(row) && hasPerm('system.all')) {
+    base.push({ content: '重置绑定', value: 'rebind' });
+  }
   // 离线主机支持直接删除（从服务端移除，不再出现在列表中）
   if (!row.online) {
     if (perm.delete) base.push({ content: '删除', value: 'delete' });
@@ -375,6 +399,7 @@ function onOpMenuClick(v: any, row: any) {
     case 'changeIP': onChangeIP(row); break;
     case 'upgrade': onRemoteUpgrade(row); break;
     case 'uninstall': onRemoteUninstall(row); break;
+    case 'rebind': onRebind(row); break;
     case 'delete': onDeleteOffline(row); break;
   }
 }
@@ -602,6 +627,8 @@ onMounted(() => {
   timer = window.setInterval(fetchData, 10000);
   // 组织架构：资产归属部门名称展示（失败静默——展示降级为 ID）
   listOrgs().then((os) => { orgs.value = os; }).catch(() => {});
+  // 本端服务端身份（失败静默——不显示"绑定他处"标记）
+  getHealth().then((h) => { serverId.value = h.server_id || ''; }).catch(() => {});
 });
 onUnmounted(() => window.clearInterval(timer));
 </script>
