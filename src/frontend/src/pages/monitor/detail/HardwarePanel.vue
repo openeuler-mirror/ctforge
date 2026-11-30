@@ -1,0 +1,171 @@
+<template>
+  <t-loading :loading="loading">
+    <template v-if="hw">
+      <!-- CPU / 内存 / 平台 -->
+      <t-row :gutter="12">
+        <t-col :span="4">
+          <t-card :bordered="false" class="hw-card"><template #title><t-icon name="cpu" style="margin-right:4px" /> CPU</template>
+            <div class="hw-model">{{ hw.cpu_model || '-' }}</div>
+            <div class="hw-kv"><span>物理核</span><b>{{ hw.cpu_cores }}</b></div>
+            <div class="hw-kv"><span>线程</span><b>{{ hw.cpu_threads }}</b></div>
+            <div class="hw-kv" v-if="hw.cpu_mhz"><span>频率</span><b>{{ hw.cpu_mhz.toFixed(0) }} MHz</b></div>
+            <div class="usage" v-if="metrics">
+              <div class="usage-head"><span class="dim">当前使用率</span><b :style="{ color: pctColor(metrics.cpu_percent) }">{{ metrics.cpu_percent.toFixed(1) }}%</b></div>
+              <t-progress :percentage="Math.min(100, Math.round(metrics.cpu_percent))" :color="pctColor(metrics.cpu_percent)" :label="false" :stroke-width="6" />
+            </div>
+          </t-card>
+        </t-col>
+        <t-col :span="4">
+          <t-card :bordered="false" class="hw-card"><template #title><t-icon name="laptop" style="margin-right:4px" /> 内存</template>
+            <div class="hw-model">{{ formatKB(hw.mem_total_kb) }}</div>
+            <div class="hw-kv"><span>Swap</span><b>{{ formatKB(hw.swap_total_kb) }}</b></div>
+            <div class="usage" v-if="metrics">
+              <div class="usage-head">
+                <span class="dim">当前使用</span>
+                <b :style="{ color: pctColor(metrics.mem_percent) }">{{ metrics.mem_percent.toFixed(1) }}%</b>
+              </div>
+              <t-progress :percentage="Math.min(100, Math.round(metrics.mem_percent))" :color="pctColor(metrics.mem_percent)" :label="false" :stroke-width="6" />
+              <div class="dim" style="margin-top: 4px">已用 {{ formatKB(metrics.mem_used_kb) }} / {{ formatKB(metrics.mem_total_kb) }}</div>
+            </div>
+          </t-card>
+        </t-col>
+        <t-col :span="4">
+          <t-card :bordered="false" class="hw-card"><template #title><t-icon name="desktop" style="margin-right:4px" /> 平台</template>
+            <div class="hw-kv"><span>虚拟化</span><b>{{ hw.virtualization || '物理机' }}</b></div>
+            <div class="hw-kv" v-if="hw.bios_vendor"><span>BIOS</span><b>{{ hw.bios_vendor }}</b></div>
+            <div class="hw-kv" v-if="hw.board_name"><span>主板</span><b>{{ hw.board_name }}</b></div>
+            <div class="hw-kv" v-if="hw.machine_id">
+              <span>MachineID</span>
+              <b class="mono mid" :title="hw.machine_id">{{ hw.machine_id }}</b>
+              <t-link theme="primary" hover="color" size="small" style="margin-left: 6px" @click="copyText(hw.machine_id, 'MachineID')">复制</t-link>
+            </div>
+          </t-card>
+        </t-col>
+      </t-row>
+
+      <!-- 磁盘 -->
+      <t-card :bordered="false" style="margin-top: 12px">
+        <template #title>
+          <t-space :size="8" align="center">
+            <t-icon name="folder-open" />
+            <span>磁盘（{{ hw.disks?.length || 0 }}）</span>
+            <t-tag v-if="metrics" variant="outline" size="small">总体使用 {{ metrics.disk_percent.toFixed(1) }}%</t-tag>
+          </t-space>
+        </template>
+        <t-table :data="hw.disks" :columns="diskColumns" row-key="name" size="small">
+          <template #type="{ row }">
+            <t-tag :theme="row.type === 'ssd' ? 'primary' : 'warning'" variant="outline" size="small">
+              {{ row.type.toUpperCase() }}
+            </t-tag>
+          </template>
+          <template #size="{ row }">{{ row.size_gb.toFixed(0) }} GB</template>
+          <template #mount="{ row }">{{ row.mount_on || '-' }}</template>
+        </t-table>
+      </t-card>
+
+      <!-- 网卡 -->
+      <t-card :bordered="false" style="margin-top: 12px">
+        <template #title><t-icon name="internet" style="margin-right:4px" /> 网卡（{{ hw.net_cards?.length || 0 }}）</template>
+        <t-table :data="hw.net_cards" :columns="nicColumns" row-key="name" size="small">
+          <template #mac="{ row }"><span class="mono">{{ row.mac }}</span></template>
+          <template #speed="{ row }">{{ row.speed ? row.speed + ' Mb/s' : '-' }}</template>
+        </t-table>
+      </t-card>
+    </template>
+    <t-empty v-else-if="!loading" :description="offline ? '主机离线，硬件信息需在线实时采集' : '暂无硬件信息'" />
+  </t-loading>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { MessagePlugin } from 'tdesign-vue-next';
+import type { PrimaryTableCol } from 'tdesign-vue-next';
+
+import { getHardware, type Agent, type Hardware } from '@/api/agent';
+
+/**
+ * 单机硬件信息面板：CPU/内存/平台卡片 + 磁盘 + 网卡。
+ * 集成于主机详情页「硬件信息」页签；主机选择与头部信息由详情页承担。
+ */
+const props = defineProps<{
+  agentId: string;
+  /** 详情页已加载的主机对象（在线状态与实时指标） */
+  meta?: Agent | null;
+}>();
+
+const loading = ref(false);
+const hw = ref<Hardware | null>(null);
+
+const metrics = computed(() => props.meta?.last_metrics);
+const offline = computed(() => props.meta ? !props.meta.online : false);
+
+const diskColumns: PrimaryTableCol[] = [
+  { colKey: 'name', title: '设备', width: 100 },
+  { colKey: 'model', title: '型号', ellipsis: true },
+  { colKey: 'size', title: '容量', width: 100 },
+  { colKey: 'type', title: '类型', width: 80 },
+  { colKey: 'mount', title: '挂载点', width: 140 },
+  { colKey: 'fs_type', title: '文件系统', width: 100 },
+];
+const nicColumns: PrimaryTableCol[] = [
+  { colKey: 'name', title: '接口', width: 120 },
+  { colKey: 'mac', title: 'MAC', width: 180 },
+  { colKey: 'speed', title: '速率', width: 120 },
+  { colKey: 'driver', title: '驱动', width: 160 },
+];
+
+function pctColor(v?: number): string {
+  if (v == null) return 'var(--td-brand-color)';
+  if (v >= 85) return '#D9494B';
+  if (v >= 70) return '#E37318';
+  return '#2BA471';
+}
+
+function formatKB(kb?: number) {
+  if (!kb) return '-';
+  if (kb >= 1024 * 1024) return (kb / 1024 / 1024).toFixed(1) + ' GB';
+  if (kb >= 1024) return (kb / 1024).toFixed(0) + ' MB';
+  return kb + ' KB';
+}
+
+async function copyText(text: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    MessagePlugin.success(`${label} 已复制`);
+  } catch {
+    MessagePlugin.error('复制失败');
+  }
+}
+
+async function fetchHw(): Promise<void> {
+  if (!props.agentId || offline.value) {
+    hw.value = null;
+    return;
+  }
+  loading.value = true;
+  try {
+    hw.value = await getHardware(props.agentId);
+  } catch (e: any) {
+    hw.value = null;
+    MessagePlugin.error(e.message || '硬件信息获取失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+watch(() => props.agentId, () => { void fetchHw(); }, { immediate: true });
+</script>
+
+<style scoped>
+.hw-card { min-height: 170px; }
+.hw-model { font-size: 13px; font-weight: 600; margin-bottom: 12px; line-height: 1.4; }
+.hw-kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12px; align-items: center; gap: 8px; }
+.hw-kv span { color: var(--td-text-color-secondary); flex-shrink: 0; }
+.hw-kv b { color: var(--td-text-color-primary); text-align: right; word-break: break-all; }
+.mid { font-size: 11px; }
+.usage { margin-top: 10px; border-top: 1px solid var(--td-component-border); padding-top: 10px; }
+.usage-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 12px; }
+.usage-head b { font-size: 14px; }
+.dim { color: var(--td-text-color-placeholder); font-size: 12px; }
+.mono { font-family: 'SF Mono', Consolas, monospace; font-size: 12px; }
+</style>
