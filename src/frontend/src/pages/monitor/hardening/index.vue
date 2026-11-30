@@ -41,7 +41,7 @@
         :loading="checking"
         row-key="key"
         hover
-        :pagination="{ pageSize: 20 }"
+        :pagination="{ defaultCurrent: 1, defaultPageSize: 20, total: items.length, showJumper: true }"
       >
         <template #status="{ row }">
           <t-tag v-if="row.state === 'pass'" theme="success" variant="light">已加固</t-tag>
