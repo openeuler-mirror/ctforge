@@ -476,5 +476,10 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "s=$(systemctl is-enabled postfix 2>/dev/null) || s=absent; [ \"$s\" = disabled -o \"$s\" = absent ] && echo ok", expect: "ok",
     harden: "systemctl disable postfix 2>/dev/null || true",
   },
+  {
+    key: "svc_avahi-daemon", group: "服务", name: "avahi 服务禁用", desc: "disable avahi-daemon",
+    check: "s=$(systemctl is-enabled avahi-daemon 2>/dev/null) || s=absent; [ \"$s\" = disabled -o \"$s\" = absent ] && echo ok", expect: "ok",
+    harden: "systemctl disable avahi-daemon 2>/dev/null || true",
+  },
   // ---- 模块 ----
 ];
