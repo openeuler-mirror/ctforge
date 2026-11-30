@@ -16,6 +16,7 @@ type Agent struct {
 	Hostname   string                  `json:"hostname"`
 	Remark     string                  `json:"remark,omitempty"` // 用户自定义备注名
 	IP         string                  `json:"ip"`
+	SourceIP   string                  `json:"source_ip,omitempty"` // 连接来源地址（对端视角）：与自报 ip 分开记录，诊断 NAT/docker 网关改写用
 	OS         string                  `json:"os"`
 	Arch       string                  `json:"arch"`
 	Version    string                  `json:"version"`
