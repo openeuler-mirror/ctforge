@@ -14,7 +14,7 @@
         </t-space>
       </template>
       <template #actions>
-        <t-space>
+        <t-space v-if="tab === 'hardening'">
           <t-button theme="default" variant="outline" :disabled="!currentAgent" :loading="checking" @click="checkAll">
             检查全部
           </t-button>
@@ -28,6 +28,12 @@
         </t-space>
       </template>
 
+      <t-tabs v-model="tab" style="margin-bottom: 16px">
+        <t-tab-panel value="hardening" label="基线加固" />
+        <t-tab-panel value="scan" label="实时扫描" />
+      </t-tabs>
+
+      <template v-if="tab === 'hardening'">
       <t-alert theme="info" style="margin-bottom: 16px">
         <template #icon><t-icon name="info-circle" /></template>
         对目标主机执行基线加固：内核参数（sysctl 持久化）、SSH 服务、关键文件权限与会话超时。
@@ -69,6 +75,9 @@
           <t-empty description="加固项清单加载中" />
         </template>
       </t-table>
+      </template>
+
+      <ScanPanel v-else :agent-id="currentAgent" />
     </t-card>
   </div>
 </template>
@@ -81,10 +90,12 @@ import type { PrimaryTableCol } from 'tdesign-vue-next';
 import { execCommand, listAgents, type Agent } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
 import { PLAYBOOK, type HardItem } from './playbook';
+import ScanPanel from './ScanPanel.vue';
 
 
 const items = ref<HardItem[]>(PLAYBOOK.map((p) => ({ ...p, state: 'none', detail: '' })));
 const currentAgent = ref('');
+const tab = ref('hardening');
 const agentOptions = ref<{ label: string; value: string }[]>([]);
 const loadingAgents = ref(false);
 const checking = ref(false);
