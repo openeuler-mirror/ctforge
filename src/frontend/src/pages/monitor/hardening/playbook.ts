@@ -309,6 +309,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sshd -T 2>/dev/null | awk '$1==\"gssapiauthentication\"{print $2}'", expect: "no",
     harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^GSSAPIAuthentication' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'GSSAPIAuthentication no' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
   },
+  {
+    key: "usedns", group: "SSH", name: "DNS 反查禁用", desc: "UseDNS no",
+    check: "sshd -T 2>/dev/null | awk '$1==\"usedns\"{print $2}'", expect: "no",
+    harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^UseDNS' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'UseDNS no' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
+  },
   // ---- 文件 ----
   {
     key: 'shadow_perm', group: '文件', name: 'shadow 权限收敛', desc: '/etc/shadow 600',
