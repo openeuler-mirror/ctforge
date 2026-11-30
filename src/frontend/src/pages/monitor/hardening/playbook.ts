@@ -120,6 +120,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n net.core.bpf_jit_harden", expect: "2",
     harden: "sysctl -w net.core.bpf_jit_harden=2 && grep -q '^net.core.bpf_jit_harden' /etc/sysctl.conf || echo 'net.core.bpf_jit_harden = 2' >> /etc/sysctl.conf",
   },
+  {
+    key: "net_ipv4_conf_all_secure_redirects", group: "网络", name: "安全重定向拒绝（all）", desc: "net.ipv4.conf.all.secure_redirects=0",
+    check: "sysctl -n net.ipv4.conf.all.secure_redirects", expect: "0",
+    harden: "sysctl -w net.ipv4.conf.all.secure_redirects=0 && grep -q '^net.ipv4.conf.all.secure_redirects' /etc/sysctl.conf || echo 'net.ipv4.conf.all.secure_redirects = 0' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
