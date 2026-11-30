@@ -73,6 +73,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n kernel.sysrq", expect: "0",
     harden: "sysctl -w kernel.sysrq=0 && grep -q '^kernel.sysrq' /etc/sysctl.conf || echo 'kernel.sysrq = 0' >> /etc/sysctl.conf",
   },
+  {
+    key: "kernel_ctrl-alt-del", group: "内核", name: "Ctrl-Alt-Del 重启禁用", desc: "kernel.ctrl-alt-del=0",
+    check: "sysctl -n kernel.ctrl-alt-del", expect: "0",
+    harden: "sysctl -w kernel.ctrl-alt-del=0 && grep -q '^kernel.ctrl-alt-del' /etc/sysctl.conf || echo 'kernel.ctrl-alt-del = 0' >> /etc/sysctl.conf",
+  },
   // ---- 网络 ----
   {
     key: 'rp_filter', group: '网络', name: '反向路径校验', desc: 'net.ipv4.conf.all.rp_filter=1',
