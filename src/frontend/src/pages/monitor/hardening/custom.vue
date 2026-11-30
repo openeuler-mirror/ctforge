@@ -2,88 +2,96 @@
   <div>
     <t-card :bordered="false">
       <template #title>
-        <t-space align="center">
+        <t-space align="center" :size="12">
           <span>自定义扫描</span>
-          <t-select
-            v-model="currentAgent"
-            :options="agentOptions"
-            placeholder="选择主机"
-            style="width: 260px"
-            :loading="loadingAgents"
-          />
+          <HostSelect v-model="currentAgent" width="360px" @change="onHostChange" />
         </t-space>
       </template>
       <template #actions>
         <t-space>
           <t-button theme="default" variant="outline" @click="toggleAll">
-            {{ allChecked ? '全部取消' : '全选' }}
+            {{ allChecked ? '全部取消' : `全选 ${SCAN_ITEMS.length} 项` }}
           </t-button>
           <t-button
             theme="default"
             variant="outline"
             :disabled="!selectedIds.length"
             @click="selectedIds = []"
-          >清空已选（{{ selectedIds.length }}）</t-button>
+          >清空已选</t-button>
         </t-space>
       </template>
 
-      <t-alert theme="info" style="margin-bottom: 16px">
-        <template #icon><t-icon name="set-bar" /></template>
-        从下方扫描项清单中勾选本次要执行的内容（按分类分组），选好后点「扫描选中项」；
-        报告与「实时扫描」同款，支持下载。
+      <t-alert v-if="hostBrief" theme="success" class="host-bar">
+        <template #icon><t-icon name="server" /></template>
+        目标主机：<b>{{ hostBrief.remark || hostBrief.hostname }}</b>
+        <span class="host-meta">{{ hostBrief.ip }}</span>
+        <span v-if="hostBrief.os" class="host-meta">{{ hostBrief.os }} {{ hostBrief.os_version || '' }}</span>
+        <t-tag size="small" :theme="hostBrief.online ? 'success' : 'danger'" variant="light">
+          {{ hostBrief.online ? '在线' : '离线' }}
+        </t-tag>
       </t-alert>
 
-      <t-collapse expand-mutex :default-value="['账户与认证']">
-        <t-collapse-panel
-          v-for="cat in categories"
-          :key="cat"
-          :value="cat"
-          :header="`${cat}（${itemsIn(cat).length} 项）`"
-        >
-          <template #default>
-            <t-checkbox-group v-model="selectedIds">
-              <div class="check-grid">
-                <t-checkbox
-                  v-for="it in itemsIn(cat)"
-                  :key="it.id"
-                  :value="it.id"
-                  :label="it.name"
-                />
-              </div>
-            </t-checkbox-group>
-          </template>
-        </t-collapse-panel>
-      </t-collapse>
+      <t-alert theme="info" class="hint">
+        <template #icon><t-icon name="set-bar" /></template>
+        主机选择支持按主机名 / 备注 / IP 检索（适配万台规模，无需翻找清单）；
+        按分类勾选本次要执行的扫描项，每类支持整类全选；报告与「实时扫描」同款，支持下载。
+      </t-alert>
 
-      <div style="margin-top: 16px; text-align: center">
+      <div class="cat-grid">
+        <div v-for="cat in categories" :key="cat" class="cat-card">
+          <div class="cat-head">
+            <t-checkbox
+              :checked="catChecked(cat)"
+              :indeterminate="catIndeterminate(cat)"
+              @change="(v: any) => toggleCat(cat, !!v)"
+            >{{ cat }}</t-checkbox>
+            <span class="cat-count" :class="{ active: countSelIn(cat) > 0 }">
+              {{ countSelIn(cat) }}/{{ itemsIn(cat).length }}
+            </span>
+          </div>
+          <t-checkbox-group v-model="selectedIds" class="cat-body">
+            <t-checkbox
+              v-for="it in itemsIn(cat)"
+              :key="it.id"
+              :value="it.id"
+              :label="it.name"
+            />
+          </t-checkbox-group>
+        </div>
+      </div>
+
+      <div class="scan-bar">
+        <span class="scan-bar__count">
+          已选 <b>{{ selectedIds.length }}</b> / {{ SCAN_ITEMS.length }} 项
+        </span>
         <t-button
           theme="primary"
           size="large"
           :disabled="!currentAgent || !selectedIds.length"
           @click="scanVisible = true"
-        >扫描选中项（{{ selectedIds.length }}）</t-button>
+        >扫描选中项</t-button>
       </div>
     </t-card>
 
-    <template v-if="scanVisible">
-      <ScanPanel
-        :agent-id="currentAgent"
-        :items="selectedItems"
-        :host-label="hostLabel"
-      />
-    </template>
+    <ScanPanel
+      v-if="scanVisible"
+      :agent-id="currentAgent"
+      :items="selectedItems"
+      :host-label="hostLabel"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
-import { listAgents, type Agent } from '@/api/agent';
+import { computed, ref } from 'vue';
+
+import type { AgentBrief } from '@/api/agent';
 import { SCAN_ITEMS } from './scan';
+import HostSelect from './HostSelect.vue';
 import ScanPanel from './ScanPanel.vue';
 
 const currentAgent = ref('');
-const agentOptions = ref<{ label: string; value: string }[]>([]);
-const loadingAgents = ref(false);
+const hostBrief = ref<AgentBrief | null>(null);
 const selectedIds = ref<string[]>([]);
 const scanVisible = ref(false);
 
@@ -96,34 +104,104 @@ const allChecked = computed(() => selectedIds.value.length === SCAN_ITEMS.length
 const selectedItems = computed(() =>
   SCAN_ITEMS.filter((i) => selectedIds.value.includes(i.id)));
 
-const hostLabel = computed(() => {
-  const opt = agentOptions.value.find((o) => o.value === currentAgent.value);
-  return opt ? opt.label : currentAgent.value.slice(0, 12);
-});
+const hostLabel = computed(() =>
+  hostBrief.value?.remark || hostBrief.value?.hostname || currentAgent.value.slice(0, 12));
+
+function onHostChange(brief: AgentBrief | null): void {
+  hostBrief.value = brief;
+  scanVisible.value = false; // 换主机即作废上一次的扫描结果
+}
 
 function toggleAll(): void {
   selectedIds.value = allChecked.value ? [] : SCAN_ITEMS.map((i) => i.id);
 }
 
-// 勾选变化时，ScanPanel 内部会自动作废上一次的结果（watch items）
+function countSelIn(cat: string): number {
+  return itemsIn(cat).filter((i) => selectedIds.value.includes(i.id)).length;
+}
+function catChecked(cat: string): boolean {
+  return itemsIn(cat).every((i) => selectedIds.value.includes(i.id));
+}
+function catIndeterminate(cat: string): boolean {
+  const n = countSelIn(cat);
+  return n > 0 && n < itemsIn(cat).length;
+}
+function toggleCat(cat: string, checked: boolean): void {
+  const ids = new Set(itemsIn(cat).map((i) => i.id));
+  selectedIds.value = SCAN_ITEMS
+    .filter((i) => ids.has(i.id) ? checked : selectedIds.value.includes(i.id))
+    .map((i) => i.id);
+}
 
-onMounted(async () => {
-  loadingAgents.value = true;
-  try {
-    const list: Agent[] = await listAgents();
-    agentOptions.value = list
-      .filter((a) => a.online)
-      .map((a) => ({ label: a.name || a.agent_id, value: a.agent_id }));
-  } finally {
-    loadingAgents.value = false;
-  }
-});
+// 勾选变化时，ScanPanel 内部会自动作废上一次的结果（watch items）
 </script>
 
 <style scoped>
-.check-grid {
+.host-bar {
+  margin-bottom: 12px;
+}
+.host-meta {
+  margin-left: 12px;
+  color: var(--td-text-color-secondary);
+}
+.hint {
+  margin-bottom: 16px;
+}
+
+.cat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 8px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+.cat-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--td-radius-large);
+  padding: 12px 16px;
+}
+.cat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--td-component-stroke);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+.cat-count {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: 10px;
+  padding: 1px 10px;
+}
+.cat-count.active {
+  color: var(--td-brand-color);
+  background: var(--td-brand-color-light);
+}
+.cat-body :deep(.t-checkbox) {
+  display: flex;
+  margin-bottom: 6px;
+}
+
+.scan-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--td-component-stroke);
+  background: var(--td-bg-color-container);
+  border-radius: var(--td-radius-large);
+}
+.scan-bar__count b {
+  color: var(--td-brand-color);
+  font-size: 16px;
+  margin: 0 2px;
 }
 </style>
