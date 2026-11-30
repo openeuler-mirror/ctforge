@@ -414,6 +414,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^lcredit' /etc/security/pwquality.conf && echo ok", expect: "ok",
     harden: "grep -q '^lcredit' /etc/security/pwquality.conf || echo 'lcredit = -1' >> /etc/security/pwquality.conf",
   },
+  {
+    key: "pwq_ocredit", group: "会话", name: "密码特殊字符要求", desc: "pwquality ocredit = -1",
+    check: "grep -qs '^ocredit' /etc/security/pwquality.conf && echo ok", expect: "ok",
+    harden: "grep -q '^ocredit' /etc/security/pwquality.conf || echo 'ocredit = -1' >> /etc/security/pwquality.conf",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
