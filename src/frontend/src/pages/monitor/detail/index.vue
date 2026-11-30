@@ -127,11 +127,18 @@ const TABS = ['monitor', 'hardware', 'network'] as const;
 const tab = ref<string>(
   TABS.includes(route.query.tab as any) ? (route.query.tab as string) : 'monitor',
 );
-// 切回监控页签时图表容器可能经历过 display:none，恢复尺寸
+// 页签内容切换即卸载（懒渲染）：切回监控页签时重建图表，
+// 并 dispose 掉 DOM 已脱离文档的旧 echarts 实例防泄漏
 watch(tab, () => {
-  if (tab.value === 'monitor') {
-    nextTick(() => charts.value.forEach((c) => c.resize()));
-  }
+  if (tab.value !== 'monitor') return;
+  nextTick(() => {
+    charts.value = charts.value.filter((c) => {
+      if ((c.getDom() as HTMLElement)?.isConnected) return true;
+      c.dispose();
+      return false;
+    });
+    renderAll();
+  });
 });
 // 动作按钮权限：改IP 属配置变更（agent.file.edit）；升级/卸载需 agent.upgrade
 const canEditConfig = hasPerm('agent.file.edit');
