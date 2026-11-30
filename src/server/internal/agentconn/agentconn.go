@@ -52,7 +52,6 @@ func (s *Server) SetSettings(st *store.Settings) {
 
 // ServerID 返回服务端唯一标识
 func (s *Server) ServerID() string { return s.serverID }
-
 type AgentConn struct {
 	AgentID string
 	conn    net.Conn
@@ -66,6 +65,16 @@ type AgentConn struct {
 
 func NewServer(st *store.Store, token string) *Server {
 	return &Server{st: st, token: token, sessions: make(map[string]*AgentConn)}
+}
+
+// peerIP 取连接对端地址（server 视角的来源地址）。与 agent 自报 ip 分开
+// 落库（store.Agent.SourceIP）：部署侧 NAT/docker 网关会把来源改写成一
+// 个网关地址（如 172.24.0.1），两值一比即可定位这类问题。
+func peerIP(conn net.Conn) string {
+	if ta, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
+		return ta.IP.String()
+	}
+	return ""
 }
 
 func (s *Server) Handle(conn net.Conn) {
@@ -112,9 +121,7 @@ func (s *Server) Handle(conn net.Conn) {
 		return
 	}
 	if reg.IP == "" {
-		if ta, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-			reg.IP = ta.IP.String()
-		}
+		reg.IP = peerIP(conn)
 	}
 
 	// 批准制校验：未批准的 agent 拒绝注册（等待批准后再来）。
@@ -138,6 +145,7 @@ func (s *Server) Handle(conn net.Conn) {
 	s.st.Register(&store.Agent{
 		AgentID: reg.AgentID, MachineID: reg.MachineID,
 		Name: reg.Name, Hostname: reg.Hostname, IP: reg.IP,
+		SourceIP: peerIP(conn),
 		OS: reg.OS, Arch: reg.Arch, Version: reg.Version,
 	})
 	// 物化批准状态（发现预创建的 pending 记录经 Register 合并会保留
@@ -227,9 +235,7 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 
 	// 补充来源 IP
 	if req.IP == "" {
-		if ta, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
-			req.IP = ta.IP.String()
-		}
+		req.IP = peerIP(conn)
 	}
 
 	ack := proto.HandshakeAckPayload{
@@ -264,6 +270,7 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 	a := &store.Agent{
 		AgentID: req.AgentID, MachineID: req.MachineID,
 		Name: req.Name, Hostname: req.Hostname, IP: req.IP,
+		SourceIP: peerIP(conn),
 		OS: req.OS, Arch: req.Arch, Version: req.Version,
 		OSVersion: req.OSVersion, Kernel: req.Kernel,
 		DiskTotalKB: req.DiskTotalKB, DiskUsedKB: req.DiskUsedKB, DiskPercent: req.DiskPercent,
