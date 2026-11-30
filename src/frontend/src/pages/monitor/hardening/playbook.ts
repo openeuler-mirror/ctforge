@@ -63,6 +63,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n kernel.kexec_load_disabled", expect: "1",
     harden: "sysctl -w kernel.kexec_load_disabled=1 && grep -q '^kernel.kexec_load_disabled' /etc/sysctl.conf || echo 'kernel.kexec_load_disabled = 1' >> /etc/sysctl.conf",
   },
+  {
+    key: "kernel_randomize_va_space", group: "内核", name: "地址随机化", desc: "kernel.randomize_va_space=2",
+    check: "sysctl -n kernel.randomize_va_space", expect: "2",
+    harden: "sysctl -w kernel.randomize_va_space=2 && grep -q '^kernel.randomize_va_space' /etc/sysctl.conf || echo 'kernel.randomize_va_space = 2' >> /etc/sysctl.conf",
+  },
   // ---- 网络 ----
   {
     key: 'rp_filter', group: '网络', name: '反向路径校验', desc: 'net.ipv4.conf.all.rp_filter=1',
