@@ -314,6 +314,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sshd -T 2>/dev/null | awk '$1==\"usedns\"{print $2}'", expect: "no",
     harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^UseDNS' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'UseDNS no' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
   },
+  {
+    key: "compression", group: "SSH", name: "压缩延迟到认证后", desc: "Compression delayed",
+    check: "sshd -T 2>/dev/null | awk '$1==\"compression\"{print $2}'", expect: "delayed",
+    harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^Compression' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'Compression delayed' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
+  },
   // ---- 文件 ----
   {
     key: 'shadow_perm', group: '文件', name: 'shadow 权限收敛', desc: '/etc/shadow 600',
