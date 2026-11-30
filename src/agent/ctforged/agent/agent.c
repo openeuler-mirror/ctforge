@@ -81,11 +81,11 @@ static void send_log(int fd, const char *level, const char *msg) {
     ctc_send_simple(fd, MSG_LOG, payload);
 }
 
-static void send_heartbeat(int fd, const ctc_metrics *m) {
+static void send_heartbeat(int fd, const ctc_metrics *m, const char *local_ip) {
     char payload[512];
     snprintf(payload, sizeof(payload),
-             "{\"timestamp\":%lld,\"uptime_sec\":%llu,\"load1\":%.2f,\"mem_percent\":%.2f,\"disk_percent\":%.2f}",
-             now_ms(), (unsigned long long)m->uptime_sec, m->load1, m->mem_percent, m->disk_percent);
+             "{\"timestamp\":%lld,\"uptime_sec\":%llu,\"ip\":\"%s\",\"load1\":%.2f,\"mem_percent\":%.2f,\"disk_percent\":%.2f}",
+             now_ms(), (unsigned long long)m->uptime_sec, local_ip && local_ip[0] ? local_ip : "", m->load1, m->mem_percent, m->disk_percent);
     ctc_send_simple(fd, MSG_HEARTBEAT, payload);
 }
 
@@ -644,12 +644,16 @@ int ctc_conn_run(ctc_config *cfg) {
         }
 
         time_t last_hb = 0, last_metrics = 0;
+        /* 本连接的对外地址（连接本地端）：随心跳自报，服务端据此刷新
+         * 主机 IP——DHCP 换址/换网口后无需重新握手也能更正 */
+        char local_ip[64] = "";
+        ctc_detect_local_ip(fd, NULL, local_ip, sizeof(local_ip));
         while (g_running) {
             time_t now = time(NULL);
             if (now - last_hb >= cfg->heartbeat_interval) {
                 ctc_metrics m;
                 ctc_collect_metrics(&m);
-                send_heartbeat(fd, &m);
+                send_heartbeat(fd, &m, local_ip);
                 last_hb = now;
             }
             if (now - last_metrics >= cfg->metrics_interval) {
