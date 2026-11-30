@@ -98,7 +98,6 @@ export interface Agent {
   version: string;
   online: boolean;
   discovered?: boolean;
-  bound_server_id?: string; // 绑定的服务端 ID：与本端 server_id 不同 = 绑在别处（控制台可授权换绑）
   last_seen: string;
   online_at?: number;
   offline_at?: number;
@@ -621,13 +620,6 @@ export const getTopology = () => http.get<never, any>('/topology');
 export const remoteUpgrade = (id: string, url?: string, version?: string, sha256?: string) =>
   http.post(`/agents/${id}/upgrade`, { url, version, sha256 });
 export const remoteUninstall = (id: string) => http.post(`/agents/${id}/remote-uninstall`);
-
-// 授权换绑：agent 绑在别的（已下线/被替换的）服务端时，授权后下一次握手放行
-export const rebindAgent = (id: string) =>
-  http.post<never, { ok: boolean; message: string }>(`/agents/${id}/rebind`, {});
-
-// 服务端身份（/api/health）：比对 agent 绑定归属
-export const getHealth = () => http.get<never, { status: string; time: number; server_id: string }>('/health');
 
 // ---------- 终端 ----------
 export function terminalWSUrl(id: string) {
