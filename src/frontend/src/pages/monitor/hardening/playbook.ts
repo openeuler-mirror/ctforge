@@ -399,6 +399,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^minclass' /etc/security/pwquality.conf && echo ok", expect: "ok",
     harden: "grep -q '^minclass' /etc/security/pwquality.conf || echo 'minclass = 3' >> /etc/security/pwquality.conf",
   },
+  {
+    key: "pwq_dcredit", group: "会话", name: "密码数字要求", desc: "pwquality dcredit = -1",
+    check: "grep -qs '^dcredit' /etc/security/pwquality.conf && echo ok", expect: "ok",
+    harden: "grep -q '^dcredit' /etc/security/pwquality.conf || echo 'dcredit = -1' >> /etc/security/pwquality.conf",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
