@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -38,6 +39,7 @@ type Issue struct {
 }
 
 type Analyzer struct {
+	mu     sync.RWMutex
 	cfg    *Config
 	client *http.Client
 }
@@ -49,24 +51,45 @@ func NewAnalyzer(cfg *Config) *Analyzer {
 	}
 }
 
-func (a *Analyzer) Enabled() bool { return a.cfg != nil && a.cfg.Enabled && a.cfg.APIKey != "" }
+// Config 返回当前配置的快照副本（并发安全：配置可被 UpdateCfg 热更新）
+func (a *Analyzer) Config() Config {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if a.cfg == nil {
+		return Config{}
+	}
+	return *a.cfg
+}
+
+// UpdateCfg 原子替换配置（httpapi 保存 AI 配置时调用）
+func (a *Analyzer) UpdateCfg(cfg Config) {
+	a.mu.Lock()
+	a.cfg = &cfg
+	a.mu.Unlock()
+}
+
+func (a *Analyzer) Enabled() bool {
+	cfg := a.Config()
+	return cfg.Enabled && cfg.APIKey != ""
+}
 
 // Analyze 调用 OpenAI 兼容端点分析指标
 func (a *Analyzer) Analyze(prompt string) (*Analysis, error) {
-	if !a.Enabled() {
+	cfg := a.Config()
+	if !cfg.Enabled || cfg.APIKey == "" {
 		return nil, fmt.Errorf("AI 分析未启用（请先在配置里填 API Key）")
 	}
 
 	payload := map[string]any{
-		"model": a.cfg.Model,
+		"model": cfg.Model,
 		"messages": []map[string]string{
 			{"role": "system", "content": sysPrompt()},
 			{"role": "user", "content": prompt},
 		},
-		"max_tokens":  a.cfg.MaxTokens,
+		"max_tokens":  cfg.MaxTokens,
 		"temperature": 0.2,
 	}
-	if payload["max_tokens"] == nil || a.cfg.MaxTokens == 0 {
+	if cfg.MaxTokens <= 0 {
 		payload["max_tokens"] = 2000
 	}
 
@@ -75,7 +98,7 @@ func (a *Analyzer) Analyze(prompt string) (*Analysis, error) {
 		return nil, err
 	}
 
-	url := a.cfg.BaseURL
+	url := cfg.BaseURL
 	if url == "" {
 		url = "https://api.openai.com/v1"
 	}
@@ -86,7 +109,7 @@ func (a *Analyzer) Analyze(prompt string) (*Analysis, error) {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+a.cfg.APIKey)
+	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 
 	resp, err := a.client.Do(req)
 	if err != nil {
