@@ -116,20 +116,18 @@ typedef struct {
     char server_fingerprint[128]; /* 服务端证书 SHA-256 指纹（hex）， pinning 校验 */
     int  discover_enable;    /* 1=开启 UDP 发现广播（默认） */
     int  discover_port;      /* 默认 9001 */
-    /* 批准制绑定（持久化在配置文件 agent 段，批准后写入） */
-    char bound_server_id[128]; /* 服务端 UUID，空=未绑定 */
-    char bound_server_ip[64];  /* 最近已知服务端地址（IP 变化时更新） */
-    int  bound_server_port;    /* 服务端端口 */
-    int  approved;             /* 1=已获批准 */
+    /* 服务端地址（server_host 可逗号分隔多地址，逐个尝试）；批准状态
+     * 以服务端为准（agent 无本地绑定/身份持久化） */
+    char bound_server_ip[64];  /* 最近批准我的服务端地址（仅内存缓存，加速重连） */
+    int  bound_server_port;    /* 对应端口 */
+    int  approved;             /* 1=当前已被某服务端批准（内存态，随握手/注册结果更新） */
 } ctc_config;
 
-/* 绑定信息（持久化到配置文件 agent 段，批准后写入） */
+/* 握手结果：批准来源地址（供随后 register 使用） */
 typedef struct {
-    char bound_server_id[128]; /* 批准后绑定的服务端 UUID，空=未绑定 */
     char bound_server_ip[64];
     int  bound_server_port;
     int  approved;
-    int  rebind;               /* 1=服务端授权换绑（绑定身份变更时管理员放行） */
 } ctc_binding;
 
 /* 异常检测状态 */
@@ -270,10 +268,8 @@ void ctc_tls_cleanup(int fd);
 int  ctc_discover_start(const ctc_config *cfg);
 
 /* 绑定与扫描 */
-int  ctc_binding_load(ctc_binding *b, const char *path);
-int  ctc_binding_save(const ctc_binding *b, const char *path);
 int  ctc_scan_server(ctc_config *cfg, ctc_binding *binding);
-int  ctc_handshake(int fd, const ctc_config *cfg, const ctc_binding *binding, ctc_binding *out);
+int  ctc_handshake(int fd, const ctc_config *cfg, const char *host, int port, ctc_binding *out);
 
 /* 异常检测与上报 */
 void ctc_anomaly_init(ctc_anomaly *st);

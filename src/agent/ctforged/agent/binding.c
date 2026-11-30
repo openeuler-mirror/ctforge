@@ -1,12 +1,12 @@
 #include <sys/time.h>
-/* 服务端扫描与批准制绑定
+/* 服务端扫描与批准握手
  *
  * 流程：
- *   1. 启动时读配置中的 bound_server_id
- *   2. 若未绑定：向局域网广播探测包，收集应答的服务端
- *   3. 逐个握手：发 handshake_req，服务端回 handshake_ack
- *   4. 服务端批准 → 拿到 server_id，写入绑定，停止扫描其他服务端
- *   5. 已绑定：只连 bound_server；若 IP 变化，用 server_id 验证身份后更新配置
+ *   1. 候选地址 = 局域网发现（UDP 广播）+ 配置 server_host(s) 列表
+ *   2. 逐个握手：发 handshake_req，服务端回 handshake_ack
+ *   3. 批准 → 记住批准来源地址，随后用该地址 register 进入会话
+ *   4. 未批准（pending/rejected）= 被服务端阻断；批准状态完全以
+ *      服务端为准（agent 无本地身份/绑定持久化）
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -60,128 +60,12 @@ void ctc_sysinfo(char *os_version, size_t os_sz, char *kernel, size_t k_sz) {
     }
 }
 
-/* ---- 绑定读写（格式嗅探：合一 ctforge.cfg JSON / 旧版 key=value） ---- */
-
-int ctc_binding_load(ctc_binding *b, const char *path) {
-    memset(b, 0, sizeof(*b));
-
-    json_object *root = ctc_config_read_json(path);
-    if (root) {
-        json_object *a = ctc_config_agent_obj(root, 0);
-        if (!a) {
-            json_object_put(root);
-            return -1; /* JSON 但无 agent 字段：无绑定信息 */
-        }
-        json_object *v = NULL;
-        if (json_object_object_get_ex(a, "bound_server_id", &v) &&
-            json_object_is_type(v, json_type_string))
-            snprintf(b->bound_server_id, sizeof(b->bound_server_id), "%s",
-                     json_object_get_string(v));
-        if (json_object_object_get_ex(a, "bound_server_ip", &v) &&
-            json_object_is_type(v, json_type_string))
-            snprintf(b->bound_server_ip, sizeof(b->bound_server_ip), "%s",
-                     json_object_get_string(v));
-        if (json_object_object_get_ex(a, "bound_server_port", &v))
-            b->bound_server_port = json_object_get_int(v);
-        if (json_object_object_get_ex(a, "approved", &v))
-            b->approved = json_object_get_int(v) ? 1 : 0;
-        json_object_put(root);
-        return 0;
-    }
-
-    FILE *f = fopen(path, "r");
-    if (!f) return -1;
-    char line[512];
-    while (fgets(line, sizeof(line), f)) {
-        if (line[0] == '#' || !strchr(line, '=')) continue;
-        char *eq = strchr(line, '=');
-        *eq = 0;
-        char *k = line, *v = eq + 1;
-        char *nl = strchr(v, '\n');
-        if (nl) *nl = 0;
-        if (!strcmp(k, "bound_server_id")) snprintf(b->bound_server_id, sizeof(b->bound_server_id), "%s", v);
-        else if (!strcmp(k, "bound_server_ip")) snprintf(b->bound_server_ip, sizeof(b->bound_server_ip), "%s", v);
-        else if (!strcmp(k, "bound_server_port")) b->bound_server_port = atoi(v);
-        else if (!strcmp(k, "approved")) b->approved = atoi(v);
-    }
-    fclose(f);
-    return 0;
-}
-
-/* 写绑定信息到配置文件（JSON：读入-改写-写回，保留其余字段——旧版嵌套
- * "agent" 段存在则写回该段（此处仅持有绑定 4 字段，不迁移以防丢字段，
- * 全量保存时自会扁平化）；扁平格式写顶层。
- * 旧版 key=value：按 key 替换，保留其他行） */
-int ctc_binding_save(const ctc_binding *b, const char *path) {
-    json_object *root = ctc_config_read_json(path);
-    int file_exists = access(path, F_OK) == 0;
-
-    if (root || !file_exists) {
-        /* JSON 写回路径（含新建：仅 daemon 字段缺失时的空 root + agent 段） */
-        if (!root) {
-            root = json_object_new_object();
-            if (!root) return -1;
-        }
-        json_object *a = ctc_config_agent_obj(root, 1);
-        if (!a) {
-            json_object_put(root);
-            return -1;
-        }
-        json_object_object_add(a, "bound_server_id",
-            json_object_new_string(b->bound_server_id));
-        json_object_object_add(a, "bound_server_ip",
-            json_object_new_string(b->bound_server_ip));
-        json_object_object_add(a, "bound_server_port",
-            json_object_new_int(b->bound_server_port));
-        json_object_object_add(a, "approved",
-            json_object_new_int(b->approved));
-        int rc = ctc_config_write_json(path, root);
-        json_object_put(root);
-        return rc;
-    }
-
-    char tmp[512];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-
-    FILE *in = fopen(path, "r");
-    FILE *out = fopen(tmp, "w");
-    if (!out) return -1;
-
-    int wrote[4] = {0, 0, 0, 0};
-    if (in) {
-        char line[512];
-        while (fgets(line, sizeof(line), in)) {
-            if (!strncmp(line, "bound_server_id=", 16)) {
-                fprintf(out, "bound_server_id=%s\n", b->bound_server_id);
-                wrote[0] = 1;
-            } else if (!strncmp(line, "bound_server_ip=", 16)) {
-                fprintf(out, "bound_server_ip=%s\n", b->bound_server_ip);
-                wrote[1] = 1;
-            } else if (!strncmp(line, "bound_server_port=", 18)) {
-                fprintf(out, "bound_server_port=%d\n", b->bound_server_port);
-                wrote[2] = 1;
-            } else if (!strncmp(line, "approved=", 9)) {
-                fprintf(out, "approved=%d\n", b->approved);
-                wrote[3] = 1;
-            } else {
-                fputs(line, out);
-            }
-        }
-        fclose(in);
-    }
-    if (!wrote[0]) fprintf(out, "bound_server_id=%s\n", b->bound_server_id);
-    if (!wrote[1]) fprintf(out, "bound_server_ip=%s\n", b->bound_server_ip);
-    if (!wrote[2]) fprintf(out, "bound_server_port=%d\n", b->bound_server_port);
-    if (!wrote[3]) fprintf(out, "approved=%d\n", b->approved);
-    fclose(out);
-    return rename(tmp, path);
-}
-
 /* ---- 握手 ---- */
 
 /* 在已连接的 fd 上执行 handshake_req/ack 交换。
- * 成功且批准返回 0，填充 out；未批准返回 1；失败返回 -1。 */
-int ctc_handshake(int fd, const ctc_config *cfg, const ctc_binding *binding, ctc_binding *out) {
+ * 成功且批准返回 0（out 记录批准来源地址，供随后 register）；未批准
+ * 返回 1；失败返回 -1。 */
+int ctc_handshake(int fd, const ctc_config *cfg, const char *host, int port, ctc_binding *out) {
     memset(out, 0, sizeof(*out));
 
     char os_ver[256] = "", kernel[128] = "";
@@ -203,14 +87,12 @@ int ctc_handshake(int fd, const ctc_config *cfg, const ctc_binding *binding, ctc
     snprintf(payload, sizeof(payload),
         "{\"agent_id\":\"%s\",\"machineid\":\"%s\",\"name\":\"%s\",\"hostname\":\"%s\",\"ip\":\"%s\",\"os\":\"%s\","
         "\"os_version\":\"%s\",\"kernel\":\"%s\",\"arch\":\"%s\",\"version\":\"%s\","
-        "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f,"
-        "\"bound_server_id\":\"%s\"}",
+        "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f}",
         cfg->agent_id, cfg->machineid, cfg->name, un.nodename, local_ip, un.sysname,
         os_ver, kernel, un.machine, CTC_VERSION,
         (unsigned long long)m.disk_total_kb,
         (unsigned long long)m.disk_used_kb,
-        m.disk_percent,
-        binding && binding->bound_server_id[0] ? binding->bound_server_id : "");
+        m.disk_percent);
 
     /* 直接构造完整消息（含 token） */
     char full[2048];
@@ -231,20 +113,16 @@ int ctc_handshake(int fd, const ctc_config *cfg, const ctc_binding *binding, ctc
 
     int rc = -1;
     if (resp.type && !strcmp(resp.type, MSG_HANDSHAKE_ACK)) {
-        char sid[128] = "", sip[64] = "";
         int approved = 0;
         if (resp.payload) {
             approved = ctc_json_get_bool(resp.payload, "approved", 0);
-            ctc_json_get_string(resp.payload, "server_id", sid, sizeof(sid));
-            ctc_json_get_string(resp.payload, "server_ip", sip, sizeof(sip));
-            /* 换绑授权：绑定的服务端身份已变更且管理员已放行 */
-            out->rebind = ctc_json_get_bool(resp.payload, "rebind", 0);
         }
-        if (approved && sid[0]) {
-            snprintf(out->bound_server_id, sizeof(out->bound_server_id), "%s", sid);
-            snprintf(out->bound_server_ip, sizeof(out->bound_server_ip), "%s",
-                     sip[0] ? sip : cfg->server_host);
-            out->bound_server_port = cfg->server_port;
+        /* 信任模型：配置指定服务端地址 + 服务端批准门控。不再校验
+         * server_id 一致性——服务端重建/迁移后身份即变，只要它批准
+         * 本 agent 就接管使用；未批准（pending/rejected）即被阻断。 */
+        if (approved) {
+            snprintf(out->bound_server_ip, sizeof(out->bound_server_ip), "%s", host);
+            out->bound_server_port = port;
             out->approved = 1;
             rc = 0;
         } else {
@@ -353,7 +231,7 @@ static int scan_lan(ctc_config *cfg, server_cand *out, int max) {
 
 /* 连接到指定服务端并握手（内部用） */
 static int try_connect_handshake(const char *host, int port, ctc_config *cfg,
-                                 const ctc_binding *binding, ctc_binding *out) {
+                                 ctc_binding *out) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
 
@@ -380,7 +258,7 @@ static int try_connect_handshake(const char *host, int port, ctc_config *cfg,
             return -1;
         }
     }
-    int rc = ctc_handshake(fd, cfg, binding, out);
+    int rc = ctc_handshake(fd, cfg, host, port, out);
     extern void ctc_tls_cleanup(int fd);
     ctc_tls_cleanup(fd);
     close(fd);
@@ -394,36 +272,8 @@ static int try_connect_handshake(const char *host, int port, ctc_config *cfg,
 int ctc_scan_server(ctc_config *cfg, ctc_binding *out) {
     memset(out, 0, sizeof(*out));
 
-    /* 已绑定：只连绑定的服务端 */
-    if (cfg->bound_server_id[0] && cfg->bound_server_ip[0]) {
-        fprintf(stderr, "[ctc-agent] bound to server %s at %s:%d, verifying...\n",
-                cfg->bound_server_id, cfg->bound_server_ip, cfg->bound_server_port);
-        ctc_binding b = {0};
-        snprintf(b.bound_server_id, sizeof(b.bound_server_id), "%s", cfg->bound_server_id);
-        int rc = try_connect_handshake(cfg->bound_server_ip,
-                                       cfg->bound_server_port > 0 ? cfg->bound_server_port : cfg->server_port,
-                                       cfg, &b, out);
-        if (rc == 0) {
-            /* 校验 server_id 一致（防冒充） */
-            if (strcmp(out->bound_server_id, cfg->bound_server_id) == 0) {
-                return 0;
-            }
-            /* 服务端授权换绑：绑定的服务端身份已变更（迁移/重建），
-             * 且管理员在控制台「重置绑定」放行——接受新身份覆盖绑定 */
-            if (out->rebind) {
-                fprintf(stderr, "[ctc-agent] rebinding per server grant: %s -> %s\n",
-                        cfg->bound_server_id, out->bound_server_id);
-                return 0;
-            }
-            fprintf(stderr, "[ctc-agent] server_id mismatch! expected %s got %s — refusing\n",
-                    cfg->bound_server_id, out->bound_server_id);
-            memset(out, 0, sizeof(*out));
-            return -1;
-        }
-        if (rc == 1) return 1;
-        /* 连接失败：服务端可能换 IP 了，走扫描流程用 server_id 认亲 */
-        fprintf(stderr, "[ctc-agent] bound server unreachable, scanning for same server_id...\n");
-    }
+    /* 信任模型：配置指定服务端地址 + 服务端批准门控。无身份绑定——
+     * 候选 = 局域网发现 + 配置地址列表，逐个握手，批准即接管。 */
 
     /* 扫描局域网 */
     server_cand cands[16];
@@ -443,16 +293,10 @@ int ctc_scan_server(ctc_config *cfg, ctc_binding *out) {
                 if (!len) continue;
 
                 fprintf(stderr, "[ctc-agent] scan fallback: trying %s:%d\n", ip, cfg->server_port);
-                ctc_binding b = {0};
-                if (cfg->bound_server_id[0]) {
-                    snprintf(b.bound_server_id, sizeof(b.bound_server_id), "%s", cfg->bound_server_id);
-                }
-                int rc = try_connect_handshake(ip, cfg->server_port, cfg, &b, out);
+                int rc = try_connect_handshake(ip, cfg->server_port, cfg, out);
                 if (rc == 0) {
-                    if (!cfg->bound_server_id[0] || strcmp(out->bound_server_id, cfg->bound_server_id) == 0) {
-                        fprintf(stderr, "[ctc-agent] scan fallback: connected to %s:%d\n", ip, cfg->server_port);
-                        return 0;
-                    }
+                    fprintf(stderr, "[ctc-agent] scan fallback: connected to %s:%d\n", ip, cfg->server_port);
+                    return 0;
                 }
                 if (rc == 1) return 1;
             }
@@ -462,22 +306,9 @@ int ctc_scan_server(ctc_config *cfg, ctc_binding *out) {
 
     int saw_pending = 0;
     for (int i = 0; i < n; i++) {
-        ctc_binding b = {0};
-        if (cfg->bound_server_id[0]) {
-            snprintf(b.bound_server_id, sizeof(b.bound_server_id), "%s", cfg->bound_server_id);
-        }
         ctc_binding got = {0};
-        int rc = try_connect_handshake(cands[i].ip, cands[i].port, cfg, &b, &got);
+        int rc = try_connect_handshake(cands[i].ip, cands[i].port, cfg, &got);
         if (rc == 0) {
-            if (cfg->bound_server_id[0]) {
-                /* 已绑定：只认 server_id 相同的 */
-                if (strcmp(got.bound_server_id, cfg->bound_server_id) != 0) {
-                    fprintf(stderr, "[ctc-agent] ignoring server %s (id mismatch)\n", cands[i].ip);
-                    continue;
-                }
-                fprintf(stderr, "[ctc-agent] server_id matched at new address %s:%d\n",
-                        cands[i].ip, cands[i].port);
-            }
             *out = got;
             if (!out->bound_server_ip[0]) {
                 snprintf(out->bound_server_ip, sizeof(out->bound_server_ip), "%s", cands[i].ip);
