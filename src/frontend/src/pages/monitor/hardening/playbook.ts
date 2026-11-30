@@ -449,6 +449,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "[ -d /var/log/journal ] && echo ok", expect: "ok",
     harden: "mkdir -p /var/log/journal && sed -i '/^#\\?Storage/d' /etc/systemd/journald.conf && echo 'Storage=persistent' >> /etc/systemd/journald.conf",
   },
+  {
+    key: "auditd", group: "会话", name: "审计服务启用", desc: "auditd enable + start",
+    check: "systemctl is-enabled auditd 2>/dev/null", expect: "enabled",
+    harden: "systemctl enable --now auditd",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
