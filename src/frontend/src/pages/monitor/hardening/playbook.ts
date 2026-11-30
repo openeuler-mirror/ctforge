@@ -190,6 +190,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n net.ipv4.ip_forward", expect: "0",
     harden: "sysctl -w net.ipv4.ip_forward=0 && grep -q '^net.ipv4.ip_forward' /etc/sysctl.conf || echo 'net.ipv4.ip_forward = 0' >> /etc/sysctl.conf",
   },
+  {
+    key: "net_ipv4_tcp_timestamps", group: "网络", name: "TCP 时间戳禁用", desc: "net.ipv4.tcp_timestamps=0",
+    check: "sysctl -n net.ipv4.tcp_timestamps", expect: "0",
+    harden: "sysctl -w net.ipv4.tcp_timestamps=0 && grep -q '^net.ipv4.tcp_timestamps' /etc/sysctl.conf || echo 'net.ipv4.tcp_timestamps = 0' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
