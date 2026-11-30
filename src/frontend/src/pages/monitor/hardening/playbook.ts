@@ -185,6 +185,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n net.ipv4.tcp_rfc1337", expect: "1",
     harden: "sysctl -w net.ipv4.tcp_rfc1337=1 && grep -q '^net.ipv4.tcp_rfc1337' /etc/sysctl.conf || echo 'net.ipv4.tcp_rfc1337 = 1' >> /etc/sysctl.conf",
   },
+  {
+    key: "net_ipv4_ip_forward", group: "网络", name: "IP 转发禁用", desc: "net.ipv4.ip_forward=0",
+    check: "sysctl -n net.ipv4.ip_forward", expect: "0",
+    harden: "sysctl -w net.ipv4.ip_forward=0 && grep -q '^net.ipv4.ip_forward' /etc/sysctl.conf || echo 'net.ipv4.ip_forward = 0' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
