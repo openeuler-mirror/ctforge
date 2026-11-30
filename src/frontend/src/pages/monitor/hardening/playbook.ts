@@ -487,4 +487,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist cramfs' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist cramfs' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_freevxfs", group: "模块", name: "freevxfs 文件系统禁用", desc: "blacklist freevxfs",
+    check: "grep -qs '^blacklist freevxfs' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist freevxfs' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
