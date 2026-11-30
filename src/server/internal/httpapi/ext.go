@@ -1230,6 +1230,10 @@ func (s *Server) handleReconnect(w http.ResponseWriter, r *http.Request, id stri
 	if sess == nil {
 		return
 	}
+	if r.Method != http.MethodPost {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	ac, online := s.agent.Get(id)
 	if !online {
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
