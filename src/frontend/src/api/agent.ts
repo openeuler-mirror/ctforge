@@ -91,6 +91,7 @@ export interface Agent {
   name: string;
   hostname: string;
   ip: string;
+  source_ip?: string; // 连接来源地址（server 视角）：与自报 ip 不同时说明中间有 NAT/docker 网关改写
   remark?: string; // 用户自定义备注名
   os: string;
   arch: string;
