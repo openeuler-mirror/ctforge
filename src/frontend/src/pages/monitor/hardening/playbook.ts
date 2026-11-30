@@ -336,6 +336,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "stat -c %a /etc/passwd", expect: "644",
     harden: "chmod 644 /etc/passwd",
   },
+  {
+    key: "perm_group", group: "文件", name: "group 权限收敛", desc: "/etc/group 644",
+    check: "stat -c %a /etc/group", expect: "644",
+    harden: "chmod 644 /etc/group",
+  },
   // ---- 会话 ----
   {
     key: 'tmout', group: '会话', name: '登录会话超时', desc: 'TMOUT=600（10 分钟无操作自动登出）',
