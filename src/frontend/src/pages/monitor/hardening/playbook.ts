@@ -424,6 +424,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^maxrepeat' /etc/security/pwquality.conf && echo ok", expect: "ok",
     harden: "grep -q '^maxrepeat' /etc/security/pwquality.conf || echo 'maxrepeat = 3' >> /etc/security/pwquality.conf",
   },
+  {
+    key: "passmaxdays", group: "会话", name: "密码最长有效期", desc: "/etc/login.defs PASS_MAX_DAYS 90",
+    check: "awk '$1==\"PASS_MAX_DAYS\"{print $2}' /etc/login.defs", expect: "90",
+    harden: "sed -i 's|^PASS_MAX_DAYS.*|PASS_MAX_DAYS\\t90|' /etc/login.defs",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
