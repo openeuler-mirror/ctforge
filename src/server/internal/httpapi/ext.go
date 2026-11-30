@@ -1178,27 +1178,6 @@ func (s *Server) handleSetRemark(w http.ResponseWriter, r *http.Request, id stri
 	ok(w, map[string]any{"ok": true, "remark": req.Remark})
 }
 
-// POST /api/agents/{id}/rebind — 授权换绑：agent 绑定在别的（已下线/
-// 被替换的）服务端时，管理员授权后下一次握手放行并 ack rebind 标记，
-// 新版 agent 据此覆盖本地绑定（离线也可授权，握手时消费）。
-func (s *Server) handleRebind(w http.ResponseWriter, r *http.Request, id string) {
-	sess := sessionFrom(r.Context())
-	if sess == nil || !requireRole(sess, auth.RoleAdmin) {
-		fail(w, http.StatusForbidden, 40301, "admin only")
-		return
-	}
-	if r.Method != http.MethodPost {
-		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
-		return
-	}
-	s.st.RequestRebind(id)
-	s.auth.AddAudit(sess.Username, "rebind_agent", id, clientIP(r), true, "")
-	ok(w, map[string]any{
-		"ok":      true,
-		"message": "换绑已授权，下一次握手生效",
-	})
-}
-
 func (s *Server) handleChangeServerIP(w http.ResponseWriter, r *http.Request, id string) {
 	// 改服务端地址属客户端配置变更（agent.file.edit，L3）
 	sess := s.requirePerm(w, r, perms.PermFileEdit, id)
