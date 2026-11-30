@@ -569,11 +569,11 @@ const filteredCatalog = computed(() => {
   return list;
 });
 
-// 目录表分页：受控管理——默认 20 条/页；过滤使结果变少时重置回第 1 页，
+// 目录表分页：受控管理——默认 15 条/页；过滤使结果变少时重置回第 1 页，
 // 避免停留在越界页看到空表（表格内部分页在无 current/defaultCurrent 时不生效）
 const catalogPagination = reactive({
   current: 1,
-  pageSize: 20,
+  pageSize: 15,
   total: 0,
   showJumper: true,
 });
