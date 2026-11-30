@@ -6,6 +6,9 @@
 #include <unistd.h>
 #include <errno.h>
 #include <arpa/inet.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <ifaddrs.h>
 
 /* TLS 层接口（tls.c 实现；未 TLS 化时回退到原始 read/write） */
 extern int ctc_tls_read(int fd, void *buf, int n);
@@ -95,6 +98,65 @@ int ctc_send(int fd, const char *type, const char *id, const char *session_id, c
 
 int ctc_send_simple(int fd, const char *type, const char *payload_json) {
     return ctc_send(fd, type, NULL, NULL, payload_json);
+}
+
+/* 取本机对外 IPv4（见 ctforge.h 注释）：三级回退——已连接 fd 本地端 →
+ * UDP 连 peer 的路由源地址 → getifaddrs 首个非回环 IPv4。 */
+void ctc_detect_local_ip(int fd, const char *peer, char *out, size_t outlen)
+{
+    out[0] = '\0';
+
+    /* 1) 已连接 socket 的本地端：最能代表"这条连接从哪个地址出去"，
+     *    也是 server 在无 NAT 时看到的对端地址 */
+    if (fd >= 0) {
+        struct sockaddr_in sa;
+        socklen_t slen = sizeof(sa);
+        memset(&sa, 0, sizeof(sa));
+        if (getsockname(fd, (struct sockaddr *)&sa, &slen) == 0 && sa.sin_family == AF_INET) {
+            unsigned char b0 = (unsigned char)(sa.sin_addr.s_addr & 0xFF);
+            if (b0 != 127 && b0 != 0)
+                snprintf(out, outlen, "%s", inet_ntoa(sa.sin_addr));
+        }
+    }
+
+    /* 2) UDP 连 peer（不发包，仅让内核选路由）：适合无已连接 fd 的
+     *    场景，如发现广播前取源地址 */
+    if (!out[0] && peer && peer[0]) {
+        int ufd = socket(AF_INET, SOCK_DGRAM, 0);
+        if (ufd >= 0) {
+            struct sockaddr_in to, me;
+            memset(&to, 0, sizeof(to));
+            memset(&me, 0, sizeof(me));
+            to.sin_family = AF_INET;
+            to.sin_port = htons(9); /* discard 端口，不产生流量 */
+            if (inet_pton(AF_INET, peer, &to.sin_addr) == 1
+                && connect(ufd, (struct sockaddr *)&to, sizeof(to)) == 0
+                && getsockname(ufd, (struct sockaddr *)&me, &(socklen_t){sizeof(me)}) == 0) {
+                unsigned char b0 = (unsigned char)(me.sin_addr.s_addr & 0xFF);
+                if (b0 != 127 && b0 != 0)
+                    snprintf(out, outlen, "%s", inet_ntoa(me.sin_addr));
+            }
+            close(ufd);
+        }
+    }
+
+    /* 3) 接口表兜底：首个非回环 IPv4 */
+    if (!out[0]) {
+        struct ifaddrs *ifa = NULL;
+        if (getifaddrs(&ifa) == 0) {
+            for (struct ifaddrs *p = ifa; p; p = p->ifa_next) {
+                if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET) continue;
+                struct sockaddr_in *sa = (struct sockaddr_in *)p->ifa_addr;
+                unsigned char b0 = (unsigned char)(sa->sin_addr.s_addr & 0xFF);
+                if (b0 == 127 || b0 == 0) continue;
+                snprintf(out, outlen, "%s", inet_ntoa(sa->sin_addr));
+                break;
+            }
+            freeifaddrs(ifa);
+        }
+    }
+
+    if (!out[0]) snprintf(out, outlen, "127.0.0.1");
 }
 
 /* 提取顶层字段原文（用于 id/type/session_id），payload 保留原始 JSON 子串 */
