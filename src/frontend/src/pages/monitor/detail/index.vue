@@ -25,13 +25,6 @@
         </t-descriptions-item>
         <t-descriptions-item label="IP">{{ agent.ip }}</t-descriptions-item>
         <t-descriptions-item label="连接来源">{{ agent.source_ip || '—' }}</t-descriptions-item>
-        <t-descriptions-item label="绑定服务端">
-          <span v-if="agent.bound_server_id">
-            {{ agent.bound_server_id }}
-            <t-tag v-if="boundElsewhere" theme="warning" variant="outline" size="small" style="margin-left: 4px">他端</t-tag>
-          </span>
-          <span v-else>—</span>
-        </t-descriptions-item>
         <t-descriptions-item label="系统">{{ agent.os }} / {{ agent.arch }}</t-descriptions-item>
         <t-descriptions-item label="版本">{{ agent.version }}</t-descriptions-item>
         <t-descriptions-item label="上线时间">{{ formatTime(agent.online_at) }}</t-descriptions-item>
@@ -104,16 +97,11 @@ import { useRoute } from 'vue-router';
 import * as echarts from 'echarts';
 import dayjs from 'dayjs';
 
-import { getAgent, getLogs, getMetrics, getHealth, http, type Agent, type LogEntry, type MetricPoint } from '@/api/agent';
+import { getAgent, getLogs, getMetrics, http, type Agent, type LogEntry, type MetricPoint } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
 
 const route = useRoute();
 const query = computed(() => route.query as { agent: string; hostname?: string });
-
-// 本端服务端身份：比对 agent 绑定归属（"他端"= 绑在其他服务端）
-const serverId = ref('');
-const boundElsewhere = computed(() =>
-  !!(agent.value?.bound_server_id && serverId.value && agent.value.bound_server_id !== serverId.value));
 
 const agent = ref<Agent | null>(null);
 // 动作按钮权限：改IP 属配置变更（agent.file.edit）；升级/卸载需 agent.upgrade
@@ -308,7 +296,6 @@ onMounted(() => {
   fetchAll();
   timer = window.setInterval(fetchAll, 15000);
   window.addEventListener('resize', onResize);
-  getHealth().then((h) => { serverId.value = h.server_id || ''; }).catch(() => {});
 });
 onUnmounted(() => {
   window.clearInterval(timer);
