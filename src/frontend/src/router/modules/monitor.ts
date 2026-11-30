@@ -91,12 +91,6 @@ export default [
         meta: { title: { zh_CN: '日志分析', en_US: 'Logs'}, perm: 'agent.logs', icon: shallowRef(ChartRingIcon) },
       },
       {
-        path: 'ctforge',
-        name: 'AgentCtforge',
-        component: () => import('@/pages/monitor/ctforge/index.vue'),
-        meta: { title: { zh_CN: 'CTForge 管理', en_US: 'CTForge'}, perm: 'agent.view', icon: shallowRef(LayersIcon) },
-      },
-      {
         path: 'syslog',
         name: 'AgentSysLog',
         component: () => import('@/pages/monitor/syslog/index.vue'),
