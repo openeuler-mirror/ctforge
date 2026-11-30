@@ -527,4 +527,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist rds' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist rds' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_dccp", group: "模块", name: "DCCP 协议禁用", desc: "blacklist dccp",
+    check: "grep -qs '^blacklist dccp' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist dccp' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
