@@ -164,6 +164,7 @@ func (s *Server) routes() {
 	})
 	s.mux.HandleFunc("/api/agents", s.withAuth(auth.RoleViewer, s.handleAgents))
 	s.mux.HandleFunc("/api/agents/", s.withAuth(auth.RoleViewer, s.handleAgentByID))
+	s.mux.HandleFunc("/api/agents/search", s.withAuth(auth.RoleViewer, s.handleAgentSearch))
 
 	// 部署
 	s.mux.HandleFunc("/api/deploy/script", s.withAuth(auth.RoleAdmin, s.handleDeployScript))
@@ -268,6 +269,64 @@ func (s *Server) withAuth(minRole auth.Role, next http.HandlerFunc) http.Handler
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), ctxSession, sess)))
 	}
+}
+
+// agentSearchBrief 主机检索返回的摘要（字段刻意精简，万台级清单不回传全量指标）。
+type agentSearchBrief struct {
+	AgentID   string `json:"agent_id"`
+	Name      string `json:"name"`
+	Hostname  string `json:"hostname"`
+	Remark    string `json:"remark,omitempty"`
+	IP        string `json:"ip"`
+	OS        string `json:"os,omitempty"`
+	OSVersion string `json:"os_version,omitempty"`
+	Online    bool   `json:"online"`
+}
+
+// GET /api/agents/search?keyword=k&limit=20&online=1
+// 大规模主机清单检索：服务端按关键字（主机名/备注/名称/IP/ID/OS）过滤并截断，
+// 仅返回摘要字段，避免前端为万台级清单全量拉取 /api/agents。
+// 空关键字返回首页候选（下拉打开即有内容）；权限过滤与 /api/agents 一致。
+func (s *Server) handleAgentSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	kw := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("keyword")))
+	limit := 20
+	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 && v <= 100 {
+		limit = v
+	}
+	onlineOnly := r.URL.Query().Get("online") == "1"
+
+	all := s.st.ListAgents()
+	if sess := sessionFrom(r.Context()); sess != nil {
+		all = filterAgents(all, s.visibleAgentSet(sess))
+	}
+	out := make([]agentSearchBrief, 0, limit)
+	for _, a := range all {
+		if onlineOnly && !a.Online {
+			continue
+		}
+		if kw != "" && !strings.Contains(strings.ToLower(
+			a.Hostname+" "+a.Remark+" "+a.Name+" "+a.IP+" "+a.AgentID+" "+a.OS), kw) {
+			continue
+		}
+		out = append(out, agentSearchBrief{
+			AgentID:   a.AgentID,
+			Name:      a.Name,
+			Hostname:  a.Hostname,
+			Remark:    a.Remark,
+			IP:        a.IP,
+			OS:        a.OS,
+			OSVersion: a.OSVersion,
+			Online:    a.Online,
+		})
+		if len(out) >= limit {
+			break
+		}
+	}
+	ok(w, out)
 }
 
 func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
