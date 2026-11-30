@@ -614,11 +614,21 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 	done := make(chan struct{})
 	inputDone := make(chan struct{})
 	defer close(inputDone)
+	// 输出泵随 inputDone 退出：挂起语义下 outCh 不会关（agent 侧 pty 还活着），
+	// 若只 range outCh，本函数返回后泵会一直向已断开的 SSH 通道空写
 	go func() {
-		for data := range outCh {
-			sess.termCh.Write(data)
+		for {
+			select {
+			case <-inputDone:
+				return
+			case data, ok := <-outCh:
+				if !ok {
+					close(done)
+					return
+				}
+				sess.termCh.Write(data)
+			}
 		}
-		close(done)
 	}()
 	go func() {
 		buf := make([]byte, 4096)
@@ -636,37 +646,21 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 				map[string]any{"data_base64": base64.StdEncoding.EncodeToString(buf[:n])})
 		}
 	}()
-	<-done
+	// 三臂等待（同 connectAgent）：终端退出 / SSH 连接断开。
+	// 挂起语义下 outCh 永不关，只等 done 的话 SSH 断线会让本函数永久阻塞，
+	// handleChannel 连带 s.sessions 表项一起泄漏
+	sshDone := make(chan struct{})
+	go func() {
+		sess.sshConn.Wait()
+		close(sshDone)
+	}()
+	select {
+	case <-done: // agent 终端退出（exit）
+	case <-sshDone: // SSH 断开：挂起条目本就保持 suspended=true，用户可再次 resume
+	}
 	sess.termCh.Write([]byte("\x1b[?1049l"))
 	// 恢复后不删除 termRegistry 记录，让用户可再次 resume（同网页行为）
 	return true
-}
-
-// connectAgentSuspend：g1 备注 挂起连接——打开终端后立即挂起注册到 termRegistry，返回列表
-func (s *Server) connectAgentSuspend(sess *Session, agent *store.Agent) error {
-	conn, online := s.agentSrv.Get(agent.AgentID)
-	if !online {
-		return fmt.Errorf("主机 %s 已离线", agent.Hostname)
-	}
-	sess.termSess = fmt.Sprintf("ssh-%s-%d", sess.sid, time.Now().UnixNano())
-	sess.agentID = agent.AgentID
-	outCh, err := conn.OpenTerm(sess.termSess, 120, 32)
-	if err != nil {
-		return fmt.Errorf("打开终端失败: %w", err)
-	}
-	sess.outCh = outCh
-	// 立即挂起：注册带 ac 的 TermSession（owner=裸 username 与网页一致），输出写 buffer 供恢复回放
-	ts := httpapi.NewTermSessionForSuspend(sess.termSess, agent.AgentID, "ssh:"+sess.user, sess.remark, httpapi.NewAgentTermAdapter(conn), outCh)
-	httpapi.GetTermRegistry().Add(ts)
-	sess.registryTS = ts
-	// 输出转发：写 SSH 通道 + 写 buffer（resume 时可回放历史输出）
-	go func() {
-		for data := range outCh {
-			ts.AppendOutput(data)
-		}
-	}()
-	fmt.Fprintf(sess.termCh, "\r\n  \x1b[32m已挂起会话 [备注:%s]，输入 resume %s 恢复\x1b[0m\r\n", sess.remark, sess.termSess)
-	return nil
 }
 
 // connectAgent 建立到目标 agent 的终端会话
