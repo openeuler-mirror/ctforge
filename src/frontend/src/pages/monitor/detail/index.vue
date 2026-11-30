@@ -19,9 +19,18 @@
         </t-space>
       </template>
       <t-descriptions v-if="agent" :column="4">
-        <t-descriptions-item label="Agent ID">{{ agent.agent_id }}</t-descriptions-item>
-        <t-descriptions-item label="主机唯一标识">
-          <span :title="agent.machineid">{{ agent.machineid || '-' }}</span>
+        <!-- agent_id 默认回退 machineid（显式配置 > machineid > hostname/IP 兜底），
+             两者相同时合并展示，不同（自定义 agent_id）才分两行 -->
+        <t-descriptions-item
+          :label="agent.machineid && agent.machineid !== agent.agent_id ? 'Agent ID' : 'Agent ID（主机唯一标识）'"
+        >
+          <span :title="agent.agent_id">{{ agent.agent_id }}</span>
+        </t-descriptions-item>
+        <t-descriptions-item
+          v-if="agent.machineid && agent.machineid !== agent.agent_id"
+          label="主机唯一标识"
+        >
+          <span :title="agent.machineid">{{ agent.machineid }}</span>
         </t-descriptions-item>
         <t-descriptions-item label="IP">{{ agent.ip }}</t-descriptions-item>
         <t-descriptions-item label="连接来源">{{ agent.source_ip || '—' }}</t-descriptions-item>
