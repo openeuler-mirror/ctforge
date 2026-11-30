@@ -614,15 +614,6 @@ type OfflineEvent struct {
 	DurationS int64  `json:"duration_s,omitempty"`
 }
 
-// SetBoundServer 显式改写绑定服务端（Register 合并会保留旧值）。
-func (s *Store) SetBoundServer(agentID, serverID string) {
-	s.agentsMu.Lock()
-	defer s.agentsMu.Unlock()
-	if a, ok := s.agents[agentID]; ok {
-		a.BoundServerID = serverID
-	}
-}
-
 func (s *Store) SetApproval(agentID, state, serverID string) {
 	s.agentsMu.Lock()
 	defer s.agentsMu.Unlock()
