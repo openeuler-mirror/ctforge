@@ -83,6 +83,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n fs.protected_fifos", expect: "1",
     harden: "sysctl -w fs.protected_fifos=1 && grep -q '^fs.protected_fifos' /etc/sysctl.conf || echo 'fs.protected_fifos = 1' >> /etc/sysctl.conf",
   },
+  {
+    key: "fs_protected_regular", group: "内核", name: "常规文件保护", desc: "fs.protected_regular=2",
+    check: "sysctl -n fs.protected_regular", expect: "2",
+    harden: "sysctl -w fs.protected_regular=2 && grep -q '^fs.protected_regular' /etc/sysctl.conf || echo 'fs.protected_regular = 2' >> /etc/sysctl.conf",
+  },
   // ---- 网络 ----
   {
     key: 'rp_filter', group: '网络', name: '反向路径校验', desc: 'net.ipv4.conf.all.rp_filter=1',
