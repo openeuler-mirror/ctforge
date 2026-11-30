@@ -122,17 +122,17 @@ type RegisterPayload struct {
 // 并可通过 HTTP API 触发主动连接（server→agent 反向连接暂不实现，
 // 本期 agent 仍然主动连 server，discover 仅用于在控制台展示"有哪些 agent 在线"）
 type DiscoverPayload struct {
-	AgentID     string `json:"agent_id"`
-	Name        string `json:"name"`
-	Hostname    string `json:"hostname"`
-	IP          string `json:"ip"`
-	OS          string `json:"os"`
-	OSVersion   string `json:"os_version,omitempty"`
-	Kernel      string `json:"kernel,omitempty"`
-	Arch        string `json:"arch"`
-	Version     string `json:"version"`
+	AgentID     string  `json:"agent_id"`
+	Name        string  `json:"name"`
+	Hostname    string  `json:"hostname"`
+	IP          string  `json:"ip"`
+	OS          string  `json:"os"`
+	OSVersion   string  `json:"os_version,omitempty"`
+	Kernel      string  `json:"kernel,omitempty"`
+	Arch        string  `json:"arch"`
+	Version     string  `json:"version"`
 	DiskPercent float64 `json:"disk_percent,omitempty"`
-	Port        int    `json:"port"` // agent 控制通道端口（备用）
+	Port        int     `json:"port"` // agent 控制通道端口（备用）
 }
 
 type MetricsPayload struct {

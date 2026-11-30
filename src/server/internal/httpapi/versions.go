@@ -1,7 +1,9 @@
 // 版本信息与 agent 版本发布管理：
-//   /api/versions           内置组件版本（构建期 versions.json）+ 当前发布版本
-//   /api/agent-releases     已发布 agent 版本列表 / 发布 / 激活 / 删除
-//   /download/agent 与 /download/ctforged 优先分发已发布版本（未发布回退内置）
+//
+//	/api/versions           内置组件版本（构建期 versions.json）+ 当前发布版本
+//	/api/agent-releases     已发布 agent 版本列表 / 发布 / 激活 / 删除
+//	/download/agent 与 /download/ctforged 优先分发已发布版本（未发布回退内置）
+//
 // 合体形态说明：agent 无独立二进制，ctforge-agent 即合体 ctforged（内嵌 agent 线程），
 // 发布的"agent 版本"即合体二进制版本；升级走 MsgUpgrade（ctc_upgrade_json 合体感知）。
 package httpapi
@@ -82,9 +84,9 @@ type releaseManifest struct {
 }
 
 var (
-	relMu    sync.Mutex
-	relOnce  sync.Once
-	relMani  releaseManifest
+	relMu   sync.Mutex
+	relOnce sync.Once
+	relMani releaseManifest
 )
 
 func (s *Server) releasesDir() string { return filepath.Join(s.dataDir, "agent-releases") }
@@ -238,8 +240,8 @@ func (s *Server) handleVersions(w http.ResponseWriter, r *http.Request) {
 		relOut = &cp
 	}
 	ok(w, map[string]any{
-		"ctforged":     bv.Ctforged, // 页面与各主机 daemon 版本对比的基准
-		"agent":        bv.Agent,    // 内置 agent 版本（未发布时的升级目标）
+		"ctforged":      bv.Ctforged, // 页面与各主机 daemon 版本对比的基准
+		"agent":         bv.Agent,    // 内置 agent 版本（未发布时的升级目标）
 		"agent_release": relOut,      // 当前生效的发布版本（nil = 未发布）
 	})
 }
@@ -251,10 +253,11 @@ var versionRe = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$`)
 const maxReleaseSize = 128 << 20 // 128MB 上限（合体二进制 ~3MB，留足余量）
 
 // handleAgentReleases GET 列表 / POST 发布（multipart）
-//   GET  /api/agent-releases                       → { versions, latest, builtin: {version, files} }
-//   POST /api/agent-releases                       → 发布（multipart: version/notes/file_amd64/file_arm64）
-//   POST /api/agent-releases/{version}/activate    → 设为生效版本
-//   POST /api/agent-releases/{version}/delete      → 删除发布
+//
+//	GET  /api/agent-releases                       → { versions, latest, builtin: {version, files} }
+//	POST /api/agent-releases                       → 发布（multipart: version/notes/file_amd64/file_arm64）
+//	POST /api/agent-releases/{version}/activate    → 设为生效版本
+//	POST /api/agent-releases/{version}/delete      → 删除发布
 func (s *Server) handleAgentReleases(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	if sess == nil {

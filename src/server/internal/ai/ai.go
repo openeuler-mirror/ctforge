@@ -12,22 +12,22 @@ import (
 
 // Config AI 配置
 type Config struct {
-	Enabled  bool   `json:"enabled"`
-	BaseURL  string `json:"base_url"`  // 如 https://api.openai.com/v1 或自建兼容端点
-	APIKey   string `json:"api_key"`
-	Model    string `json:"model"`     // 如 gpt-4o-mini
-	MaxTokens int   `json:"max_tokens"`
+	Enabled   bool   `json:"enabled"`
+	BaseURL   string `json:"base_url"` // 如 https://api.openai.com/v1 或自建兼容端点
+	APIKey    string `json:"api_key"`
+	Model     string `json:"model"` // 如 gpt-4o-mini
+	MaxTokens int    `json:"max_tokens"`
 }
 
 // Analysis 分析结果
 type Analysis struct {
-	OK        bool   `json:"ok"`
-	Summary   string `json:"summary"`    // 一句话结论
-	Issues    []Issue `json:"issues"`    // 异常项列表
-	Suggests  []string `json:"suggests"` // 建议列表
-	Raw       string `json:"raw,omitempty"` // 原始回复（调试用）
-	AnalyzedAt int64 `json:"analyzed_at"`
-	FromCache bool   `json:"from_cache,omitempty"`
+	OK         bool     `json:"ok"`
+	Summary    string   `json:"summary"`       // 一句话结论
+	Issues     []Issue  `json:"issues"`        // 异常项列表
+	Suggests   []string `json:"suggests"`      // 建议列表
+	Raw        string   `json:"raw,omitempty"` // 原始回复（调试用）
+	AnalyzedAt int64    `json:"analyzed_at"`
+	FromCache  bool     `json:"from_cache,omitempty"`
 }
 
 type Issue struct {
@@ -44,7 +44,7 @@ type Analyzer struct {
 
 func NewAnalyzer(cfg *Config) *Analyzer {
 	return &Analyzer{
-		cfg: cfg,
+		cfg:    cfg,
 		client: &http.Client{Timeout: 60 * time.Second},
 	}
 }
@@ -63,7 +63,7 @@ func (a *Analyzer) Analyze(prompt string) (*Analysis, error) {
 			{"role": "system", "content": sysPrompt()},
 			{"role": "user", "content": prompt},
 		},
-		"max_tokens": a.cfg.MaxTokens,
+		"max_tokens":  a.cfg.MaxTokens,
 		"temperature": 0.2,
 	}
 	if payload["max_tokens"] == nil || a.cfg.MaxTokens == 0 {

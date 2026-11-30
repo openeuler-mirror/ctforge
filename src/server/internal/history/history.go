@@ -11,12 +11,12 @@ import (
 
 // Event 上下线事件
 type Event struct {
-	AgentID   string `json:"agent_id"`
-	Hostname  string `json:"hostname"`
-	IP        string `json:"ip"`
-	Kind      string `json:"kind"` // online / offline
-	At        int64  `json:"at"`
-	DurationS int64  `json:"duration_s,omitempty"` // offline 事件的持续时长（恢复后回填）
+	AgentID   string  `json:"agent_id"`
+	Hostname  string  `json:"hostname"`
+	IP        string  `json:"ip"`
+	Kind      string  `json:"kind"` // online / offline
+	At        int64   `json:"at"`
+	DurationS int64   `json:"duration_s,omitempty"` // offline 事件的持续时长（恢复后回填）
 	LatencyMs float64 `json:"latency_ms,omitempty"`
 }
 

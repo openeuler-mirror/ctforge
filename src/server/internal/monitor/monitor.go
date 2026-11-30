@@ -14,11 +14,11 @@ import (
 )
 
 type Engine struct {
-	st      *store.Store
-	rules   *rules.Manager
-	sender  *notify.Sender
-	stopCh  chan struct{}
-	mu      sync.Mutex
+	st     *store.Store
+	rules  *rules.Manager
+	sender *notify.Sender
+	stopCh chan struct{}
+	mu     sync.Mutex
 	// 已告警的 agent（避免重复）
 	alerted map[string]string // agentID|kind -> level
 }

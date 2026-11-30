@@ -220,7 +220,7 @@ func (s *Server) handleDeployScriptRaw(w http.ResponseWriter, r *http.Request) {
 		ServerHost: host, ServerIPs: buildServerIPs(host, enumerateServerIPs()),
 		ServerPort:   s.deployPort(),
 		DiscoverPort: 9001, UseTLS: false,
-		Payloads:     s.listPayloads(),
+		Payloads: s.listPayloads(),
 	}
 	if s.deploy != nil {
 		p.RegKey = s.regKey()
@@ -581,10 +581,10 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ok(w, map[string]any{
-		"pending":     pending,
-		"approved":    len(approved),
-		"rejected":    rejected,
-		"server_id":   s.serverID(),
+		"pending":      pending,
+		"approved":     len(approved),
+		"rejected":     rejected,
+		"server_id":    s.serverID(),
 		"auto_approve": s.settings.AutoApprove(),
 	})
 }
