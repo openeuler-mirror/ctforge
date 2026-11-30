@@ -53,6 +53,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     harden: "sysctl -w fs.suid_dumpable=0 && grep -q '^fs.suid_dumpable' /etc/sysctl.conf || echo 'fs.suid_dumpable = 0' >> /etc/sysctl.conf",
   },
 
+  {
+    key: "kernel_perf_event_paranoid", group: "内核", name: "perf 事件限制", desc: "kernel.perf_event_paranoid=3",
+    check: "sysctl -n kernel.perf_event_paranoid", expect: "3",
+    harden: "sysctl -w kernel.perf_event_paranoid=3 && grep -q '^kernel.perf_event_paranoid' /etc/sysctl.conf || echo 'kernel.perf_event_paranoid = 3' >> /etc/sysctl.conf",
+  },
   // ---- 网络 ----
   {
     key: 'rp_filter', group: '网络', name: '反向路径校验', desc: 'net.ipv4.conf.all.rp_filter=1',
