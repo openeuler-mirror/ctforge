@@ -215,6 +215,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n net.ipv6.conf.all.accept_source_route", expect: "0",
     harden: "sysctl -w net.ipv6.conf.all.accept_source_route=0 && grep -q '^net.ipv6.conf.all.accept_source_route' /etc/sysctl.conf || echo 'net.ipv6.conf.all.accept_source_route = 0' >> /etc/sysctl.conf",
   },
+  {
+    key: "net_ipv6_conf_default_forwarding", group: "网络", name: "IPv6 转发禁用（default）", desc: "net.ipv6.conf.default.forwarding=0",
+    check: "sysctl -n net.ipv6.conf.default.forwarding", expect: "0",
+    harden: "sysctl -w net.ipv6.conf.default.forwarding=0 && grep -q '^net.ipv6.conf.default.forwarding' /etc/sysctl.conf || echo 'net.ipv6.conf.default.forwarding = 0' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
