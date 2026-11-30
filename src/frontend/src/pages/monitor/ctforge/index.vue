@@ -72,7 +72,8 @@
             hover
             :selected-row-keys="selectedRowKeys"
             @select-change="(keys: (string | number)[]) => (selectedRowKeys = keys as string[])"
-            :pagination="{ pageSize: 15, showJumper: true }"
+            :pagination="catalogPagination"
+            @page-change="onCatalogPageChange"
           >
             <template #loaded="{ row }">
               <t-tag :theme="row.loaded ? 'success' : 'default'" variant="light">
@@ -567,6 +568,24 @@ const filteredCatalog = computed(() => {
     );
   return list;
 });
+
+// 目录表分页：受控管理——默认 20 条/页；过滤使结果变少时重置回第 1 页，
+// 避免停留在越界页看到空表（表格内部分页在无 current/defaultCurrent 时不生效）
+const catalogPagination = reactive({
+  current: 1,
+  pageSize: 20,
+  total: 0,
+  showJumper: true,
+});
+watch(() => filteredCatalog.value.length, (n) => {
+  catalogPagination.total = n;
+  const maxPage = Math.max(1, Math.ceil(n / catalogPagination.pageSize));
+  if (catalogPagination.current > maxPage) catalogPagination.current = 1;
+});
+function onCatalogPageChange(info: { current: number; pageSize: number }): void {
+  catalogPagination.current = info.current;
+  catalogPagination.pageSize = info.pageSize;
+}
 
 const catalogColumns: PrimaryTableCol[] = [
   { colKey: 'row-select', type: 'multiple', width: 46 },
