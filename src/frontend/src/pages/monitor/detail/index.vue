@@ -52,46 +52,62 @@
       </t-descriptions>
     </t-card>
 
-    <t-row :gutter="16" style="margin-top: 16px">
-      <t-col :span="6">
-        <t-card title="CPU 使用率" :bordered="false">
-          <div ref="cpuChart" class="chart"></div>
-        </t-card>
-      </t-col>
-      <t-col :span="6">
-        <t-card title="内存使用率" :bordered="false">
-          <div ref="memChart" class="chart"></div>
-        </t-card>
-      </t-col>
-    </t-row>
-    <t-row :gutter="16" style="margin-top: 16px">
-      <t-col :span="6">
-        <t-card title="磁盘使用率" :bordered="false">
-          <div ref="diskChart" class="chart"></div>
-        </t-card>
-      </t-col>
-      <t-col :span="6">
-        <t-card title="负载 (1min)" :bordered="false">
-          <div ref="loadChart" class="chart"></div>
-        </t-card>
-      </t-col>
-    </t-row>
+    <t-tabs v-model="tab" style="margin-top: 16px">
+      <t-tab-panel value="monitor" label="监控">
+        <t-row :gutter="16" style="margin-top: 16px">
+          <t-col :span="6">
+            <t-card title="CPU 使用率" :bordered="false">
+              <div ref="cpuChart" class="chart"></div>
+            </t-card>
+          </t-col>
+          <t-col :span="6">
+            <t-card title="内存使用率" :bordered="false">
+              <div ref="memChart" class="chart"></div>
+            </t-card>
+          </t-col>
+        </t-row>
+        <t-row :gutter="16" style="margin-top: 16px">
+          <t-col :span="6">
+            <t-card title="磁盘使用率" :bordered="false">
+              <div ref="diskChart" class="chart"></div>
+            </t-card>
+          </t-col>
+          <t-col :span="6">
+            <t-card title="负载 (1min)" :bordered="false">
+              <div ref="loadChart" class="chart"></div>
+            </t-card>
+          </t-col>
+        </t-row>
 
-    <t-card title="日志" :bordered="false" style="margin-top: 16px">
-      <t-table :data="logs" :columns="logColumns" row-key="timestamp" :loading="loadingLogs" size="small" hover>
-        <template #level="{ row }">
-          <t-tag :theme="logTheme(row.level)" variant="light" size="small">{{ row.level }}</t-tag>
-        </template>
-        <template #time="{ row }">
-          {{ dayjs(row.timestamp).format('MM-DD HH:mm:ss') }}
-        </template>
-      </t-table>
-    </t-card>
+        <t-card title="日志" :bordered="false" style="margin-top: 16px">
+          <t-table :data="logs" :columns="logColumns" row-key="timestamp" :loading="loadingLogs" size="small" hover>
+            <template #level="{ row }">
+              <t-tag :theme="logTheme(row.level)" variant="light" size="small">{{ row.level }}</t-tag>
+            </template>
+            <template #time="{ row }">
+              {{ dayjs(row.timestamp).format('MM-DD HH:mm:ss') }}
+            </template>
+          </t-table>
+        </t-card>
+      </t-tab-panel>
+
+      <t-tab-panel value="hardware" label="硬件信息">
+        <div v-if="tab === 'hardware'" style="margin-top: 16px">
+          <HardwarePanel :agent-id="query.agent" :meta="agent" />
+        </div>
+      </t-tab-panel>
+
+      <t-tab-panel value="network" label="网络监控">
+        <div v-if="tab === 'network'" style="margin-top: 16px">
+          <NetworkPanel :agent-id="query.agent" />
+        </div>
+      </t-tab-panel>
+    </t-tabs>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import { useRoute } from 'vue-router';
 import * as echarts from 'echarts';
@@ -99,11 +115,24 @@ import dayjs from 'dayjs';
 
 import { getAgent, getLogs, getMetrics, http, type Agent, type LogEntry, type MetricPoint } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
+import HardwarePanel from './HardwarePanel.vue';
+import NetworkPanel from './NetworkPanel.vue';
 
 const route = useRoute();
 const query = computed(() => route.query as { agent: string; hostname?: string });
 
 const agent = ref<Agent | null>(null);
+// 页签：监控 / 硬件信息 / 网络监控（支持 ?tab= 直达，旧 hardware/network 链接重定向到此）
+const TABS = ['monitor', 'hardware', 'network'] as const;
+const tab = ref<string>(
+  TABS.includes(route.query.tab as any) ? (route.query.tab as string) : 'monitor',
+);
+// 切回监控页签时图表容器可能经历过 display:none，恢复尺寸
+watch(tab, () => {
+  if (tab.value === 'monitor') {
+    nextTick(() => charts.value.forEach((c) => c.resize()));
+  }
+});
 // 动作按钮权限：改IP 属配置变更（agent.file.edit）；升级/卸载需 agent.upgrade
 const canEditConfig = hasPerm('agent.file.edit');
 const canUpgrade = hasPerm('agent.upgrade');
