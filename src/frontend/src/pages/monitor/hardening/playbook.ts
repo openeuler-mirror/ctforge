@@ -456,5 +456,10 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
   },
   // ---- 服务 ----
 
+  {
+    key: "svc_cups", group: "服务", name: "打印服务禁用", desc: "disable cups",
+    check: "s=$(systemctl is-enabled cups 2>/dev/null) || s=absent; [ \"$s\" = disabled -o \"$s\" = absent ] && echo ok", expect: "ok",
+    harden: "systemctl disable cups 2>/dev/null || true",
+  },
   // ---- 模块 ----
 ];
