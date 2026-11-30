@@ -471,5 +471,10 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "s=$(systemctl is-enabled abrtd 2>/dev/null) || s=absent; [ \"$s\" = disabled -o \"$s\" = absent ] && echo ok", expect: "ok",
     harden: "systemctl disable abrtd 2>/dev/null || true",
   },
+  {
+    key: "svc_postfix", group: "服务", name: "postfix 邮件服务禁用", desc: "disable postfix",
+    check: "s=$(systemctl is-enabled postfix 2>/dev/null) || s=absent; [ \"$s\" = disabled -o \"$s\" = absent ] && echo ok", expect: "ok",
+    harden: "systemctl disable postfix 2>/dev/null || true",
+  },
   // ---- 模块 ----
 ];
