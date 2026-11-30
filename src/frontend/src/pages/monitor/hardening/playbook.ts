@@ -259,6 +259,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sshd -T 2>/dev/null | awk '$1==\"clientaliveinterval\"{print $2}'", expect: "900",
     harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^ClientAliveInterval' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'ClientAliveInterval 900' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
   },
+  {
+    key: "clientalivecountmax", group: "SSH", name: "客户端存活探测上限", desc: "ClientAliveCountMax 0",
+    check: "sshd -T 2>/dev/null | awk '$1==\"clientalivecountmax\"{print $2}'", expect: "0",
+    harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^ClientAliveCountMax' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'ClientAliveCountMax 0' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
+  },
   // ---- 文件 ----
   {
     key: 'shadow_perm', group: '文件', name: 'shadow 权限收敛', desc: '/etc/shadow 600',
