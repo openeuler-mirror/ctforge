@@ -78,6 +78,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n kernel.ctrl-alt-del", expect: "0",
     harden: "sysctl -w kernel.ctrl-alt-del=0 && grep -q '^kernel.ctrl-alt-del' /etc/sysctl.conf || echo 'kernel.ctrl-alt-del = 0' >> /etc/sysctl.conf",
   },
+  {
+    key: "fs_protected_fifos", group: "内核", name: "FIFO 保护", desc: "fs.protected_fifos=1",
+    check: "sysctl -n fs.protected_fifos", expect: "1",
+    harden: "sysctl -w fs.protected_fifos=1 && grep -q '^fs.protected_fifos' /etc/sysctl.conf || echo 'fs.protected_fifos = 1' >> /etc/sysctl.conf",
+  },
   // ---- 网络 ----
   {
     key: 'rp_filter', group: '网络', name: '反向路径校验', desc: 'net.ipv4.conf.all.rp_filter=1',
