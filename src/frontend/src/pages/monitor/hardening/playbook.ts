@@ -444,6 +444,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^deny' /etc/security/faillock.conf && echo ok", expect: "ok",
     harden: "grep -q '^deny' /etc/security/faillock.conf || { echo 'deny = 5'; echo 'unlock_time = 900'; } >> /etc/security/faillock.conf",
   },
+  {
+    key: "journald_persist", group: "会话", name: "日志持久化", desc: "journald Storage=persistent",
+    check: "[ -d /var/log/journal ] && echo ok", expect: "ok",
+    harden: "mkdir -p /var/log/journal && sed -i '/^#\\?Storage/d' /etc/systemd/journald.conf && echo 'Storage=persistent' >> /etc/systemd/journald.conf",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
