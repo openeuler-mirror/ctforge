@@ -532,4 +532,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist dccp' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist dccp' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_bluetooth", group: "模块", name: "蓝牙禁用", desc: "blacklist bluetooth",
+    check: "grep -qs '^blacklist bluetooth' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist bluetooth' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
