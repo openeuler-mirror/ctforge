@@ -701,19 +701,20 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		nodes = append(nodes, map[string]any{
-			"id":      a.AgentID,
-			"label":   a.Hostname,
-			"type":    "agent",
-			"ip":      a.IP,
-			"online":  a.Online,
-			"os":      a.OSVersion,
-			"kernel":  a.Kernel,
-			"latency": a.LatencyMs,
-			"cpu":     metricVal(a, "cpu"),
-			"mem":     metricVal(a, "mem"),
-			"disk":    metricVal(a, "disk"),
-			"groups":  s.perms.GroupsOfAgent(a.AgentID),
-			"alerts":  openAlertCount(a),
+			"id":        a.AgentID,
+			"label":     a.Hostname,
+			"type":      "agent",
+			"ip":        a.IP,
+			"source_ip": a.SourceIP,
+			"online":    a.Online,
+			"os":        a.OSVersion,
+			"kernel":    a.Kernel,
+			"latency":   a.LatencyMs,
+			"cpu":       metricVal(a, "cpu"),
+			"mem":       metricVal(a, "mem"),
+			"disk":      metricVal(a, "disk"),
+			"groups":    s.perms.GroupsOfAgent(a.AgentID),
+			"alerts":    openAlertCount(a),
 		})
 		edges = append(edges, map[string]any{
 			"from":    serverID,
@@ -889,7 +890,8 @@ func (s *Server) requirePerm(w http.ResponseWriter, r *http.Request, perm, agent
 }
 
 // hasPerm 综合权限判断（无授权配置时按角色兜底）
-func (s *Server) hasPerm(username, perm, agentID string) bool {	if s.perms == nil {
+func (s *Server) hasPerm(username, perm, agentID string) bool {
+	if s.perms == nil {
 		return true
 	}
 	// 用户存在任何显式授权（直接授权或所属用户组的组授权）→ 严格按授权判定；
