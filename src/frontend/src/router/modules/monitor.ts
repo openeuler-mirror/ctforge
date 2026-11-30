@@ -8,12 +8,10 @@ import {
   CloudIcon,
   CodeIcon,
   ControlPlatformIcon,
-  CpuIcon,
   DashboardIcon,
   DesktopIcon,
   FileIcon,
   FolderOpenIcon,
-  InternetIcon,
   LinkIcon,
   LockOnIcon,
   NotificationIcon,
@@ -74,16 +72,23 @@ export default [
         meta: { title: { zh_CN: '监控详情', en_US: 'Agent Detail' }, hidden: true, perm: 'agent.view' },
       },
       {
+        // 硬件/网络已并入主机详情页签；旧链接重定向兼容（?agent= 透传 + ?tab= 直达页签）
         path: 'hardware',
         name: 'AgentHardware',
-        component: () => import('@/pages/monitor/hardware/index.vue'),
-        meta: { title: { zh_CN: '硬件信息', en_US: 'Hardware'}, perm: 'agent.view', icon: shallowRef(CpuIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, tab: 'hardware' },
+        }),
+        meta: { title: { zh_CN: '硬件信息', en_US: 'Hardware' }, hidden: true },
       },
       {
         path: 'network',
         name: 'AgentNetwork',
-        component: () => import('@/pages/monitor/network/index.vue'),
-        meta: { title: { zh_CN: '网络监控', en_US: 'Network'}, perm: 'agent.view', icon: shallowRef(InternetIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, tab: 'network' },
+        }),
+        meta: { title: { zh_CN: '网络监控', en_US: 'Network' }, hidden: true },
       },
       {
         path: 'logs',
