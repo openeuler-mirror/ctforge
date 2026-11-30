@@ -4,10 +4,8 @@ import {
   MailIcon,
   SecuredIcon,
   ChartBarIcon,
-  ChartRingIcon,
   CloudIcon,
   CodeIcon,
-  ControlPlatformIcon,
   DashboardIcon,
   DesktopIcon,
   FileIcon,
@@ -58,10 +56,14 @@ export default [
         meta: { title: { zh_CN: '主机列表', en_US: 'Agents'}, perm: 'agent.view', icon: shallowRef(ServerIcon) },
       },
       {
+        // 主机总览已并入主机详情页签；旧链接重定向兼容（?agent= 透传 + ?tab= 直达页签）
         path: 'overview',
         name: 'AgentOverview',
-        component: () => import('@/pages/monitor/overview/index.vue'),
-        meta: { title: { zh_CN: '主机总览', en_US: 'Overview'}, perm: 'agent.view', icon: shallowRef(ControlPlatformIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, tab: 'overview' },
+        }),
+        meta: { title: { zh_CN: '主机总览', en_US: 'Overview' }, hidden: true },
       },
       {
         path: 'detail',
@@ -91,16 +93,24 @@ export default [
         meta: { title: { zh_CN: '网络监控', en_US: 'Network' }, hidden: true },
       },
       {
+        // 日志分析已并入主机详情页签
         path: 'logs',
         name: 'AgentLogs',
-        component: () => import('@/pages/monitor/logs/index.vue'),
-        meta: { title: { zh_CN: '日志分析', en_US: 'Logs'}, perm: 'agent.logs', icon: shallowRef(ChartRingIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, tab: 'logs' },
+        }),
+        meta: { title: { zh_CN: '日志分析', en_US: 'Logs' }, hidden: true },
       },
       {
+        // 系统日志已并入主机详情页签
         path: 'syslog',
         name: 'AgentSysLog',
-        component: () => import('@/pages/monitor/syslog/index.vue'),
-        meta: { title: { zh_CN: '系统日志', en_US: 'Syslog'}, perm: 'agent.syslog', icon: shallowRef(RootListIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, tab: 'syslog' },
+        }),
+        meta: { title: { zh_CN: '系统日志', en_US: 'Syslog' }, hidden: true },
       },
     ],
   },
