@@ -35,6 +35,9 @@ type activeForward struct {
 	conns map[string]net.Conn
 	mu    sync.Mutex
 	agent *agentconn.AgentConn
+	// closed：Close 已收口（监听已关、存量连接已清）。
+	// handleConn 在注册前检查，避免 Accept 竞态窗口里把新连接塞进已死转发
+	closed bool
 }
 
 type Manager struct {
@@ -127,6 +130,13 @@ func (m *Manager) acceptLoop(af *activeForward) {
 func (m *Manager) handleConn(af *activeForward, conn net.Conn) {
 	connID := newID("c")
 	af.mu.Lock()
+	if af.closed {
+		// Close 恰好插在 Accept 返回与注册之间：直接关掉，
+		// 不能注册进已死转发（否则没人再关它，泄漏到读空闲超时）
+		af.mu.Unlock()
+		conn.Close()
+		return
+	}
 	af.conns[connID] = conn
 	af.mu.Unlock()
 
@@ -150,7 +160,7 @@ func (m *Manager) handleConn(af *activeForward, conn net.Conn) {
 		if n > 0 {
 			_ = af.agent.SendNoWait(proto.MsgPortForwardData, "", proto.PortForwardDataPayload{
 				ForwardID: af.fwd.ID, ConnID: connID,
-				DataBase64: base64Encode(buf[:n]),
+				DataBase64: base64.StdEncoding.EncodeToString(buf[:n]),
 			})
 		}
 	}
@@ -213,6 +223,7 @@ func (m *Manager) Close(id string) error {
 		c.Close()
 	}
 	af.conns = make(map[string]net.Conn)
+	af.closed = true
 	af.mu.Unlock()
 	// 通知 agent 关闭
 	_ = af.agent.SendNoWait(proto.MsgPortForwardClose, "", map[string]string{"forward_id": id})
@@ -244,34 +255,6 @@ func (m *Manager) CloseByAgent(agentID string) {
 	for _, id := range ids {
 		_ = m.Close(id)
 	}
-}
-
-func base64Encode(b []byte) string {
-	const tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-	var out []byte
-	for i := 0; i < len(b); i += 3 {
-		var n uint32
-		rem := len(b) - i
-		n = uint32(b[i]) << 16
-		if rem > 1 {
-			n |= uint32(b[i+1]) << 8
-		}
-		if rem > 2 {
-			n |= uint32(b[i+2])
-		}
-		out = append(out, tbl[(n>>18)&63], tbl[(n>>12)&63])
-		if rem > 1 {
-			out = append(out, tbl[(n>>6)&63])
-		} else {
-			out = append(out, '=')
-		}
-		if rem > 2 {
-			out = append(out, tbl[n&63])
-		} else {
-			out = append(out, '=')
-		}
-	}
-	return string(out)
 }
 
 func base64Decode(s string) ([]byte, error) {
