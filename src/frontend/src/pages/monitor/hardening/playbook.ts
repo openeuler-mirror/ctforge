@@ -429,6 +429,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "awk '$1==\"PASS_MAX_DAYS\"{print $2}' /etc/login.defs", expect: "90",
     harden: "sed -i 's|^PASS_MAX_DAYS.*|PASS_MAX_DAYS\\t90|' /etc/login.defs",
   },
+  {
+    key: "passmindays", group: "会话", name: "密码最短使用期", desc: "/etc/login.defs PASS_MIN_DAYS 7",
+    check: "awk '$1==\"PASS_MIN_DAYS\"{print $2}' /etc/login.defs", expect: "7",
+    harden: "sed -i 's|^PASS_MIN_DAYS.*|PASS_MIN_DAYS\\t7|' /etc/login.defs",
+  },
   // ---- 服务 ----
 
   // ---- 模块 ----
