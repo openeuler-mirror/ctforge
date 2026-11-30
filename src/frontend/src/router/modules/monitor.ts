@@ -186,6 +186,12 @@ export default [
         component: () => import('@/pages/monitor/ctforge/index.vue'),
         meta: { title: { zh_CN: '入侵检测', en_US: 'Intrusion Detection'}, perm: 'agent.view', icon: shallowRef(LayersIcon) },
       },
+      {
+        path: 'host-hardening',
+        name: 'HardeningHost',
+        component: () => import('@/pages/monitor/hardening/index.vue'),
+        meta: { title: { zh_CN: '主机加固', en_US: 'Host Hardening'}, perm: 'agent.cmd.exec', icon: shallowRef(ToolsIcon) },
+      },
     ],
   },
   {
