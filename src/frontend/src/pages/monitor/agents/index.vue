@@ -10,13 +10,6 @@
     </template>
     <template #actions>
       <t-space :size="8" align="center" break-line>
-        <!-- 在线状态快捷筛选 -->
-        <t-radio-group v-model="statusFilter" variant="default-filled" size="small">
-          <t-radio-button value="all">全部 {{ countBy.all }}</t-radio-button>
-          <t-radio-button value="online">在线 {{ countBy.online }}</t-radio-button>
-          <t-radio-button value="offline">离线 {{ countBy.offline }}</t-radio-button>
-          <t-radio-button value="discovered">待接入 {{ countBy.discovered }}</t-radio-button>
-        </t-radio-group>
         <!-- 多维度检索：维度选择 + 关键字 -->
         <t-select v-model="searchField" class="search-field" :borderless="false">
           <t-option value="all" label="全部" />
@@ -43,6 +36,20 @@
         <t-button theme="primary" :loading="loading" @click="fetchData">刷新</t-button>
       </t-space>
     </template>
+
+    <!-- 状态统计卡：点击即筛选（替代原 radio-group，数字概览更直观） -->
+    <div class="stat-cards">
+      <div
+        v-for="st in statCards"
+        :key="st.value"
+        class="stat-card"
+        :class="{ active: statusFilter === st.value }"
+        @click="statusFilter = st.value"
+      >
+        <div class="stat-num" :style="{ color: st.color }">{{ st.count }}</div>
+        <div class="stat-label">{{ st.label }}</div>
+      </div>
+    </div>
     <t-table
       :data="filteredAgents"
       :columns="columns"
@@ -268,6 +275,14 @@ const countBy = computed(() => ({
   offline: agents.value.filter((a) => !a.online && !a.discovered).length,
   discovered: agents.value.filter((a) => !!a.discovered).length,
 }));
+
+/** 状态统计卡（点击即筛选）：数字概览 + 激活态描边 */
+const statCards = computed(() => [
+  { value: 'all', label: '全部主机', count: countBy.value.all, color: 'var(--td-brand-color)' },
+  { value: 'online', label: '在线', count: countBy.value.online, color: '#2ba471' },
+  { value: 'offline', label: '离线', count: countBy.value.offline, color: '#e37318' },
+  { value: 'discovered', label: '待接入', count: countBy.value.discovered, color: '#ed7b2f' },
+]);
 
 /** 维度匹配（大小写不敏感，MachineID 支持 hex 片段） */
 function fieldMatch(a: Agent, field: string, kw: string): boolean {
@@ -608,6 +623,42 @@ onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
+/* ---- 状态统计卡 ---- */
+.stat-cards {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.stat-card {
+  flex: 1;
+  max-width: 180px;
+  padding: 10px 16px;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s, transform 0.1s;
+  user-select: none;
+}
+.stat-card:hover {
+  border-color: var(--td-brand-color);
+}
+.stat-card:active {
+  transform: scale(0.98);
+}
+.stat-card.active {
+  border-color: var(--td-brand-color);
+  background: var(--td-brand-color-1, rgba(0, 82, 217, 0.05));
+}
+.stat-num {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.stat-label {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  margin-top: 2px;
+}
 .danger-item {
   color: var(--td-error-color) !important;
 }
