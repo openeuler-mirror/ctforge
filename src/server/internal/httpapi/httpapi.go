@@ -364,6 +364,8 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 		s.handleRemoteUninstall(w, r, id)
 	case "server-ip":
 		s.handleChangeServerIP(w, r, id)
+	case "rebind":
+		s.handleRebind(w, r, id)
 	case "remark":
 		s.handleSetRemark(w, r, id)
 	case "reconnect":
