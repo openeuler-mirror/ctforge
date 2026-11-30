@@ -53,14 +53,12 @@ type Session struct {
 	agentID     string
 	termSess    string
 	outCh       <-chan []byte
-	suspend     bool
 	suspended   bool // 标记：SSH 断开后会话挂起保留
 	wantSuspend bool // g1 命令：exit 时也注册挂起（不关闭终端）
 	remark      string
 	registryTS  *httpapi.TermSession // 注册到 termRegistry 的会话（输出写 buffer 供跨端回放）
 	inputCh     chan []byte          // 单输入泵：SSH 客户端按键统一入口（pump 独占读 termCh）
 	input       *inputReader         // 共享读取视图：菜单 readLine 与终端转发交接用
-	mu          sync.Mutex
 }
 
 // 挂起会话统一注册到 httpapi 的全局 termRegistry（同网页端共享，owner="ssh:"+username）
@@ -294,15 +292,6 @@ func (s *Server) handleChannel(sshConn ssh.Conn, user string, ch ssh.NewChannel)
 		}
 		req.Reply(false, nil)
 	}
-}
-
-// terminalSize 从 pty-req 解析终端尺寸
-type ptyReq struct {
-	Term   string
-	Cols   uint32
-	Rows   uint32
-	Width  uint32
-	Height uint32
 }
 
 // onlineAgents 返回在线已批准主机列表（按 hostname 排序）
@@ -1006,19 +995,4 @@ func (s *Server) resumeSuspended(sess *Session, agentID, remark string) string {
 		}
 	}
 	return ""
-}
-
-// Sessions 返回活跃 SSH 会话列表（管理用）
-func (s *Server) Sessions() []map[string]any {
-	var out []map[string]any
-	s.sessions.Range(func(k, v any) bool {
-		sess := v.(*Session)
-		out = append(out, map[string]any{
-			"sid":      sess.sid,
-			"user":     sess.user,
-			"agent_id": sess.agentID,
-		})
-		return true
-	})
-	return out
 }
