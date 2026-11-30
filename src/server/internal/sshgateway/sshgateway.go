@@ -58,6 +58,8 @@ type Session struct {
 	wantSuspend bool // g1 命令：exit 时也注册挂起（不关闭终端）
 	remark      string
 	registryTS  *httpapi.TermSession // 注册到 termRegistry 的会话（输出写 buffer 供跨端回放）
+	inputCh     chan []byte          // 单输入泵：SSH 客户端按键统一入口（pump 独占读 termCh）
+	input       *inputReader         // 共享读取视图：菜单 readLine 与终端转发交接用
 	mu          sync.Mutex
 }
 
@@ -244,8 +246,30 @@ func (s *Server) handleChannel(sshConn ssh.Conn, user string, ch ssh.NewChannel)
 		sshConn: sshConn,
 		termCh:  channel,
 	}
+	sess.inputCh = make(chan []byte, 64)
+	sess.input = &inputReader{ch: sess.inputCh}
 	s.sessions.Store(sess.sid, sess)
 	defer s.sessions.Delete(sess.sid)
+
+	// 单输入泵：本会话唯一读 termCh 的 goroutine。
+	// 此前菜单 readLine 与各次连接的转发 goroutine 先后直接 Read(termCh)，
+	// 交接时仍阻塞在 Read 里的旧 reader 会吃掉用户回到菜单后的第一个按键；
+	// 统一由泵读取后，滞留在 inputCh/pending 里的按键由下个消费者继续消费，不再丢失。
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := sess.termCh.Read(buf)
+			if n > 0 {
+				data := make([]byte, n)
+				copy(data, buf[:n])
+				sess.inputCh <- data
+			}
+			if err != nil {
+				close(sess.inputCh)
+				return
+			}
+		}
+	}()
 
 	// 处理通道请求（pty-req / shell / exec）
 	for req := range requests {
@@ -359,7 +383,109 @@ func truncate(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
-// readLine 从 SSH 通道读一行
+// inputReader 单输入泵的共享读取视图：菜单 readLine（逐字节）与终端转发（整段、
+// 可被 done 打断）先后共用一个实例，交接时未消费的按键留在 pending，不丢按键。
+// pending 为单条字节 FIFO：readLine 消费到一半的段、转发退出时还回的段，都按原序排队。
+type inputReader struct {
+	ch      <-chan []byte
+	mu      sync.Mutex
+	pending []byte // 未消费按键（按字节排队）
+	closed  bool   // 泵已关闭（SSH 断开）
+}
+
+// Read 阻塞读（readLine 用）：先吐 pending，再等新投递；
+// 收到投递后复查 pending（转发退出可能还回更早的按键），保证先后顺序不乱。
+func (r *inputReader) Read(p []byte) (int, error) {
+	r.mu.Lock()
+	if len(r.pending) > 0 {
+		n := copy(p, r.pending)
+		r.pending = r.pending[n:]
+		r.mu.Unlock()
+		return n, nil
+	}
+	closed := r.closed
+	r.mu.Unlock()
+	if closed {
+		return 0, io.EOF
+	}
+	data, ok := <-r.ch
+	if !ok {
+		r.mu.Lock()
+		r.closed = true
+		r.mu.Unlock()
+		return 0, io.EOF
+	}
+	r.mu.Lock()
+	if len(r.pending) > 0 {
+		// 等待期间有还回的更早按键：新投递排到其后，先返回旧按键
+		r.pending = append(r.pending, data...)
+		n := copy(p, r.pending)
+		r.pending = r.pending[n:]
+		r.mu.Unlock()
+		return n, nil
+	}
+	r.mu.Unlock()
+	n := copy(p, data)
+	if n < len(data) {
+		r.mu.Lock()
+		r.pending = append(r.pending, data[n:]...)
+		r.mu.Unlock()
+	}
+	return n, nil
+}
+
+// TakeOr 终端转发用：优先响应 done（会话交回菜单），否则取一条输入。
+// 拿到数据后复查 done——若已关则把数据还回队首交给菜单侧，绝不发给终端（吞按键修复点）。
+func (r *inputReader) TakeOr(done <-chan struct{}) ([]byte, bool) {
+	select {
+	case <-done:
+		return nil, false
+	default:
+	}
+	r.mu.Lock()
+	if len(r.pending) > 0 {
+		data := r.pending
+		r.pending = nil
+		r.mu.Unlock()
+		return data, true
+	}
+	closed := r.closed
+	r.mu.Unlock()
+	if closed {
+		return nil, false
+	}
+	select {
+	case <-done:
+		return nil, false
+	case data, ok := <-r.ch:
+		if !ok {
+			r.mu.Lock()
+			r.closed = true
+			r.mu.Unlock()
+			return nil, false
+		}
+		select {
+		case <-done:
+			// 双就绪竞态：done 已关却拿到了数据——还回队首，让 readLine 消费
+			r.mu.Lock()
+			r.pending = append(data, r.pending...)
+			r.mu.Unlock()
+			return nil, false
+		default:
+		}
+		return data, true
+	}
+}
+
+// Closed 输入泵是否已关闭（SSH 断开）
+func (r *inputReader) Closed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.closed
+}
+
+var _ io.Reader = (*inputReader)(nil)
+
 // readLine 读一行；echo=true 回显字符（主机列表序号输入），echo=false 不回显（密码输入）
 func readLine(r io.Reader, w io.Writer, prompt string, echo bool) (string, error) {
 	var buf []byte
@@ -410,6 +536,9 @@ func (s *Server) interactiveLoop(sess *Session) {
 	ch := sess.termCh
 	showBanner(ch, sess.user)
 
+	// 菜单期间从共享输入视图读取（pump 独占 termCh，readLine 不再直接读通道）
+	menuInput := sess.input
+
 	page := 0
 	const pageSize = 20
 	for {
@@ -431,7 +560,7 @@ func (s *Server) interactiveLoop(sess *Session) {
 		pageAgents := agents[start:end]
 
 		s.showHostListPaged(ch, sess.user, pageAgents, page, totalPages, len(agents))
-		input, err := readLine(ch, ch, "", true)
+		input, err := readLine(menuInput, ch, "", true)
 		if err != nil {
 			// Ctrl+C / Ctrl+D / 连接断开：退出跳板机
 			fmt.Fprintf(ch, "\r\n  再见！\r\n")
@@ -631,19 +760,13 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 		}
 	}()
 	go func() {
-		buf := make([]byte, 4096)
 		for {
-			select {
-			case <-inputDone:
-				return
-			default:
-			}
-			n, err := sess.termCh.Read(buf)
-			if err != nil || n == 0 {
+			data, ok := sess.input.TakeOr(inputDone)
+			if !ok {
 				return
 			}
 			conn.SendNoWait("terminal_input", sess.termSess,
-				map[string]any{"data_base64": base64.StdEncoding.EncodeToString(buf[:n])})
+				map[string]any{"data_base64": base64.StdEncoding.EncodeToString(data)})
 		}
 	}()
 	// 三臂等待（同 connectAgent）：终端退出 / SSH 连接断开。
@@ -716,25 +839,20 @@ func (s *Server) connectAgent(sess *Session, agent *store.Agent) error {
 	}()
 
 	// 输入转发：SSH 客户端 → agent 终端
-	// connectAgent 返回时通过 inputDone 通知该 goroutine 停止读取
+	// 经共享输入视图读取；connectAgent 返回时 done 已关，TakeOr 不会再把
+	// 菜单按键发给已退出的终端（此前阻塞在 Read 里的旧 reader 会吃掉第一个按键）
 	errCh := make(chan error, 1)
 	go func() {
-		buf := make([]byte, 4096)
 		for {
-			select {
-			case <-inputDone:
-				return
-			default:
-			}
-			n, err := sess.termCh.Read(buf)
-			if err != nil {
-				errCh <- err
+			data, ok := sess.input.TakeOr(inputDone)
+			if !ok {
+				// 输入泵关闭（SSH 断开/会话通道关闭）：保留原 disconnect 检测臂
+				if sess.input.Closed() {
+					errCh <- io.EOF
+				}
 				return
 			}
-			if n == 0 {
-				continue
-			}
-			payload := map[string]any{"data_base64": base64.StdEncoding.EncodeToString(buf[:n])}
+			payload := map[string]any{"data_base64": base64.StdEncoding.EncodeToString(data)}
 			conn.SendNoWait("terminal_input", sess.termSess, payload)
 		}
 	}()
