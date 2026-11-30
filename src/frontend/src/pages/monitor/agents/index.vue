@@ -221,6 +221,14 @@
           </div>
         </div>
       </template>
+      <!-- 空态区分：过滤无结果 vs 尚无主机 -->
+      <template #empty>
+        <t-empty
+          v-if="searching"
+          description="没有匹配的主机：调整状态筛选或检索关键字试试"
+        />
+        <t-empty v-else description="暂无主机，等待 agent 接入后自动出现" />
+      </template>
     </t-table>
   </t-card>
 </template>
