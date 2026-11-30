@@ -279,6 +279,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sshd -T 2>/dev/null | awk '$1==\"allowagentforwarding\"{print $2}'", expect: "no",
     harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^AllowAgentForwarding' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'AllowAgentForwarding no' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
   },
+  {
+    key: "strictmodes", group: "SSH", name: "严格模式", desc: "StrictModes yes",
+    check: "sshd -T 2>/dev/null | awk '$1==\"strictmodes\"{print $2}'", expect: "yes",
+    harden: "mkdir -p /etc/ssh/sshd_config.d && grep -q '^StrictModes' /etc/ssh/sshd_config.d/50-hardening.conf || echo 'StrictModes yes' >> /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd || systemctl reload ssh",
+  },
   // ---- 文件 ----
   {
     key: 'shadow_perm', group: '文件', name: 'shadow 权限收敛', desc: '/etc/shadow 600',
