@@ -160,6 +160,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "sysctl -n net.ipv4.conf.default.send_redirects", expect: "0",
     harden: "sysctl -w net.ipv4.conf.default.send_redirects=0 && grep -q '^net.ipv4.conf.default.send_redirects' /etc/sysctl.conf || echo 'net.ipv4.conf.default.send_redirects = 0' >> /etc/sysctl.conf",
   },
+  {
+    key: "net_ipv4_conf_default_accept_source_route", group: "网络", name: "源路由拒绝（default）", desc: "net.ipv4.conf.default.accept_source_route=0",
+    check: "sysctl -n net.ipv4.conf.default.accept_source_route", expect: "0",
+    harden: "sysctl -w net.ipv4.conf.default.accept_source_route=0 && grep -q '^net.ipv4.conf.default.accept_source_route' /etc/sysctl.conf || echo 'net.ipv4.conf.default.accept_source_route = 0' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
