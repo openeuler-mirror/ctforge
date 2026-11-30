@@ -4,13 +4,7 @@
       <template #title>
         <t-space align="center">
           <span>主机加固</span>
-          <t-select
-            v-model="currentAgent"
-            :options="agentOptions"
-            placeholder="选择主机"
-            style="width: 260px"
-            :loading="loadingAgents"
-          />
+          <HostSelect v-model="currentAgent" width="360px" @change="onHostChange" />
         </t-space>
       </template>
       <template #actions>
@@ -83,24 +77,28 @@
 </template>
 
 <script setup lang="tsx">
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
-import { execCommand, listAgents, type Agent } from '@/api/agent';
+import { execCommand } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
 import { PLAYBOOK, type HardItem } from './playbook';
+import HostSelect from './HostSelect.vue';
 import ScanPanel from './ScanPanel.vue';
 
 
 const items = ref<HardItem[]>(PLAYBOOK.map((p) => ({ ...p, state: 'none', detail: '' })));
 const currentAgent = ref('');
 const tab = ref('hardening');
-const agentOptions = ref<{ label: string; value: string }[]>([]);
-const loadingAgents = ref(false);
 const checking = ref(false);
 const hardening = ref(false);
 const canOperate = hasPerm('agent.cmd.exec');
+
+// 换主机即清空上一台的检查结果
+function onHostChange(): void {
+  items.value = PLAYBOOK.map((p) => ({ ...p, state: 'none', detail: '' }));
+}
 
 const columns: PrimaryTableCol[] = [
   { colKey: 'group', title: '分类', width: 80 },
@@ -189,19 +187,6 @@ async function hardenAll(): Promise<void> {
   }
 }
 
-onMounted(async () => {
-  loadingAgents.value = true;
-  try {
-    const list: Agent[] = await listAgents();
-    agentOptions.value = list
-      .filter((a) => a.online)
-      .map((a) => ({ label: a.name || a.agent_id, value: a.agent_id }));
-  } catch {
-    MessagePlugin.error('主机列表加载失败');
-  } finally {
-    loadingAgents.value = false;
-  }
-});
 </script>
 
 <style scoped>
