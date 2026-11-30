@@ -351,6 +351,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "stat -c %a /etc/ssh/sshd_config", expect: "600",
     harden: "chmod 600 /etc/ssh/sshd_config",
   },
+  {
+    key: "perm_crontab", group: "文件", name: "crontab 权限收敛", desc: "/etc/crontab 600",
+    check: "stat -c %a /etc/crontab", expect: "600",
+    harden: "chmod 600 /etc/crontab",
+  },
   // ---- 会话 ----
   {
     key: 'tmout', group: '会话', name: '登录会话超时', desc: 'TMOUT=600（10 分钟无操作自动登出）',
