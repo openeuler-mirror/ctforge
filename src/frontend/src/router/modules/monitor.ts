@@ -181,7 +181,7 @@ export default [
     redirect: '/security/audit',
     name: 'security',
     meta: {
-      title: { zh_CN: '安全与管理', en_US: 'Security' },
+      title: { zh_CN: '审计与管理', en_US: 'Audit & Management' },
       icon: shallowRef(LockOnIcon),
       orderNo: 3,
     },
