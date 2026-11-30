@@ -21,10 +21,13 @@ type Event struct {
 }
 
 type Manager struct {
-	mu     sync.RWMutex
-	path   string
-	events []*Event
-	max    int
+	mu      sync.RWMutex
+	saveMu  sync.Mutex    // 落盘串行：按进入顺序快照，后跑的 save 只会带更新的事件
+	flushMu sync.Mutex    // 序列化 saving 的 Add/Wait，避免 WaitGroup 并发复用
+	saving  sync.WaitGroup
+	path    string
+	events  []*Event
+	max     int
 }
 
 func NewManager(path string) (*Manager, error) {
@@ -51,7 +54,23 @@ func (m *Manager) load() error {
 }
 
 func (m *Manager) save() error {
-	data, err := json.MarshalIndent(m.events, "", "  ")
+	// 落盘串行化：先到先跑；快照在拿到 saveMu 之后取，
+	// 因此最后完成的 save 必然带着最新的全量事件
+	m.saveMu.Lock()
+	defer m.saveMu.Unlock()
+	// 快照在 m.mu 下取：与 Record 的 append / CloseOfflineEvent 的回填互斥，
+	// marshal 放锁外，不拖住上下线回调
+	m.mu.RLock()
+	snapshot := make([]*Event, len(m.events))
+	for i, e := range m.events {
+		if e == nil {
+			continue
+		}
+		c := *e
+		snapshot[i] = &c
+	}
+	m.mu.RUnlock()
+	data, err := json.MarshalIndent(snapshot, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -61,26 +80,66 @@ func (m *Manager) save() error {
 			return err
 		}
 	}
-	tmp := m.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
+	// 并发 save 各写各的临时文件：固定 .tmp 路径会被同时触发的两份落盘互相覆盖
+	tmp, err := os.CreateTemp(dir, filepath.Base(m.path)+".tmp*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, m.path)
+	name := tmp.Name()
+	_, werr := tmp.Write(data)
+	if cerr := tmp.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(name)
+		return werr
+	}
+	return os.Rename(name, m.path)
 }
 
-// Record 记录一条事件
+// saveAsync 异步落盘一次（Record/CloseOfflineEvent 触发）：先注册进在途
+// 集合再起 goroutine，Flush 才等得到它收尾
+func (m *Manager) saveAsync() {
+	m.flushMu.Lock()
+	m.saving.Add(1)
+	m.flushMu.Unlock()
+	go func() {
+		defer m.saving.Done()
+		_ = m.save()
+	}()
+}
+
+// Flush 等在途落盘全部收口，再同步落一次最新快照。返回即保证：此前全部
+// 事件已入磁盘，且不再有后台写。进程退出前可调用收尾；测试也用它等待
+// 异步落盘收口。
+func (m *Manager) Flush() error {
+	m.waitSaves()
+	return m.save()
+}
+
+// waitSaves 等待所有在途落盘 goroutine 结束：flushMu 与 saveAsync 里的
+// Add 互斥，WaitGroup 不会在被 Wait 的同时被 Add
+func (m *Manager) waitSaves() {
+	m.flushMu.Lock()
+	m.saving.Wait()
+	m.flushMu.Unlock()
+}
+
+// Record 记录一条事件（拷贝入参，接管事件生命周期，调用方可复用原结构体）
 func (m *Manager) Record(e *Event) {
 	m.mu.Lock()
-	e.At = time.Now().UnixMilli()
-	m.events = append(m.events, e)
+	c := *e
+	c.At = time.Now().UnixMilli()
+	m.events = append(m.events, &c)
 	if len(m.events) > m.max {
 		m.events = m.events[len(m.events)-m.max:]
 	}
 	m.mu.Unlock()
-	go func() { _ = m.save() }()
+	m.saveAsync()
 }
 
-// List 查询最近事件
+// List 查询最近事件（返回事件副本：调用方在锁外 marshal，
+// 与 CloseOfflineEvent 回填 DurationS 并发时共享指针是数据竞争）
 func (m *Manager) List(agentID string, limit int) []*Event {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -89,8 +148,13 @@ func (m *Manager) List(agentID string, limit int) []*Event {
 	}
 	out := make([]*Event, 0, limit)
 	for i := len(m.events) - 1; i >= 0 && len(out) < limit; i-- {
-		if agentID == "" || m.events[i].AgentID == agentID {
-			out = append(out, m.events[i])
+		e := m.events[i]
+		if e == nil {
+			continue
+		}
+		if agentID == "" || e.AgentID == agentID {
+			c := *e
+			out = append(out, &c)
 		}
 	}
 	return out
@@ -151,5 +215,5 @@ func (m *Manager) CloseOfflineEvent(agentID string) {
 			break
 		}
 	}
-	go func() { _ = m.save() }()
+	m.saveAsync()
 }
