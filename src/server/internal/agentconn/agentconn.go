@@ -286,6 +286,29 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 		a.Alerts = existing.Alerts
 	}
 
+	// agent 自报绑定（请求携带 bound_server_id）："绑在别处"以自报为
+	// 准——existing.BoundServerID 可能已被本端 SetApproval 盲写污染
+	// （此前两侧状态分裂：服务端自认已绑定，agent 本地仍绑旧身份，
+	// 无限拒重绑也永不 register）。绑在别处不接管（防冒充语义不
+	// 变）；管理员「重置绑定」授权后放行，ack 携带 rebind 标记。
+	declared := req.BoundServerID
+	rebind := false
+	if declared != "" && declared != s.serverID {
+		if !s.st.ConsumeRebind(req.AgentID) {
+			// 只刷新系统信息与绑定状态：不点亮在线、不改批准
+			s.st.Register(a)
+			s.st.SetBoundServer(req.AgentID, declared)
+			ack.Approved = false
+			ack.Message = "bound to another server; admin: reset binding from console"
+			log.Printf("[agentconn] handshake from %s (%s): still bound to server %s",
+				req.AgentID, req.IP, declared)
+			_ = proto.Encode(conn, &proto.Message{ID: hello.ID, Type: proto.MsgHandshakeAck, Payload: proto.MustPayload(ack)})
+			return
+		}
+		rebind = true
+	}
+	ack.Rebind = rebind
+
 	switch state {
 	case "approved":
 		a.Approval = "approved"
