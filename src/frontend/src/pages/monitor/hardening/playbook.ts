@@ -466,5 +466,10 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "s=$(systemctl is-enabled autofs 2>/dev/null) || s=absent; [ \"$s\" = disabled -o \"$s\" = absent ] && echo ok", expect: "ok",
     harden: "systemctl disable autofs 2>/dev/null || true",
   },
+  {
+    key: "svc_abrtd", group: "服务", name: "abrt 崩溃报告禁用", desc: "disable abrtd",
+    check: "s=$(systemctl is-enabled abrtd 2>/dev/null) || s=absent; [ \"$s\" = disabled -o \"$s\" = absent ] && echo ok", expect: "ok",
+    harden: "systemctl disable abrtd 2>/dev/null || true",
+  },
   // ---- 模块 ----
 ];
