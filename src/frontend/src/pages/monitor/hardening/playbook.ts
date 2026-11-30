@@ -361,6 +361,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "stat -c %a /etc/cron.d", expect: "700",
     harden: "chmod 700 /etc/cron.d",
   },
+  {
+    key: "perm_sudoers", group: "文件", name: "sudoers 权限收敛", desc: "/etc/sudoers 440",
+    check: "stat -c %a /etc/sudoers", expect: "440",
+    harden: "chmod 440 /etc/sudoers",
+  },
   // ---- 会话 ----
   {
     key: 'tmout', group: '会话', name: '登录会话超时', desc: 'TMOUT=600（10 分钟无操作自动登出）',
