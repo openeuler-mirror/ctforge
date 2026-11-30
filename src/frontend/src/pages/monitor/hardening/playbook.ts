@@ -517,4 +517,9 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     check: "grep -qs '^blacklist udf' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
     harden: "mkdir -p /etc/modprobe.d && echo 'blacklist udf' >> /etc/modprobe.d/50-hardening-blacklist.conf",
   },
+  {
+    key: "bl_tipc", group: "模块", name: "TIPC 协议禁用", desc: "blacklist tipc",
+    check: "grep -qs '^blacklist tipc' /etc/modprobe.d/*.conf && echo ok", expect: "ok",
+    harden: "mkdir -p /etc/modprobe.d && echo 'blacklist tipc' >> /etc/modprobe.d/50-hardening-blacklist.conf",
+  },
 ];
