@@ -115,6 +115,11 @@ export const PLAYBOOK: Omit<HardItem, 'state' | 'detail'>[] = [
     harden: "sysctl -w net.ipv4.icmp_echo_ignore_broadcasts=1 && grep -q '^net.ipv4.icmp_echo_ignore_broadcasts' /etc/sysctl.conf || echo 'net.ipv4.icmp_echo_ignore_broadcasts = 1' >> /etc/sysctl.conf",
   },
 
+  {
+    key: "net_core_bpf_jit_harden", group: "网络", name: "BPF JIT 加固", desc: "net.core.bpf_jit_harden=2",
+    check: "sysctl -n net.core.bpf_jit_harden", expect: "2",
+    harden: "sysctl -w net.core.bpf_jit_harden=2 && grep -q '^net.core.bpf_jit_harden' /etc/sysctl.conf || echo 'net.core.bpf_jit_harden = 2' >> /etc/sysctl.conf",
+  },
   // ---- SSH ----
   {
     key: 'ssh_root', group: 'SSH', name: 'root 密码登录禁用', desc: 'PermitRootLogin prohibit-password',
