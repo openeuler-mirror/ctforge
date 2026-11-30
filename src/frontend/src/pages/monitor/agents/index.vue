@@ -65,6 +65,11 @@
           <span class="os-cell">{{ osDisplay(row) }}</span>
         </t-tooltip>
       </template>
+      <template #ip="{ row }">
+        <t-tooltip :content="`连接来源 ${row.source_ip || '—'}（agent 自报 ${row.ip || '—'}）`">
+          <span class="mono">{{ row.ip || '-' }}</span>
+        </t-tooltip>
+      </template>
       <template #machineid="{ row }">
         <span v-if="row.machineid" class="mono machineid" :title="row.machineid" @click.stop="copyMachineid(row)">{{ shortMachineid(row) }}</span>
         <span v-else class="dim">-</span>
