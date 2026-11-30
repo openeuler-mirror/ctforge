@@ -358,19 +358,24 @@ func (s *Store) UpdateHeartbeat(agentID string, hb *proto.HeartbeatPayload) {
 }
 
 func (s *Store) UpdateMetrics(agentID string, m *proto.MetricsPayload) {
-	s.seriesMu.Lock()
-	defer s.seriesMu.Unlock()
+	// Agent 字段在 agentsMu 下更新（与 UpdateHeartbeat/RecordNet 等同锁互斥）；
+	// 时序点在 seriesMu 下追加：两把锁各管各的，不能交叉持有
+	s.agentsMu.Lock()
 	if a, ok := s.agents[agentID]; ok {
 		a.LastMetric = m
 		a.LastSeen = time.Now()
 		a.Online = true
 	}
+	s.agentsMu.Unlock()
+
+	s.seriesMu.Lock()
 	p := MetricPoint{Timestamp: m.Timestamp, CPU: m.CPUPercent, Mem: m.MemPercent, Disk: m.DiskPercent, Load1: m.Load1}
 	arr := append(s.series[agentID], p)
 	if len(arr) > maxMetricPoints {
 		arr = arr[len(arr)-maxMetricPoints:]
 	}
 	s.series[agentID] = arr
+	s.seriesMu.Unlock()
 }
 
 // UpdateCtforgeDaemon 更新 agent 上报的 ctforged 守护进程状态
