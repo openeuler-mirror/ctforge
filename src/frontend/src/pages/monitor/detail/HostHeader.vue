@@ -28,6 +28,10 @@
         </div>
       </div>
       <div class="hero-actions">
+        <t-button variant="outline" theme="default" size="small" @click="goBackToList">
+          <template #icon><t-icon name="chevron-left" /></template>
+          返回列表
+        </t-button>
         <t-button v-if="canUpgrade" theme="success" variant="outline" size="small" @click="emit('upgrade')">升级</t-button>
         <t-button v-if="canUpgrade" theme="danger" variant="outline" size="small" @click="emit('uninstall')">卸载</t-button>
         <t-button variant="outline" size="small" @click="emit('remark')">备注</t-button>
@@ -102,6 +106,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
+import { useRouter } from 'vue-router';
 
 import type { Agent } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
@@ -126,6 +131,12 @@ const emit = defineEmits<{
 }>();
 
 const canUpgrade = hasPerm('agent.upgrade');
+
+const router = useRouter();
+/** 回主机列表：固定跳转而非 history.back，直达链接打开时也可返回 */
+function goBackToList() {
+  router.push('/monitor/agents');
+}
 
 const hostName = computed(() =>
   props.agent?.remark || props.agent?.hostname || props.fallbackName || shortId(props.agent?.agent_id)
