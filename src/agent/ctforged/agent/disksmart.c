@@ -289,6 +289,12 @@ static void extract_smart(ds_disk *d) {
             char *b64 = ctc_base64_encode(buf512, 512);
             if (b64) { snprintf(d->smart_raw, sizeof(d->smart_raw), "%s", b64); free(b64); }
             snprintf(d->smart_format, sizeof(d->smart_format), "ata_smart");
+            /* 整体健康位：RETURN STATUS（原始字节，服务端判定） */
+            unsigned char mid = 0, high = 0;
+            if (ata_pt16_return_status(fd, &mid, &high, err, sizeof(err)) == 0) {
+                d->status_mid = mid;
+                d->status_high = high;
+            }
         } else {
             snprintf(d->smart_error, sizeof(d->smart_error), "%s", err);
         }
