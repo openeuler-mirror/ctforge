@@ -268,7 +268,9 @@ import { hasPerm } from '@/utils/auth';
 import { fileAction, listAgents, listFiles, readFile, writeFile, readFileText, saveFileText, type FileEntry } from '@/api/agent';
 
 const route = useRoute();
-const currentAgent = ref<string>((route.query.agent as string) || '');
+// 嵌入主机详情功能视图时由 agentId 指定目标主机（优先于 ?agent=）
+const props = defineProps<{ agentId?: string }>();
+const currentAgent = ref<string>(props.agentId || (route.query.agent as string) || '');
 const agents = ref<{ label: string; value: string }[]>([]);
 const loadingAgents = ref(false);
 

@@ -1,5 +1,5 @@
 <template>
-  <div class="term-page">
+  <div class="term-page" :class="{ embedded: props.embedded }">
     <!-- 顶部工具栏 -->
     <div class="term-toolbar">
       <t-button theme="primary" size="small" @click="() => addTab()">+ 新建标签</t-button>
@@ -446,6 +446,8 @@ interface SuspendedItem {
 }
 
 const route = useRoute();
+// 嵌入主机详情功能视图时：agentId 指定目标主机，embedded 收缩整页高度
+const props = defineProps<{ agentId?: string; embedded?: boolean }>();
 const agents = ref<{ label: string; value: string }[]>([]);
 const loadingAgents = ref(false);
 const layout = ref<'1' | '2v' | '2h' | '4'>('1'); // 默认单屏
@@ -1974,9 +1976,9 @@ onMounted(async () => {
   window.addEventListener('click', hideTfCtxMenu);
   await loadAgents();
   fetchSuspended();
-  // 默认自动打开一个终端标签
+  // 默认自动打开一个终端标签（详情页嵌入 > ?agent= 直达 > 第一台在线主机）
   if (tabs.value.length === 0) {
-    const defaultAgent = (route.query.agent as string) || agents.value[0]?.value || '';
+    const defaultAgent = props.agentId || (route.query.agent as string) || agents.value[0]?.value || '';
     if (defaultAgent) {
     addTab(defaultAgent);
     // 单窗格模式默认聚焦第一个
@@ -2012,6 +2014,10 @@ onUnmounted(() => {
   flex-direction: column;
   height: calc(100vh - 110px);
   background: var(--td-bg-color-page);
+}
+/* 嵌入主机详情功能视图：多让出返回栏与页面内边距 */
+.term-page.embedded {
+  height: calc(100vh - 190px);
 }
 .term-page:fullscreen {
   height: 100vh;
