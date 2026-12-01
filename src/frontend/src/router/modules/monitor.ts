@@ -9,13 +9,10 @@ import {
   LockOnIcon,
   NotificationIcon,
   RootListIcon,
-  SearchIcon,
   ServerIcon,
   UploadIcon,
   SettingIcon,
-  LayersIcon,
   TaskIcon,
-  ToolsIcon,
   UsergroupIcon,
   UserCircleIcon,
 } from 'tdesign-icons-vue-next';
@@ -203,33 +200,43 @@ export default [
     ],
   },
   {
+    // 安全加固已全部并入主机详情功能视图；本组隐藏，
+    // 仅保留旧链接（/hardening/xxx?agent=）到详情页对应视图的跳转
     path: '/hardening',
     component: LAYOUT,
     redirect: '/hardening/ctforge',
     name: 'hardening',
     meta: {
       title: { zh_CN: '安全加固', en_US: 'Hardening' },
-      icon: shallowRef(SecuredIcon),
-      orderNo: 3,
+      hidden: true,
     },
     children: [
       {
         path: 'ctforge',
         name: 'HardeningCtforge',
-        component: () => import('@/pages/monitor/ctforge/index.vue'),
-        meta: { title: { zh_CN: '入侵检测', en_US: 'Intrusion Detection'}, perm: 'agent.view', icon: shallowRef(LayersIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'intrusion' },
+        }),
+        meta: { title: { zh_CN: '入侵检测', en_US: 'Intrusion Detection' }, hidden: true },
       },
       {
         path: 'host-hardening',
         name: 'HardeningHost',
-        component: () => import('@/pages/monitor/hardening/index.vue'),
-        meta: { title: { zh_CN: '主机加固', en_US: 'Host Hardening'}, perm: 'agent.cmd.exec', icon: shallowRef(ToolsIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'hardening' },
+        }),
+        meta: { title: { zh_CN: '主机加固', en_US: 'Host Hardening' }, hidden: true },
       },
       {
         path: 'custom-scan',
         name: 'HardeningCustomScan',
-        component: () => import('@/pages/monitor/hardening/custom.vue'),
-        meta: { title: { zh_CN: '自定义扫描', en_US: 'Custom Scan'}, perm: 'agent.cmd.exec', icon: shallowRef(SearchIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'scan' },
+        }),
+        meta: { title: { zh_CN: '自定义扫描', en_US: 'Custom Scan' }, hidden: true },
       },
     ],
   },
