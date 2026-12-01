@@ -84,6 +84,75 @@ func enrichNVMe(v *DiskView, d proto.DiskSmartRaw) {
 	}
 }
 
+func enrichATA(v *DiskView, d proto.DiskSmartRaw) {
+	// IDENTIFY：补全 sysfs 缺失的型号/序列号/固件
+	if idRaw, err := DecodeBase64(d.IdentifyRaw); err == nil {
+		if id, err := ParseATAIdentify(idRaw); err == nil {
+			v.ATAIdentify = id
+			if id.Model != "" {
+				v.Model = id.Model
+			}
+			if id.Serial != "" {
+				v.Serial = id.Serial
+			}
+			if id.Firmware != "" {
+				v.Firmware = id.Firmware
+			}
+		}
+	}
+
+	raw, err := DecodeBase64(d.SmartRaw)
+	if err != nil {
+		v.Health = HealthUnknown
+		v.Reasons = append(v.Reasons, "SMART 数据解码失败")
+		return
+	}
+	attrs, err := ParseATASmart(raw)
+	if err != nil {
+		v.Health = HealthUnknown
+		v.Reasons = append(v.Reasons, err.Error())
+		return
+	}
+	v.ATAAttrs = attrs
+
+	// 整体阈值状态（SMART RETURN STATUS 原始字节判定）
+	v.AtaThreshold = AtaThresholdStatus(d.AtaStatusMid, d.AtaStatusHigh)
+	v.Health = HealthOK
+
+	// 关键属性告警：重分配 / 待定 / 离线不可纠正 / 未纠正错误上报等
+	for _, a := range attrs {
+		if !a.Warn || a.Raw == 0 {
+			continue
+		}
+		v.Health = downgrade(v.Health, HealthWarn)
+		v.Reasons = append(v.Reasons, fmt.Sprintf("%s (ID %d) = %d", a.Name, a.ID, a.Raw))
+	}
+	// 接口 CRC 错误单独提示（多为线缆/接触问题）
+	for _, a := range attrs {
+		if a.ID == 199 && a.Raw > 100 {
+			v.Health = downgrade(v.Health, HealthWarn)
+			v.Reasons = append(v.Reasons, fmt.Sprintf("UDMA_CRC_Error_Count = %d（检查数据线/接口）", a.Raw))
+		}
+	}
+
+	switch v.AtaThreshold {
+	case "exceeded":
+		v.Health = HealthFail
+		v.Reasons = append(v.Reasons, "SMART 整体阈值已超出（RETURN STATUS C2/4F）")
+	case "passed":
+		if len(v.Reasons) == 0 {
+			v.Reasons = append(v.Reasons, "SMART 自检通过，阈值未超出")
+		}
+	default:
+		// RETURN STATUS 不可用时仅按属性判定
+		if len(v.Reasons) == 0 {
+			v.Reasons = append(v.Reasons, "整体阈值状态不可用，按关键属性判定")
+		} else {
+			v.Reasons = append(v.Reasons, "整体阈值状态不可用")
+		}
+	}
+}
+
 func unsupportedReason(transport string) string {
 	switch transport {
 	case "virtio":
