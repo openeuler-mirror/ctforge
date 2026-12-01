@@ -66,6 +66,9 @@ func (s *Server) handleDeployScript(w http.ResponseWriter, r *http.Request) {
 		p.Fingerprint = s.deploy.Fingerprint
 		p.DiscoverPort = s.deploy.DiscoverPort
 		p.ServerID = s.deploy.ServerID
+		// 服务端 agent 通道开启 TLS 时，脚本随之下发 use_tls=1：
+		// 指纹已嵌入脚本，agent 才会走 TLS 并 pinning（此前写死 false，指纹成死数据）
+		p.UseTLS = s.deploy.UseTLS
 	}
 	script := deploy.GenScript(p)
 	ok(w, map[string]any{
@@ -219,14 +222,17 @@ func (s *Server) handleDeployScriptRaw(w http.ResponseWriter, r *http.Request) {
 	p := &deploy.ScriptParams{
 		ServerHost: host, ServerIPs: buildServerIPs(host, enumerateServerIPs()),
 		ServerPort:   s.deployPort(),
+		RegKey:       s.regKey(), // 注册令牌无条件注入（与鉴权版一致），不依赖 deploy 是否初始化
 		DiscoverPort: 9001, UseTLS: false,
 		Payloads: s.listPayloads(),
 	}
 	if s.deploy != nil {
-		p.RegKey = s.regKey()
 		p.Fingerprint = s.deploy.Fingerprint
 		p.ServerID = s.deploy.ServerID
 		p.DiscoverPort = s.deploy.DiscoverPort
+		// 服务端 agent 通道开启 TLS 时，脚本随之下发 use_tls=1：
+		// 指纹已嵌入脚本，agent 才会走 TLS 并 pinning（此前写死 false，指纹成死数据）
+		p.UseTLS = s.deploy.UseTLS
 	}
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
