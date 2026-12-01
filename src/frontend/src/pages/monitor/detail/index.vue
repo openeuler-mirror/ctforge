@@ -78,7 +78,6 @@
               <div class="func-body">
                 <div class="func-name">
                   {{ f.label }}
-                  <span v-if="f.external" class="func-badge">新标签页</span>
                 </div>
                 <div class="func-desc">{{ f.desc }}</div>
               </div>
@@ -116,13 +115,16 @@
         <SysUsersPanel v-else-if="view === 'sysusers'" :agent-id="query.agent" />
         <ExecPanel v-else-if="view === 'exec'" :agent-id="query.agent" />
         <ConfigPanel v-else-if="view === 'config'" :agent-id="query.agent" />
+        <!-- 终端/文件管理：多窗格全屏应用，页内按需加载嵌入 -->
+        <TerminalApp v-else-if="view === 'terminal'" :agent-id="query.agent" embedded />
+        <FilesApp v-else-if="view === 'files'" :agent-id="query.agent" />
       </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -141,6 +143,9 @@ import PortFwdPanel from './PortFwdPanel.vue';
 import ServicesPanel from './ServicesPanel.vue';
 import SysUsersPanel from './SysUsersPanel.vue';
 import SyslogPanel from './SyslogPanel.vue';
+// 终端/文件管理体量大，按需加载
+const TerminalApp = defineAsyncComponent(() => import('../terminal/index.vue'));
+const FilesApp = defineAsyncComponent(() => import('../files/index.vue'));
 
 const route = useRoute();
 const router = useRouter();
@@ -156,7 +161,6 @@ interface FuncItem {
   desc: string;
   icon: string;
   perm?: string;
-  external?: boolean;
 }
 const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
   {
@@ -178,9 +182,8 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
   {
     title: '运维',
     items: [
-      // 终端/文件管理是多窗格全屏应用，新标签页打开（其余功能页内切换）
-      { value: 'terminal', label: '远程终端', desc: 'xterm 全双工持久会话、多标签', icon: 'terminal', perm: 'agent.terminal', external: true },
-      { value: 'files', label: '文件管理', desc: '浏览/上传/下载/删除/重命名', icon: 'folder-open', perm: 'agent.file.view', external: true },
+      { value: 'terminal', label: '远程终端', desc: 'xterm 全双工持久会话、多标签', icon: 'terminal', perm: 'agent.terminal' },
+      { value: 'files', label: '文件管理', desc: '浏览/上传/下载/删除/重命名', icon: 'folder-open', perm: 'agent.file.view' },
       { value: 'services', label: '系统服务', desc: 'systemd unit 启停/过滤', icon: 'desktop', perm: 'agent.service' },
       { value: 'packages', label: '软件包更新', desc: '检查更新、升级、更新历史', icon: 'app', perm: 'agent.pkg' },
       { value: 'docker', label: 'Docker', desc: '容器/镜像/Compose/日志', icon: 'layers', perm: 'agent.view' },
@@ -208,10 +211,6 @@ const viewTitle = computed(() => {
 });
 
 function enterView(f: FuncItem) {
-  if (f.external) {
-    openExternal(f.value === 'terminal' ? '/ops/terminal' : '/ops/files');
-    return;
-  }
   view.value = f.value;
   router.replace({ query: { ...route.query, view: f.value, tab: undefined } });
 }
@@ -219,15 +218,6 @@ function enterView(f: FuncItem) {
 function goHome() {
   view.value = 'home';
   router.replace({ query: { ...route.query, view: undefined, tab: undefined } });
-}
-
-/** 全屏应用（终端/文件管理）新标签页打开，带 agent 预选 */
-function openExternal(path: string) {
-  if (!agent.value?.online) {
-    MessagePlugin.warning('主机离线');
-    return;
-  }
-  window.open(`${path}?agent=${encodeURIComponent(query.value.agent)}`, '_blank');
 }
 
 // 动作按钮权限：改IP 属配置变更（agent.file.edit）；升级/卸载需 agent.upgrade
@@ -401,15 +391,6 @@ onUnmounted(() => window.clearInterval(timer));
   font-size: 14px;
   font-weight: 600;
   color: var(--td-text-color-primary);
-}
-.func-badge {
-  font-size: 10px;
-  font-weight: 400;
-  color: var(--td-brand-color);
-  background: var(--td-brand-color-light);
-  border-radius: 8px;
-  padding: 1px 6px;
-  margin-left: 6px;
 }
 .func-desc {
   font-size: 12px;
