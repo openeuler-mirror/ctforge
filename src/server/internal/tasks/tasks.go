@@ -175,6 +175,10 @@ func (m *Manager) Update(id string, patch *Task) error {
 		old.Cron = patch.Cron
 		if next, err := NextRun(patch.Cron, time.Now()); err == nil {
 			old.NextRunAt = next.UnixMilli()
+		} else {
+			// 不可达 cron：清零，不沿用旧表达式的过期 NextRunAt
+			//（否则到期后进入 tick 的重复触发）
+			old.NextRunAt = 0
 		}
 	}
 	if patch.Command != "" {
@@ -243,13 +247,22 @@ func (m *Manager) tick(now time.Time) {
 
 	for _, t := range due {
 		// 更新下次执行时间（先更新避免重复触发）
-		if next, err := NextRun(t.Cron, now); err == nil {
-			m.mu.Lock()
-			if cur, ok := m.tasks[t.ID]; ok {
+		next, err := NextRun(t.Cron, now)
+		m.mu.Lock()
+		if cur, ok := m.tasks[t.ID]; ok {
+			if err == nil {
 				cur.NextRunAt = next.UnixMilli()
+			} else {
+				// 不可达 cron（如 "0 0 31 2 *"，或下次命中落在 366 天
+				// 搜索窗外的闰年任务）：保留旧值的话它已到期，之后每个
+				// 30s tick 都会再次到期——任务被无限重触发。清零并持久化
+				// （尽力而为）：本次到期照常执行一次，之后停摆，直到
+				// 管理员修改表达式。
+				cur.NextRunAt = 0
+				_ = m.save()
 			}
-			m.mu.Unlock()
 		}
+		m.mu.Unlock()
 		go m.execute(t)
 	}
 }
