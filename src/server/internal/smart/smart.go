@@ -63,3 +63,18 @@ type ATAIdentify struct {
 	// word 217=0（或 1）表示非旋转介质；word 219 为其扩展
 	IsSSD bool `json:"is_ssd,omitempty"`
 }
+
+// Detail 结构化健康详情（按通道二选一填充）。
+type Detail struct {
+	// NVMe SMART/Health Log
+	NVMe *NVMeHealth `json:"nvme,omitempty"`
+	// ATA IDENTIFY DEVICE
+	ATAIdentify *ATAIdentify `json:"ata_identify,omitempty"`
+	// ATA SMART 属性表
+	ATAAttrs []Attr `json:"ata_attrs,omitempty"`
+	// ATA SMART RETURN STATUS 判定（阈值是否越过）
+	AtaThreshold string `json:"ata_threshold,omitempty"` // passed / exceeded / ""
+	// 整体健康结论与依据说明
+	Health  Health `json:"health"`
+	Reasons []string `json:"reasons,omitempty"`
+}
