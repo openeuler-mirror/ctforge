@@ -270,5 +270,30 @@ static void extract_smart(ds_disk *d) {
         return;
     }
 
+    if (!strcmp(d->transport, "sata")) {
+        char err[160] = "";
+        int fd = open(d->device, O_RDONLY | O_NONBLOCK);
+        if (fd < 0) {
+            snprintf(d->smart_error, sizeof(d->smart_error), "open %s: %s", d->device, strerror(errno));
+            return;
+        }
+        /* IDENTIFY DEVICE(0xEC)：型号/序列号/固件等由服务端解析 */
+        memset(buf512, 0, sizeof(buf512));
+        if (ata_pt16_pio_read(fd, 0x00, 0, 0, 0, 0x00, 0xEC, buf512, err, sizeof(err)) == 0) {
+            char *b64 = ctc_base64_encode(buf512, 512);
+            if (b64) { snprintf(d->identify_raw, sizeof(d->identify_raw), "%s", b64); free(b64); }
+        }
+        /* SMART READ DATA(0xB0/D0，LBA_MID=0x4F LBA_HIGH=0xC2) */
+        memset(buf512, 0, sizeof(buf512));
+        if (ata_pt16_pio_read(fd, 0xD0, 0x00, 0x4F, 0xC2, 0x00, 0xB0, buf512, err, sizeof(err)) == 0) {
+            char *b64 = ctc_base64_encode(buf512, 512);
+            if (b64) { snprintf(d->smart_raw, sizeof(d->smart_raw), "%s", b64); free(b64); }
+            snprintf(d->smart_format, sizeof(d->smart_format), "ata_smart");
+        } else {
+            snprintf(d->smart_error, sizeof(d->smart_error), "%s", err);
+        }
+        close(fd);
+        return;
+    }
     /* virtio/usb/其他：无直读通道，smart_format 留空 */
 }
