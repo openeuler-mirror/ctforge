@@ -179,3 +179,20 @@ static int nvme_ctrl_from_block(const char *blk, char *out, size_t outsz) {
     snprintf(out, outsz, "/dev/%.*s", (int)i, blk);
     return 0;
 }
+
+/* ctrl：控制器字符设备（如 /dev/nvme0）；out512：512 字节健康日志 */
+static int nvme_health_raw(const char *ctrl, unsigned char *out512) {
+    int fd = open(ctrl, O_RDONLY);
+    if (fd < 0) return -1;
+    struct nvme_admin_cmd c;
+    memset(&c, 0, sizeof(c));
+    c.opcode = 0x02;            /* NVME_ADMIN_GET_LOG_PAGE */
+    c.nsid = 0xFFFFFFFF;        /* SMART/Health 为控制器级日志 */
+    c.addr = (unsigned long)out512;
+    c.data_len = 512;
+    c.cdw10 = ((512 / 4 - 1) << 16) | 0x02; /* NUMD | LID=0x02 */
+    c.timeout_ms = 5000;
+    int rc = ioctl(fd, NVME_IOCTL_ADMIN_CMD, &c) < 0 ? -2 : 0;
+    close(fd);
+    return rc;
+}
