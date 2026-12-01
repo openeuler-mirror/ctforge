@@ -573,6 +573,62 @@ func (s *Server) handleDiskSmart(w http.ResponseWriter, r *http.Request, id stri
 	ok(w, map[string]any{"disks": disks, "collected_at": result.CollectedAt})
 }
 
+// GET /api/agents/{id}/login-log
+// 登录历史：agent 解析 wtmp（成功登录）/ btmp（失败尝试），最近在前。
+func (s *Server) handleLoginLog(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
+		return
+	}
+	ac, online := s.agent.Get(id)
+	if !online {
+		fail(w, http.StatusBadGateway, 50201, "agent offline")
+		return
+	}
+	resp, err := ac.Request(proto.MsgLoginLog, "", nil, 15*time.Second)
+	if err != nil {
+		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
+		return
+	}
+	var res proto.LoginLogResult
+	if err := proto.DecodePayload(resp, &res); err != nil {
+		fail(w, http.StatusInternalServerError, 50001, err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+// GET /api/agents/{id}/reboot-log
+// 重启历史：开机/关机配对与当前开机状态，agent 从 wtmp 与 procfs 得出。
+func (s *Server) handleRebootLog(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
+		return
+	}
+	ac, online := s.agent.Get(id)
+	if !online {
+		fail(w, http.StatusBadGateway, 50201, "agent offline")
+		return
+	}
+	resp, err := ac.Request(proto.MsgRebootLog, "", nil, 15*time.Second)
+	if err != nil {
+		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
+		return
+	}
+	var res proto.RebootLogResult
+	if err := proto.DecodePayload(resp, &res); err != nil {
+		fail(w, http.StatusInternalServerError, 50001, err.Error())
+		return
+	}
+	ok(w, res)
+}
+
 // ==================== 统计 ====================
 
 // GET /api/stats/overview
