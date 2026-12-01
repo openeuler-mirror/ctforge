@@ -30,8 +30,9 @@
     <!-- 新建转发 -->
     <t-dialog v-model:visible="showCreate" header="新建端口转发" width="560px" :on-confirm="doCreate" :confirm-btn="{ loading: saving }">
       <t-form :data="form" label-width="110px">
-        <t-form-item label="目标主机">
-          <t-select v-model="form.agent_id" :options="agentOptions" placeholder="选择客户端" :disabled="!!props.agentId" />
+        <!-- 嵌入详情页时主机已绑定（form 预选），不再显示目标主机下拉 -->
+        <t-form-item v-if="!props.agentId" label="目标主机">
+          <t-select v-model="form.agent_id" :options="agentOptions" placeholder="选择客户端" />
         </t-form-item>
         <t-form-item label="客户端端口">
           <t-input-number v-model="form.local_port" :min="1" :max="65535" placeholder="客户端上要访问的端口，如 3306" />
@@ -91,6 +92,8 @@ const columns: PrimaryTableCol[] = [
 ];
 
 async function loadAgents() {
+  // 嵌入详情页时主机已绑定，无需主机列表（下拉不渲染）
+  if (props.agentId) return;
   const list = await listAgents();
   agents.value = list
     .filter((a) => a.online && a.approval === 'approved')
