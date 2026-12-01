@@ -282,9 +282,10 @@ void ctc_sysinfo(char *os_version, size_t os_sz, char *kernel, size_t k_sz);
 /* 卸载：需服务端批准。返回 0=已批准可卸载，1=未批准，-1=连不上服务端 */
 int ctc_uninstall_request(ctc_config *cfg);
 
-/* 硬件信息 / 磁盘 IO */
+/* 硬件信息 / 磁盘 IO / 磁盘 SMART（原始数据上报，服务端解析） */
 char *ctc_hardware_json(void);
 char *ctc_disk_io_json(void);
+char *ctc_disk_smart_json(void);
 
 /* 端口转发：服务端要求把本机某端口流量转发到服务端 */
 int  ctc_pf_open(int sock, const char *forward_id, const char *target_host, int target_port,
