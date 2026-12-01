@@ -629,6 +629,60 @@ func (s *Server) handleRebootLog(w http.ResponseWriter, r *http.Request, id stri
 	ok(w, res)
 }
 
+// 通用：无参数日志视图转发（认证/内核/定时任务/软件包同型面板）
+func handleAgentLog[T any](s *Server, w http.ResponseWriter, r *http.Request, id string, msg string, res *T) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
+		return
+	}
+	ac, online := s.agent.Get(id)
+	if !online {
+		fail(w, http.StatusBadGateway, 50201, "agent offline")
+		return
+	}
+	resp, err := ac.Request(msg, "", nil, 15*time.Second)
+	if err != nil {
+		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
+		return
+	}
+	if err := proto.DecodePayload(resp, res); err != nil {
+		fail(w, http.StatusInternalServerError, 50001, err.Error())
+		return
+	}
+	ok(w, res)
+}
+
+// GET /api/agents/{id}/auth-log
+// 认证事件：sudo/su/SSH 成功失败与无效用户、会话开启关闭，agent 解析 auth.log/secure。
+func (s *Server) handleAuthLog(w http.ResponseWriter, r *http.Request, id string) {
+	var res proto.AuthLogResult
+	handleAgentLog(s, w, r, id, proto.MsgAuthLog, &res)
+}
+
+// GET /api/agents/{id}/kernel-log
+// 内核日志：环形缓冲最近事件（级别+墙钟时间）。
+func (s *Server) handleKernelLog(w http.ResponseWriter, r *http.Request, id string) {
+	var res proto.KernelLogResult
+	handleAgentLog(s, w, r, id, proto.MsgKernelLog, &res)
+}
+
+// GET /api/agents/{id}/cron-log
+// 定时任务：cron 执行记录（用户+命令）。
+func (s *Server) handleCronLog(w http.ResponseWriter, r *http.Request, id string) {
+	var res proto.CronLogResult
+	handleAgentLog(s, w, r, id, proto.MsgCronLog, &res)
+}
+
+// GET /api/agents/{id}/pkg-log
+// 软件包流水：安装/升级/卸载（dpkg.log/yum.log）。
+func (s *Server) handlePkgLog(w http.ResponseWriter, r *http.Request, id string) {
+	var res proto.PkgLogResult
+	handleAgentLog(s, w, r, id, proto.MsgPkgLog, &res)
+}
+
 // ==================== 统计 ====================
 
 // GET /api/stats/overview
