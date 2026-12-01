@@ -697,6 +697,12 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 	if sessID == "" {
 		return false
 	}
+	// 接管前停掉注册会话的输出泵（网页 attach 启动的）：
+	// agent 输出通道是单实例，SSH 泵与注册泵并存会把输出块随机瓜分
+	if ts := httpapi.GetTermRegistry().Session(sessID); ts != nil {
+		ts.StopPump()
+		sess.registryTS = ts // resume 期间输出续写回放缓冲，之后网页回放完整
+	}
 	// 从 termRegistry 拿会话，重新 OpenTerm 复用同一 session id（agent 侧 pty 还在）
 	conn, online := s.agentSrv.Get(sess.agentID)
 	if !online {
@@ -745,6 +751,11 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 					return
 				}
 				sess.termCh.Write(data)
+				// 续写注册会话的回放缓冲：resume 期间的输出之后网页回放可见
+				// （appendOutput 附带推送给仍附着着的网页 ws）
+				if sess.registryTS != nil {
+					sess.registryTS.AppendOutput(data)
+				}
 			}
 		}
 	}()
@@ -785,6 +796,9 @@ func (s *Server) connectAgent(sess *Session, agent *store.Agent) error {
 	// 生成终端会话 ID
 	sess.termSess = fmt.Sprintf("ssh-%s-%s", sess.sid, agent.AgentID)
 	sess.agentID = agent.AgentID
+	// 每次连接都是全新会话：清掉上次 resume 残留的注册指针，
+	// 防止断线/exit 挂起臂误复用旧会话（旧会话被 SetSuspended 而新会话不注册）
+	sess.registryTS = nil
 
 	// 打开终端（80x24）
 	outCh, err := conn.OpenTerm(sess.termSess, 120, 32)

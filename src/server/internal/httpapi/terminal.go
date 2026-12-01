@@ -35,10 +35,11 @@ type TermSession struct {
 
 	mu        sync.Mutex
 	ws        *websocket.Conn
-	buffer    []byte // 输出回放缓冲（上限 256KB）
-	suspended bool   // 挂起：WS 断开后保留会话
-	pumping   bool   // 输出泵是否运行中
-	remark    string // 用户备注名（suspend 消息传入，恢复时显示）
+	buffer    []byte        // 输出回放缓冲（上限 256KB）
+	suspended bool          // 挂起：WS 断开后保留会话
+	pumping   bool          // 输出泵是否运行中
+	pumpDone  chan struct{} // 输出泵停止信号（SSH resume 接管时停泵，避免双消费者瓜分输出）
+	remark    string        // 用户备注名（suspend 消息传入，恢复时显示）
 	closed    bool
 	cols      int
 	rows      int
@@ -194,8 +195,10 @@ func (s *TermSession) HasPump() bool {
 	return s.pumping
 }
 
-// StartPump 网页 attach 时接管输出泵（SSH 会话恢复场景）
-func (s *TermSession) StartPump(writeWS func([]byte)) {
+// StartPump 启动输出泵：消费 agent 输出通道 → 写回放缓冲（appendOutput 附带实时推送当前 ws）。
+// attach 前调用；SSH 网关 resume 接管同一通道前调用 StopPump 停泵——
+// agent 输出通道是单实例，两个消费者会把输出块随机瓜分。
+func (s *TermSession) StartPump() {
 	s.mu.Lock()
 	if s.pumping || s.sshOut == nil {
 		s.mu.Unlock()
@@ -203,21 +206,43 @@ func (s *TermSession) StartPump(writeWS func([]byte)) {
 	}
 	s.pumping = true
 	ch := s.sshOut
+	done := make(chan struct{})
+	s.pumpDone = done
 	s.mu.Unlock()
 	go func() {
-		for data := range ch {
-			s.appendOutput(data)
-		}
-		s.mu.Lock()
-		s.pumping = false
-		s.closed = true
-		w := s.ws
-		s.mu.Unlock()
-		if w != nil {
-			_ = w.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "session ended"))
-			_ = w.Close()
+		for {
+			select {
+			case <-done:
+				// 被接管停泵：会话与缓冲保留，不标记 closed
+				return
+			case data, ok := <-ch:
+				if !ok {
+					s.mu.Lock()
+					s.pumping = false
+					s.closed = true
+					w := s.ws
+					s.mu.Unlock()
+					if w != nil {
+						_ = w.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "session ended"))
+						_ = w.Close()
+					}
+					return
+				}
+				s.appendOutput(data)
+			}
 		}
 	}()
+}
+
+// StopPump 停止输出泵（SSH resume 接管时调用）。幂等：泵未运行时为空操作。
+func (s *TermSession) StopPump() {
+	s.mu.Lock()
+	if s.pumpDone != nil {
+		close(s.pumpDone)
+		s.pumpDone = nil
+	}
+	s.pumping = false
+	s.mu.Unlock()
 }
 
 // AppendOutput 写入输出缓冲（SSH 网关输出转发用，恢复时可回放历史输出）
@@ -251,6 +276,11 @@ func (r *termRegistry) Remove(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.sessions, id)
+}
+
+// Session 按 ID 返回终端会话（SSH 网关 resume 接管时停泵/续写缓冲用）
+func (r *termRegistry) Session(id string) *TermSession {
+	return r.get(id)
 }
 
 // IsAlive 检测会话是否存活（agent 在线 + 会话未关闭）
@@ -349,9 +379,7 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 			}
 			// SSH 会话（sshOut 非空）attach 前启动输出泵：接管 agent 输出写入 buffer，
 			// 网页恢复后能收到挂起期间的历史输出（回放）+ 实时输出
-			if !existing.HasPump() {
-				existing.StartPump(func(data []byte) {})
-			}
+			existing.StartPump()
 			s.attach(existing, ws, suspend)
 			return
 		}
@@ -391,25 +419,10 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	ts.ac = &termAgentAdapter{ac: ac}
 	termReg.add(ts)
 
-	// agent → 会话缓冲
-	go func() {
-		for data := range outCh {
-			raw, derr := base64.StdEncoding.DecodeString(string(data))
-			if derr != nil {
-				raw = data
-			}
-			ts.appendOutput(raw)
-		}
-		// agent 侧结束
-		ts.mu.Lock()
-		ts.closed = true
-		w := ts.ws
-		ts.mu.Unlock()
-		if w != nil {
-			_ = w.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "session ended"))
-			_ = w.Close()
-		}
-	}()
+	// 输出泵：agent 输出 → 回放缓冲（appendOutput 附带实时推送当前 ws）。
+	// 统一走 StartPump：SSH resume 接管会话时可 StopPump，避免双消费者瓜分输出
+	ts.sshOut = outCh
+	ts.StartPump()
 
 	// 先告知前端 session_id
 	_ = ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"session","session_id":"`+sessionID+`"}`))
