@@ -8,7 +8,6 @@
         :fallback-name="query.hostname"
         @refresh="fetchAgent"
         @remark="onSetRemark"
-        @change-ip="onChangeIP"
         @upgrade="onRemoteUpgrade"
         @uninstall="onRemoteUninstall"
       />
@@ -215,25 +214,6 @@ async function onSetRemark() {
     fetchAgent();
   } catch (e: any) {
     MessagePlugin.error(e.message || '设置备注失败');
-  }
-}
-
-/** 修改服务端 IP */
-async function onChangeIP() {
-  const curIP = agent.value?.ip || '';
-  const newIP = window.prompt(
-    `修改服务端 IP\n当前 IP：${curIP}\n输入新的服务端地址：`,
-    curIP,
-  );
-  if (!newIP || newIP === curIP) return;
-  try {
-    await http.post(`/agents/${query.value.agent}/server-ip`, {
-      server_host: newIP.trim(),
-      server_port: 9000,
-    });
-    MessagePlugin.success(`已通知客户端切换到 ${newIP.trim()}，重连后生效`);
-  } catch (e: any) {
-    MessagePlugin.error(e.message || '操作失败');
   }
 }
 
