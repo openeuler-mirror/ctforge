@@ -111,3 +111,58 @@ static int ata_pt16_pio_read(int fd, unsigned char feat, unsigned char lba_lo,
     }
     return 0;
 }
+
+/* Non-Data + CK_COND：SMART RETURN STATUS，从 sense 的
+ * ATA RETURN 描述符(0x09)取回 LBA_MID/HIGH 原始字节。
+ * 判定规则（是否越过阈值）由服务端解释。 */
+static int ata_pt16_return_status(int fd, unsigned char *mid, unsigned char *high,
+                                  char *errbuf, size_t errsz) {
+    unsigned char cdb[16] = {0};
+    cdb[0] = 0x85;
+    cdb[1] = 0x06;   /* PROTOCOL: Non-Data (3<<1) */
+    cdb[2] = 0x20;   /* T_LENGTH=0, CK_COND=1 */
+    cdb[4] = 0xDA;   /* SMART RETURN STATUS (FEATURES) */
+    cdb[10] = 0x4F; cdb[12] = 0xC2;  /* SMART LBA_MID/HIGH 签名 */
+    cdb[13] = 0x00; cdb[14] = 0xB0;  /* device | SMART */
+
+    unsigned char sense[128] = {0};
+    sg_io_hdr_t io;
+    memset(&io, 0, sizeof(io));
+    io.interface_id = 'S';
+    io.cmd_len = 16;
+    io.mx_sb_len = sizeof(sense);
+    io.dxfer_direction = SG_DXFER_NONE;
+    io.cmdp = cdb;
+    io.sbp = sense;
+    io.timeout = 5000;
+    if (ioctl(fd, SG_IO, &io) < 0) {
+        snprintf(errbuf, errsz, "SG_IO: %s", strerror(errno));
+        return -1;
+    }
+    /* CK_COND 下正常完成：status=0x02（CHECK CONDITION），sense 为
+     * current 格式(0x72/0x73)且 sense key ∈ {NO_SENSE, RECOVERED} */
+    if (io.sb_len_wr < 8 || (sense[0] != 0x72 && sense[0] != 0x73) || sense[1] > 1) {
+        snprintf(errbuf, errsz, "return status sense invalid (st=0x%02x key=0x%02x)",
+                 io.status, sense[1]);
+        return -3;
+    }
+    /* 描述符区从 offset 8 起：[type, len, data...]；找 0x09 ATA RETURN。
+     * 数据块 12 字节（SAT）：[extend, error, res, res, lba_low(7:0),
+     * lba_mid(15:8), lba_high(7:0), lba_mid(7:0), lba_low(15:8),
+     * lba_high(15:8)... 布局以 smartctl -r ioctl 的 sense dump 为准：
+     * d[7]=LBA_MID(7:0)、d[9]=LBA_HIGH(7:0)、d[10]=device、d[11]=status
+     * （已在真实盘上验证：LM=0x4F / LH=0xC2 / DEV=0x40 / STS=0x50） */
+    size_t off = 8;
+    while (off + 1 < io.sb_len_wr) {
+        unsigned char t = sense[off], l = sense[off + 1];
+        if (t == 0x09 && l >= 12 && off + 2 + l <= io.sb_len_wr) {
+            const unsigned char *d = sense + off + 2;
+            *mid = d[7];   /* LBA_MID (7:0) */
+            *high = d[9];  /* LBA_HIGH (7:0) */
+            return 0;
+        }
+        off += 2 + l;
+    }
+    snprintf(errbuf, errsz, "ata return descriptor not found");
+    return -4;
+}
