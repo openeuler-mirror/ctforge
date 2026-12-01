@@ -152,3 +152,19 @@ func DecodeBase64(s string) ([]byte, error) {
 	}
 	return base64.StdEncoding.DecodeString(s)
 }
+
+// ParseATAIdentify 解析 IDENTIFY DEVICE 512 字节。
+func ParseATAIdentify(b []byte) (*ATAIdentify, error) {
+	if len(b) < 512 {
+		return nil, fmt.Errorf("identify data too short: %d", len(b))
+	}
+	id := &ATAIdentify{
+		Model:    trimAtaString(b[54:94]),   // words 27-46
+		Serial:   trimAtaString(b[20:40]),   // words 10-19
+		Firmware: trimAtaString(b[46:54]),   // words 23-26
+		RotRate:  int(int16(binary.LittleEndian.Uint16(b[434:436]))), // word 217
+	}
+	// word 217=0（或 1）表示非旋转介质；word 219 为其扩展
+	id.IsSSD = id.RotRate == 0 || id.RotRate == 1
+	return id, nil
+}
