@@ -393,6 +393,18 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
     } else if (!strcmp(t, MSG_REBOOT_LOG)) {
         /* 重启日志：开关机历史与当前开机状态 */
         result = ctc_reboot_log_json();
+    } else if (!strcmp(t, MSG_AUTH_LOG)) {
+        /* 认证日志：sudo/su/SSH 成功失败与会话事件 */
+        result = ctc_auth_log_json();
+    } else if (!strcmp(t, MSG_KERNEL_LOG)) {
+        /* 内核日志：环形缓冲最近事件 */
+        result = ctc_kernel_log_json();
+    } else if (!strcmp(t, MSG_CRON_LOG)) {
+        /* 定时任务日志：cron 执行的用户与命令 */
+        result = ctc_cron_log_json();
+    } else if (!strcmp(t, MSG_PKG_LOG)) {
+        /* 软件包日志：安装/升级/卸载流水 */
+        result = ctc_pkg_log_json();
     } else if (!strcmp(t, MSG_UPGRADE)) {
         char url[1024] = "", sha[128] = "", ver[64] = "";
         if (msg->payload) {
