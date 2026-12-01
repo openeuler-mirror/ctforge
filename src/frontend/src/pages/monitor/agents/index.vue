@@ -137,12 +137,8 @@
           <span class="discover-hint">等待 agent 连接</span>
         </t-space>
         <t-space v-else :size="8" break-line>
-          <!-- 终端入口统一收敛到主机详情页功能罗列，列表不再直达 -->
-          <t-dropdown trigger="click" :options="opMenuOptions(row)" @click="(v: any) => onOpMenuClick(v, row)">
-            <t-button size="small" variant="outline" theme="primary" @click.stop>
-              操作 <t-icon name="chevron-down" size="12px" />
-            </t-button>
-          </t-dropdown>
+          <!-- 行级操作收敛到主机详情页（改IP/升级/卸载/备注在头部，功能在罗列） -->
+          <t-button size="small" variant="outline" theme="primary" @click.stop="goDetail(row)">查看详情</t-button>
         </t-space>
       </template>
 
@@ -197,27 +193,7 @@
               <span class="expand-item"><span class="expand-k">最后在线</span>{{ formatTime(row.last_seen) }}</span>
             </div>
           </div>
-          <div v-if="!(row.discovered && !row.online)" class="expand-row">
-            <div class="expand-label">操作</div>
-            <div class="expand-content">
-              <t-space :size="4" :break-line="false">
-                <t-button size="small" variant="text" theme="primary" @click.stop="goDetail(row)">详情</t-button>
-                <t-button v-if="perm.files" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="goFiles(row)">文件</t-button>
-                <t-button v-if="perm.config" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="goConfig(row)">配置</t-button>
-                <t-button size="small" variant="text" theme="primary" @click.stop="onSetRemark(row)">备注</t-button>
-                <t-button v-if="perm.upgrade" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="onRemoteUpgrade(row)">升级</t-button>
-                <t-dropdown
-                  v-if="moreMenuOptions(row).length"
-                  trigger="click"
-                  :options="moreMenuOptions(row)"
-                  @click="(v: any) => onOpMenuClick(v, row)"
-                >
-                  <t-button size="small" variant="text" theme="default" @click.stop>更多<t-icon name="chevron-down" size="12px" /></t-button>
-                </t-dropdown>
-              </t-space>
-            </div>
-          </div>
-          <div v-else class="expand-row">
+          <div v-if="row.discovered && !row.online" class="expand-row">
             <div class="expand-label">操作</div>
             <div class="expand-content"><span class="discover-hint">等待 agent 连接后可操作</span></div>
           </div>
@@ -238,22 +214,15 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
-import { http, listAgents, listOrgs, type Agent, type OrgUnit } from '@/api/agent';
-import { getRole, hasPerm } from '@/utils/auth';
+import { listAgents, listOrgs, type Agent, type OrgUnit } from '@/api/agent';
+import { getRole } from '@/utils/auth';
 
 const router = useRouter();
 const isAdmin = computed(() => getRole() === 'admin');
-// 行内操作权限点：文件/配置+改IP/升级+卸载/删除（离线主机移除仅管理员）
-const perm = {
-  files: hasPerm('agent.file.view'),
-  config: hasPerm('agent.file.edit'),
-  upgrade: hasPerm('agent.upgrade'),
-  delete: hasPerm('system.all'),
-};
 
 // 组织架构（资产归属部门名称展示）
 const orgs = ref<OrgUnit[]>([]);
@@ -360,7 +329,7 @@ const columns: PrimaryTableCol[] = [  { colKey: 'online', title: '状态', width
   { colKey: 'metrics', title: '资源', width: 200 },
   { colKey: 'load', title: '负载(1m)', width: 90 },
   { colKey: 'hb', title: '心跳', width: 110 },
-  { colKey: 'op', title: '操作', width: 170, fixed: 'right' },
+  { colKey: 'op', title: '详情', width: 110, fixed: 'right' },
 ];
 
 /** 行内展开（解锁/折叠）：当前展开的行 */
@@ -373,89 +342,6 @@ function rowClassName({ row }: { row: Agent }): string {
 
 function onExpandChange(keys: Array<string | number>) {
   expandedKeys.value = keys;
-}
-
-/** 展开面板「更多」菜单：主操作之外的补充（改IP/卸载/删除按在线状态过滤） */
-function moreMenuOptions(row: any) {
-  const more: { content: string; value: string }[] = [];
-  if (row.online) {
-    if (perm.config) more.push({ content: '改IP', value: 'changeIP' });
-    if (perm.upgrade) more.push({ content: '卸载', value: 'uninstall' });
-  } else {
-    if (perm.delete) more.push({ content: '删除', value: 'delete' });
-  }
-  return more;
-}
-
-/** 操作菜单选项（按当前用户权限点过滤：终端/文件/配置/改IP/升级/卸载/删除） */
-function opMenuOptions(row: any) {
-  const base = [
-    { content: '详情', value: 'detail' },
-    { content: '备注', value: 'remark' },
-  ];
-  if (perm.files) base.push({ content: '文件', value: 'files' });
-  if (perm.config) base.push({ content: '配置', value: 'config' });
-  if (perm.config) base.push({ content: '改IP', value: 'changeIP' });
-  if (perm.upgrade) base.push({ content: '升级', value: 'upgrade' });
-  if (perm.upgrade) base.push({ content: '卸载', value: 'uninstall' });
-  // 离线主机支持直接删除（从服务端移除，不再出现在列表中）
-  if (!row.online) {
-    if (perm.delete) base.push({ content: '删除', value: 'delete' });
-  }
-  return base;
-}
-
-/** 操作菜单点击 */
-function onOpMenuClick(v: any, row: any) {
-  const act = v?.value || v;
-  switch (act) {
-    case 'detail': goDetail(row); break;
-    case 'remark': onSetRemark(row); break;
-    case 'files': goFiles(row); break;
-    case 'config': goConfig(row); break;
-    case 'changeIP': onChangeIP(row); break;
-    case 'upgrade': onRemoteUpgrade(row); break;
-    case 'uninstall': onRemoteUninstall(row); break;
-    case 'delete': onDeleteOffline(row); break;
-  }
-}
-
-/** 设置主机备注名 */
-async function onSetRemark(row: Agent) {
-  const name = window.prompt('主机备注名（留空清除备注）：', row.remark || '');
-  if (name === null) return;
-  try {
-    const { setAgentRemark } = await import('@/api/agent');
-    await setAgentRemark(row.agent_id, name.trim());
-    MessagePlugin.success(name.trim() ? '已设置备注' : '已清除备注');
-    fetchData();
-  } catch (e: any) {
-    MessagePlugin.error(e.message || '设置备注失败');
-  }
-}
-
-/** 删除离线主机（从服务端移除） */
-async function onDeleteOffline(row: Agent) {
-  const { DialogPlugin } = await import('tdesign-vue-next');
-  const dlg = DialogPlugin.confirm({
-    header: '删除离线主机',
-    body: `确定从服务端删除 ${row.hostname} (${row.ip}) 吗？此操作不可恢复，该主机将不再出现在列表中。`,
-    confirmBtn: '删除', cancelBtn: '取消',
-    onConfirm: async () => {
-      dlg.destroy();
-      try {
-        await fetch(`/api/agents/${encodeURIComponent(row.agent_id)}`, {
-          method: 'DELETE',
-          headers: { Authorization: 'Bearer ' + localStorage.getItem('ctc_token') },
-        });
-        MessagePlugin.success('已删除');
-        fetchData();
-      } catch (e: any) {
-        MessagePlugin.error(e.message || '删除失败');
-      }
-    },
-    onCancel: () => { dlg.destroy(); },
-  });
 }
 
 function round(v: number) {
@@ -572,70 +458,12 @@ function withAgent(path: string, row: Agent) {
 }
 
 const onRowClick = (context: any) => {
-  // 点击操作列（按钮/下拉）不进入详情
+  // 点击操作列按钮不重复进入详情
   const target = context.e?.target as HTMLElement | null;
   if (target?.closest('.t-dropdown, .t-button, .t-link, .t-icon')) return;
   goDetail(context.row as Agent);
 };
 const goDetail = (row: Agent) => withAgent('/monitor/detail', row);
-const goFiles = (row: Agent) => withAgent('/ops/files', row);
-const goConfig = (row: Agent) => withAgent('/ops/config', row);
-
-/** 修改服务端 IP（让客户端连到新地址） */
-async function onChangeIP(row: Agent) {
-  const curIP = row.ip || '';
-  const newIP = window.prompt(
-    `修改服务端 IP · ${row.hostname}\n当前 IP：${curIP}\n输入新的服务端地址：`,
-    curIP,
-  );
-  if (!newIP || newIP === curIP) return;
-  try {
-    await http.post(`/agents/${row.agent_id}/server-ip`, {
-      server_host: newIP.trim(),
-      server_port: 9000,
-    });
-    MessagePlugin.success(`已通知客户端切换到 ${newIP.trim()}，重连后生效`);
-  } catch (e: any) {
-    MessagePlugin.error(e.message || '操作失败');
-  }
-}
-
-/** 远程升级（从服务端拉取新版本） */
-async function onRemoteUpgrade(row: Agent) {
-  const dlg = DialogPlugin.confirm({
-    header: `远程升级 · ${row.hostname}`,
-    body: '将从服务端拉取最新版本的 agent 并替换，升级后客户端会自动重启。',
-    onConfirm: async () => {
-      try {
-        await http.post(`/agents/${row.agent_id}/upgrade`, {});
-        MessagePlugin.success('升级命令已下发');
-        fetchData();
-      } catch (e: any) {
-        MessagePlugin.error(e.message || '升级失败');
-      }
-      dlg.destroy();
-    },
-  });
-}
-
-/** 远程卸载（从列表删除并清理客户端文件） */
-async function onRemoteUninstall(row: Agent) {
-  const dlg = DialogPlugin.confirm({
-    header: `远程卸载 · ${row.hostname}`,
-    body: `将彻底卸载该客户端：\n1. 从主机列表删除\n2. 在客户端主机删除 agent 二进制与配置文件\n此操作不可恢复！`,
-    theme: 'danger',
-    onConfirm: async () => {
-      try {
-        await http.post(`/agents/${row.agent_id}/remote-uninstall`, {});
-        MessagePlugin.success('卸载命令已下发，客户端将被清除');
-        setTimeout(fetchData, 3000);
-      } catch (e: any) {
-        MessagePlugin.error(e.message || '卸载失败');
-      }
-      dlg.destroy();
-    },
-  });
-}
 
 onMounted(() => {
   fetchData();
