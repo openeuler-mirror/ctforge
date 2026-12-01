@@ -136,11 +136,23 @@
         <t-space v-if="row.discovered && !row.online" break-line>
           <span class="discover-hint">等待 agent 连接</span>
         </t-space>
-        <t-dropdown v-else trigger="click" :options="opMenuOptions(row)" @click="(v: any) => onOpMenuClick(v, row)">
-          <t-button size="small" variant="outline" theme="primary" @click.stop>
-            操作 <t-icon name="chevron-down" size="12px" />
-          </t-button>
-        </t-dropdown>
+        <t-space v-else :size="8" break-line>
+          <!-- 终端是最高频动作，从下拉提为常驻按钮（离线禁用） -->
+          <t-button
+            v-if="perm.terminal"
+            size="small"
+            variant="outline"
+            theme="default"
+            :disabled="!row.online"
+            :title="row.online ? '打开远程终端' : '主机离线'"
+            @click.stop="goTerminal(row)"
+          >终端</t-button>
+          <t-dropdown trigger="click" :options="opMenuOptions(row)" @click="(v: any) => onOpMenuClick(v, row)">
+            <t-button size="small" variant="outline" theme="primary" @click.stop>
+              操作 <t-icon name="chevron-down" size="12px" />
+            </t-button>
+          </t-dropdown>
+        </t-space>
       </template>
 
       <!-- 行内展开：解锁被折叠的信息（标识/系统/运行）+ 常见快捷操作 -->
@@ -392,9 +404,8 @@ function opMenuOptions(row: any) {
     { content: '详情', value: 'detail' },
     { content: '备注', value: 'remark' },
   ];
-  if (perm.terminal) base.push({ content: '终端', value: 'terminal' });
-  if (perm.files) base.push({ content: '文件', value: 'files' });
-  if (perm.config) base.push({ content: '配置', value: 'config' });
+  // 终端已提为操作列常驻按钮，下拉不再重复
+  if (perm.files) base.push({ content: '文件', value: 'files' });  if (perm.config) base.push({ content: '配置', value: 'config' });
   if (perm.config) base.push({ content: '改IP', value: 'changeIP' });
   if (perm.upgrade) base.push({ content: '升级', value: 'upgrade' });
   if (perm.upgrade) base.push({ content: '卸载', value: 'uninstall' });
@@ -411,7 +422,6 @@ function onOpMenuClick(v: any, row: any) {
   switch (act) {
     case 'detail': goDetail(row); break;
     case 'remark': onSetRemark(row); break;
-    case 'terminal': goTerminal(row); break;
     case 'files': goFiles(row); break;
     case 'config': goConfig(row); break;
     case 'changeIP': onChangeIP(row); break;
