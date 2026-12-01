@@ -8,7 +8,11 @@
     </t-alert>
     <template v-if="disks.length">
       <t-card :bordered="false">
-        <template #title><t-icon name="hard-drive" style="margin-right:4px" /> 磁盘（{{ disks.length }}）</template>
+        <template #title>
+          <t-icon name="hard-drive" style="margin-right:4px" /> 磁盘（{{ disks.length }}）
+          <span v-if="collectTimeText" class="ds-collect">采集于 {{ collectTimeText }}</span>
+          <t-tag v-if="staleMinutes >= 15" theme="warning" variant="light" size="small">缓存已 {{ staleMinutes }} 分钟</t-tag>
+        </template>
         <t-table :data="disks" :columns="diskColumns" row-key="device" size="small" hover>
           <template #health="{ row }">
             <t-tag :theme="healthTheme(row.health)" variant="light" size="small">{{ healthText(row.health) }}</t-tag>
@@ -70,12 +74,13 @@
         </t-table>
       </t-card>
     </template>
+    <t-empty v-else-if="firstCollecting" description="正在采集磁盘 SMART 数据（首次约需数秒，慢盘可能更久）…" />
     <t-empty v-else-if="!loading && !error" :description="offline ? '主机离线，磁盘 SMART 需在线实时采集' : '暂无磁盘信息'" />
   </t-loading>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
 import { getDiskSmart, type Agent, type DiskSmartDisk } from '@/api/agent';
@@ -93,7 +98,32 @@ const props = defineProps<{
 const loading = ref(false);
 const disks = ref<DiskSmartDisk[]>([]);
 const error = ref('');
+const collectedAt = ref(0);
+/** agent 刚启动、首个 SMART 快照尚未完成（disks 空 + collected_at=0） */
+const firstCollecting = ref(false);
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let pollLeft = 0;
+
 const offline = computed(() => (props.meta ? !props.meta.online : false));
+
+/** 采集时刻 HH:mm:ss（0 表示未知） */
+const collectTimeText = computed(() => (collectedAt.value
+  ? new Date(collectedAt.value * 1000).toLocaleTimeString('zh-CN', { hour12: false })
+  : ''));
+
+/** 快照年龄（分钟）；超过 3 个刷新周期视为过期，提示用户 */
+const staleMinutes = computed(() => (collectedAt.value
+  ? Math.max(0, Math.floor((Date.now() / 1000 - collectedAt.value) / 60))
+  : 0));
+
+function clearPoll(): void {
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+  pollLeft = 0;
+  firstCollecting.value = false;
+}
 
 const diskColumns: PrimaryTableCol[] = [
   { colKey: 'name', title: '设备', width: 110 },
@@ -156,15 +186,30 @@ function pctColor(v: number): string {
 async function fetchDisks(): Promise<void> {
   if (!props.agentId || offline.value) {
     disks.value = [];
+    clearPoll();
     return;
   }
-  loading.value = true;
+  if (!firstCollecting.value) loading.value = true;
   error.value = '';
   try {
     const res = await getDiskSmart(props.agentId);
     disks.value = res.disks || [];
+    collectedAt.value = res.collected_at || 0;
+    if (!disks.value.length && !collectedAt.value) {
+      /* agent 后台首个快照还在采集：稍后自动重取，不甩给用户报错 */
+      if (pollLeft > 0) {
+        firstCollecting.value = true;
+        pollLeft--;
+        pollTimer = setTimeout(() => { void fetchDisks(); }, 1500);
+      } else {
+        firstCollecting.value = false;
+      }
+    } else {
+      clearPoll();
+    }
   } catch (e: any) {
     disks.value = [];
+    clearPoll();
     error.value = e.message || '磁盘 SMART 信息获取失败';
   } finally {
     loading.value = false;
@@ -172,6 +217,8 @@ async function fetchDisks(): Promise<void> {
 }
 
 function retry(): void {
+  clearPoll();
+  pollLeft = 25;
   void fetchDisks();
 }
 
@@ -186,11 +233,18 @@ const friendlyError = computed(() => {
 
 const loadingHint = '正在采集磁盘 SMART 数据…';
 
-watch(() => props.agentId, () => { void fetchDisks(); }, { immediate: true });
+watch(() => props.agentId, () => {
+  clearPoll();
+  pollLeft = 25;
+  void fetchDisks();
+}, { immediate: true });
+
+onUnmounted(clearPoll);
 </script>
 
 <style scoped>
 .ds-err-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ds-collect { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--td-text-color-placeholder); }
 .ds-expand { padding: 8px 4px; }
 .ds-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .ds-sub { font-size: 12px; font-weight: 600; color: var(--td-text-color-secondary); margin: 10px 0 6px; }
