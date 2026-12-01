@@ -19,3 +19,14 @@ type Attr struct {
 	RawText string `json:"raw_text,omitempty"`
 	Warn    bool   `json:"warn,omitempty"`
 }
+
+// Health 单盘健康结论：ok / warn / fail / unknown / unsupported。
+type Health string
+
+const (
+	HealthOK          Health = "ok"
+	HealthWarn        Health = "warn"
+	HealthFail        Health = "fail"
+	HealthUnknown     Health = "unknown"
+	HealthUnsupported Health = "unsupported"
+)
