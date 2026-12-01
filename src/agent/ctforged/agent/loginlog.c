@@ -17,6 +17,9 @@
 #include <ctype.h>
 #include <time.h>
 #include <utmp.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/klog.h>
 #include <zlib.h>
 
 #define LL_MAX_EVENTS 400   /* 事件上限（超出丢最旧） */
@@ -567,6 +570,124 @@ char *ctc_auth_log_json(void) {
                  i == ne - 1 ? "" : ",", ts, ek, eu, eh, ed);
         llbPut(&o, line);
         free(ek); free(eu); free(eh); free(ed);
+    }
+    char tail[64];
+    snprintf(tail, sizeof(tail), "],\"total\":%d}", ne);
+    llbPut(&o, tail);
+    return o.p;
+}
+
+/* ================= 内核日志 ================= */
+
+/* 内核事件 */
+typedef struct {
+    time_t time;
+    int level;          /* 0-7 syslog 级别 */
+    char msg[512];
+} llKmsg;
+
+static const char *kmsgLevelName(int lv) {
+    static const char *names[8] = {
+        "emerg", "alert", "crit", "err", "warning", "notice", "info", "debug",
+    };
+    return (lv >= 0 && lv < 8) ? names[lv] : "unknown";
+}
+
+/* /dev/kmsg 结构化读取（root 可读）：记录格式 "level,seq,ts_us,flags;msg"，
+ * ts_us 为开机起微秒数，墙钟 = btime + ts_us/1e6；
+ * O_NONBLOCK 顺序读到 0/EAGAIN 即环形缓冲末尾（旧→新）。返回事件数，-1=不可用 */
+static int llKmsgFromDev(llKmsg *ev, int cap) {
+    int fd = open("/dev/kmsg", O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return -1;
+    int ne = 0;
+    char buf[4096];
+    time_t btime = llBootTime();
+    for (;;) {
+        ssize_t r = read(fd, buf, sizeof(buf) - 1);
+        if (r <= 0) break;
+        buf[r] = 0;
+        /* 手工拆 "level,seq,ts,flags"：flags 到 ';' 为止，避免 %s 吞掉消息 */
+        char *p = buf, *end = NULL;
+        long lv = strtol(p, &end, 10);
+        if (end == p || *end != ',') continue;
+        p = end + 1;
+        strtoull(p, &end, 10);          /* seq */
+        if (*end != ',') continue;
+        p = end + 1;
+        double us = strtod(p, &end);
+        if (end == p) continue;
+        p = end;
+        if (*p != ',') continue;
+        char *semi = strchr(p + 1, ';');
+        if (!semi) continue;
+
+        if (ne >= cap) {  /* 只留最新：滚动丢最旧 */
+            memmove(ev, ev + 1, (size_t)(cap - 1) * sizeof(llKmsg));
+            ne = cap - 1;
+        }
+        llKmsg *e = &ev[ne++];
+        memset(e, 0, sizeof(*e));
+        e->level = (int)lv;
+        e->time = btime + (time_t)(us / 1e6);
+        snprintf(e->msg, sizeof(e->msg), "%s", semi + 1);
+        size_t ml = strlen(e->msg);
+        while (ml > 0 && (e->msg[ml - 1] == '\n' || e->msg[ml - 1] == '\r')) e->msg[--ml] = 0;
+    }
+    close(fd);
+    return ne;
+}
+
+char *ctc_kernel_log_json(void) {
+    llKmsg ev[300];
+    int ne = llKmsgFromDev(ev, 300);
+
+    if (ne <= 0) {
+        /* 兜底：klogctl(READ_ALL) 整读环形缓冲；行形如 "[off.us] msg"，
+         * 部分内核带 "<lv>" 前缀；无级别时默认 info */
+        static char kbuf[512 * 1024];
+        int r = klogctl(3 /* READ_ALL */, kbuf, (int)sizeof(kbuf) - 1);
+        if (r > 0) {
+            kbuf[r] = 0;
+            time_t btime = llBootTime();
+            char *save = NULL;
+            for (char *line = strtok_r(kbuf, "\n", &save); line && ne < 300;
+                 line = strtok_r(NULL, "\n", &save)) {
+                char *msg = line;
+                int lv = 6;
+                double off = 0;
+                if (msg[0] == '<') {
+                    lv = (int)strtol(msg + 1, NULL, 10);
+                    char *gt = strchr(msg, '>');
+                    msg = gt ? gt + 1 : msg;
+                }
+                if (msg[0] == '[') {
+                    char *end = strchr(msg, ']');
+                    if (end && sscanf(msg, "[%lf]", &off) == 1) msg = end + 1;
+                }
+                while (*msg == ' ') msg++;
+                if (!*msg) continue;
+                llKmsg *e = &ev[ne++];
+                memset(e, 0, sizeof(*e));
+                e->level = lv;
+                e->time = btime + (time_t)off;
+                snprintf(e->msg, sizeof(e->msg), "%s", msg);
+            }
+        }
+    }
+
+    llBuf o;
+    llbInit(&o);
+    llbPut(&o, "{\"entries\":[");
+    for (int i = ne - 1; i >= 0; i--) {   /* 最新在前 */
+        llKmsg *e = &ev[i];
+        char ts[32], line[1024];
+        char *em = llEsc(e->msg);
+        snprintf(ts, sizeof(ts), "%lld", (long long)e->time);
+        snprintf(line, sizeof(line),
+                 "%s{\"time\":%s,\"level\":%d,\"level_name\":\"%s\",\"message\":\"%s\"}",
+                 i == ne - 1 ? "" : ",", ts, e->level, kmsgLevelName(e->level), em);
+        llbPut(&o, line);
+        free(em);
     }
     char tail[64];
     snprintf(tail, sizeof(tail), "],\"total\":%d}", ne);
