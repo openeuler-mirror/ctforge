@@ -113,17 +113,29 @@ func (e *Engine) check() {
 				fmt.Sprintf("%s 网络流量异常", a.Hostname),
 				fmt.Sprintf("接收：%.1f MB/s\n发送：%.1f MB/s\nTCP 连接：%d",
 					a.NetRxRate/1024/1024, a.NetTxRate/1024/1024, a.NetConns))
+		} else {
+			// 流量回落即解决（与 CPU/内存/磁盘的阈值清除对称）
+			e.clear(a.AgentID, "net_spike")
 		}
 	}
 }
 
-// raise 生成告警并发送通知
+// raise 生成告警并发送通知。
+// 去重分两层：引擎 alerted map 管通知（同级已通知不刷屏）；
+// store 的未解决告警管可见性。二者职责不同——若告警被外部解决
+// （操作员手动解决/重连清算）而条件仍满足，必须把告警补回 store
+// 恢复可见性，但不再重复通知。
 func (e *Engine) raise(agentID, hostname, kind, level, title, detail string) {
 	e.mu.Lock()
 	key := agentID + "|" + kind
+	notified := false // 该级别是否已通知过（决定本次是否发通知）
 	if prev, ok := e.alerted[key]; ok && prev == level {
-		e.mu.Unlock()
-		return // 同级别已告警，不重复
+		notified = true
+		if e.hasActiveAlert(agentID, kind) {
+			e.mu.Unlock()
+			return // 同级别已告警且告警仍在，不重复
+		}
+		// 告警被外部解决而条件仍满足：仅补回，不重新通知
 	}
 	e.alerted[key] = level
 	e.mu.Unlock()
@@ -139,7 +151,7 @@ func (e *Engine) raise(agentID, hostname, kind, level, title, detail string) {
 	})
 
 	// 只有新增的告警才发通知（避免刷屏）
-	if !isNew {
+	if !isNew || notified {
 		return
 	}
 
@@ -160,6 +172,16 @@ func (e *Engine) raise(agentID, hostname, kind, level, title, detail string) {
 			}
 		}(ch)
 	}
+}
+
+// hasActiveAlert store 中该 agent 是否存在未解决的指定类型告警。
+func (e *Engine) hasActiveAlert(agentID, kind string) bool {
+	for _, al := range e.st.AllAlerts(false) {
+		if al.AgentID == agentID && al.Kind == kind {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Engine) clear(agentID, kind string) {
@@ -183,10 +205,4 @@ func (e *Engine) ReportAnomaly(agentID, hostname, kind, level, detail string) {
 	}
 	e.raise(agentID, hostname, kind, level,
 		fmt.Sprintf("%s %s", hostname, title), detail)
-}
-
-// OnAgentOnline 客户端恢复在线时清理离线告警
-func (e *Engine) OnAgentOnline(agentID string) {
-	e.clear(agentID, "offline")
-	e.st.ResolveAllAlerts(agentID)
 }
