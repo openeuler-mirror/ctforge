@@ -187,3 +187,16 @@ func TestEnrichATAWarn(t *testing.T) {
 		t.Fatalf("identify should fill model/serial: %s / %s", v.Model, v.Serial)
 	}
 }
+
+func TestEnrichATAExceeded(t *testing.T) {
+	v := Enrich(proto.DiskSmartRaw{
+		Name: "sdb", Device: "/dev/sdb", Transport: "sata",
+		SmartFormat:   "ata_smart",
+		SmartRaw:      base64.StdEncoding.EncodeToString(mkATA()),
+		AtaStatusMid:  0xF4,
+		AtaStatusHigh: 0x2C,
+	})
+	if v.Health != HealthFail {
+		t.Fatalf("health should be fail: %s %v", v.Health, v.Reasons)
+	}
+}
