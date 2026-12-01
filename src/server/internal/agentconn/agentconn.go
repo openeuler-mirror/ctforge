@@ -167,11 +167,21 @@ func (s *Server) Handle(conn net.Conn) {
 	s.st.SetOnline(reg.AgentID, true)
 	defer func() {
 		s.mu.Lock()
-		// 仅当当前记录仍是本连接时才删除，防止旧连接覆盖新连接
+		// 仅当当前记录仍是本连接时才清理，防止旧连接覆盖新连接：
+		// 这不仅关乎 map 槽位——若旧连接的清理在重连后继续执行
+		// SetOnline(false)/OnOffline，会与新版 SetOnline(true) 竞速，
+		// 把刚重连的主机打回离线并误报离线告警（history 记一条假
+		// 离线事件、OfflineCount 虚增，直到下次重连才闭合）
+		owned := false
 		if cur, ok := s.sessions[reg.AgentID]; ok && cur == ac {
 			delete(s.sessions, reg.AgentID)
+			owned = true
 		}
 		s.mu.Unlock()
+		if !owned {
+			// 已被新连接顶替：旧连接静默退场，不动在线状态、不发离线告警
+			return
+		}
 		s.st.SetOnline(reg.AgentID, false)
 		// 触发离线告警
 		if s.OnOffline != nil {
