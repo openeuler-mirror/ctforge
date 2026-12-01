@@ -68,6 +68,9 @@
         <!-- 终端/文件管理：多窗格全屏应用，页内按需加载嵌入 -->
         <TerminalApp v-else-if="view === 'terminal'" :agent-id="query.agent" embedded />
         <FilesApp v-else-if="view === 'files'" :agent-id="query.agent" />
+        <!-- 入侵检测/主机加固：页内按需加载嵌入 -->
+        <IntrusionApp v-else-if="view === 'intrusion'" :agent-id="query.agent" />
+        <HardeningApp v-else-if="view === 'hardening'" :agent-id="query.agent" />
       </div>
     </template>
   </div>
@@ -97,6 +100,9 @@ import SyslogPanel from './SyslogPanel.vue';
 // 终端/文件管理体量大，按需加载
 const TerminalApp = defineAsyncComponent(() => import('../terminal/index.vue'));
 const FilesApp = defineAsyncComponent(() => import('../files/index.vue'));
+// 入侵检测/主机加固页同样整页复用，按需加载
+const IntrusionApp = defineAsyncComponent(() => import('../ctforge/index.vue'));
+const HardeningApp = defineAsyncComponent(() => import('../hardening/index.vue'));
 
 const route = useRoute();
 const router = useRouter();
@@ -142,6 +148,13 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'sysusers', label: '系统账户', desc: '账户列表/改密/锁定解锁', icon: 'user', perm: 'agent.sysuser' },
       { value: 'exec', label: '命令执行', desc: '命令/快捷命令/输出与历史', icon: 'code', perm: 'agent.cmd.exec' },
       { value: 'config', label: '客户端配置', desc: '在线修改 agent 配置并下发', icon: 'setting', perm: 'agent.file.edit' },
+    ],
+  },
+  {
+    title: '安全',
+    items: [
+      { value: 'intrusion', label: '入侵检测', desc: 'ctforged 模块加载/卸载、实时事件流', icon: 'layers', perm: 'agent.view' },
+      { value: 'hardening', label: '主机加固', desc: '基线检查/一键加固、实时扫描', icon: 'shield', perm: 'agent.cmd.exec' },
     ],
   },
 ];
