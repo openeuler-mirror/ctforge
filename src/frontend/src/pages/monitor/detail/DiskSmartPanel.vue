@@ -168,3 +168,18 @@ async function fetchDisks(): Promise<void> {
 
 watch(() => props.agentId, () => { void fetchDisks(); }, { immediate: true });
 </script>
+
+<style scoped>
+.ds-expand { padding: 8px 4px; }
+.ds-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.ds-sub { font-size: 12px; font-weight: 600; color: var(--td-text-color-secondary); margin: 10px 0 6px; }
+.ds-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.ds-tile { border: 1px solid var(--td-component-border); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.ds-tile .ds-k { font-size: 11px; color: var(--td-text-color-placeholder); }
+.ds-tile b { font-size: 14px; }
+.ds-kvs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 24px; margin-top: 8px; }
+.ds-kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12px; align-items: center; gap: 8px; border-bottom: 1px dashed var(--td-component-border); }
+.ds-kv span { color: var(--td-text-color-secondary); flex-shrink: 0; }
+.ds-kv b { color: var(--td-text-color-primary); text-align: right; word-break: break-all; }
+.mono { font-family: 'SF Mono', Consolas, monospace; font-size: 12px; }
+</style>
