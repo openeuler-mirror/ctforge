@@ -2,15 +2,18 @@
   <t-card :bordered="false">
     <template #title>
       <t-space align="center">
-        <span>文件管理</span>
-        <t-select
-          v-model="currentAgent"
-          :options="agentOptions"
-          placeholder="选择主机"
-          style="width: 260px"
-          :loading="loadingAgents"
-          @change="refresh"
-        />
+        <!-- 独立页可切换主机；嵌入详情页时主机已绑定，标题也由功能视图头提供 -->
+        <template v-if="!props.agentId">
+          <span>文件管理</span>
+          <t-select
+            v-model="currentAgent"
+            :options="agentOptions"
+            placeholder="选择主机"
+            style="width: 260px"
+            :loading="loadingAgents"
+            @change="refresh"
+          />
+        </template>
       </t-space>
     </template>
     <template #actions>
@@ -741,6 +744,8 @@ function onDelete(row: FileEntry) {
 }
 
 async function loadAgents() {
+  // 嵌入详情页时主机已由 agentId 绑定，无需拉取主机列表
+  if (props.agentId) return;
   loadingAgents.value = true;
   try {
     const list = await listAgents();
