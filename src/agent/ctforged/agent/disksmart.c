@@ -324,3 +324,75 @@ static void find_mount(const char *name, char *out, size_t outsz) {
     }
     fclose(f);
 }
+
+/* ---- 主入口 ---- */
+
+char *ctc_disk_smart_json(void) {
+    ds_disk disks[DS_MAX_DISKS];
+    int nd = 0;
+
+    DIR *dir = opendir("/sys/block");
+    if (dir) {
+        struct dirent *e;
+        while ((e = readdir(dir)) && nd < DS_MAX_DISKS) {
+            if (e->d_name[0] == '.') continue;
+            if (!is_candidate(e->d_name)) continue;
+            ds_disk *d = &disks[nd];
+            memset(d, 0, sizeof(*d));
+            snprintf(d->name, sizeof(d->name), "%s", e->d_name);
+            snprintf(d->device, sizeof(d->device), "/dev/%s", e->d_name);
+            char p[192];
+
+            /* 基础信息（sysfs，部分设备可能缺字段） */
+            snprintf(p, sizeof(p), "/sys/block/%s/device/model", d->name);
+            dsReadLine(p, d->model, sizeof(d->model));
+            snprintf(p, sizeof(p), "/sys/block/%s/device/serial", d->name);
+            dsReadLine(p, d->serial, sizeof(d->serial));
+            snprintf(p, sizeof(p), "/sys/block/%s/device/rev", d->name);
+            dsReadLine(p, d->firmware, sizeof(d->firmware));
+            snprintf(p, sizeof(p), "/sys/block/%s/queue/rotational", d->name);
+            d->rotational = (int)dsReadULL(p);
+            /* size：512 字节扇区数 */
+            snprintf(p, sizeof(p), "/sys/block/%s/size", d->name);
+            d->size_bytes = dsReadULL(p) * 512ULL;
+
+            detect_transport(d->name, d->transport, sizeof(d->transport));
+            find_mount(d->name, d->mount_on, sizeof(d->mount_on));
+            extract_smart(d);
+            nd++;
+        }
+        closedir(dir);
+    }
+
+    /* 组装 JSON */
+    char *out = malloc(DS_BUF_SZ);
+    if (!out) return strdup("{\"error\":\"oom\"}");
+    size_t n = 0;
+    n += snprintf(out + n, DS_BUF_SZ - n, "{\"disks\":[");
+    for (int i = 0; i < nd; i++) {
+        ds_disk *d = &disks[i];
+        char *e_model = dsEsc(d->model), *e_serial = dsEsc(d->serial);
+        char *e_fw = dsEsc(d->firmware), *e_mount = dsEsc(d->mount_on);
+        char *e_err = dsEsc(d->smart_error), *e_fmt = dsEsc(d->smart_format);
+        char *e_raw = dsEsc(d->smart_raw), *e_id = dsEsc(d->identify_raw);
+        if (n + 2048 > DS_BUF_SZ) {
+            free(e_model); free(e_serial); free(e_fw); free(e_mount);
+            free(e_err); free(e_fmt); free(e_raw); free(e_id);
+            break;
+        }
+        if (i > 0) n += snprintf(out + n, DS_BUF_SZ - n, ",");
+        n += snprintf(out + n, DS_BUF_SZ - n,
+            "{\"name\":\"%s\",\"device\":\"%s\",\"model\":\"%s\",\"serial\":\"%s\","
+            "\"firmware\":\"%s\",\"size_bytes\":%llu,\"rotational\":%d,\"transport\":\"%s\","
+            "\"mount_on\":\"%s\",\"smart_format\":\"%s\",\"smart_raw\":\"%s\","
+            "\"identify_raw\":\"%s\",\"ata_status_mid\":%d,\"ata_status_high\":%d,"
+            "\"smart_error\":\"%s\"}",
+            d->name, d->device, e_model, e_serial, e_fw,
+            d->size_bytes, d->rotational, d->transport, e_mount,
+            e_fmt, e_raw, e_id, d->status_mid, d->status_high, e_err);
+        free(e_model); free(e_serial); free(e_fw); free(e_mount);
+        free(e_err); free(e_fmt); free(e_raw); free(e_id);
+    }
+    snprintf(out + n, DS_BUF_SZ - n, "]}");
+    return out;
+}
