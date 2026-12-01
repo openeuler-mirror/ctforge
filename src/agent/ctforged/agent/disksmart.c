@@ -229,3 +229,46 @@ static void detect_transport(const char *name, char *out, size_t outsz) {
     else
         snprintf(out, outsz, "unknown");
 }
+
+/* ---- 单盘 SMART 原始提取 ---- */
+
+typedef struct {
+    char name[64];
+    char device[96];
+    char model[128];
+    char serial[128];
+    char firmware[64];
+    unsigned long long size_bytes;
+    int rotational;
+    char transport[24];
+    char mount_on[192];
+    char smart_format[20];   /* nvme_health / ata_smart / "" */
+    char smart_raw[760];     /* base64(512B) */
+    char identify_raw[760];  /* base64(512B)，ATA 专用 */
+    int  status_mid;         /* SMART RETURN STATUS 原始字节 */
+    int  status_high;
+    char smart_error[128];
+} ds_disk;
+
+static void extract_smart(ds_disk *d) {
+    unsigned char buf512[512];
+
+    if (!strcmp(d->transport, "nvme")) {
+        char ctrl[64];
+        if (nvme_ctrl_from_block(d->name, ctrl, sizeof(ctrl)) != 0) {
+            snprintf(d->smart_error, sizeof(d->smart_error), "bad nvme block name");
+            return;
+        }
+        int rc = nvme_health_raw(ctrl, buf512);
+        if (rc == 0) {
+            char *b64 = ctc_base64_encode(buf512, 512);
+            if (b64) { snprintf(d->smart_raw, sizeof(d->smart_raw), "%s", b64); free(b64); }
+            snprintf(d->smart_format, sizeof(d->smart_format), "nvme_health");
+        } else {
+            snprintf(d->smart_error, sizeof(d->smart_error), "nvme ioctl: %s", rc == -1 ? strerror(errno) : "failed");
+        }
+        return;
+    }
+
+    /* virtio/usb/其他：无直读通道，smart_format 留空 */
+}
