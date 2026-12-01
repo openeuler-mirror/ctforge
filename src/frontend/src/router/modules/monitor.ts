@@ -1,16 +1,11 @@
 import {
-  AppIcon,
   CheckCircleIcon,
   MailIcon,
   SecuredIcon,
   ChartBarIcon,
   CloudIcon,
-  CodeIcon,
   DashboardIcon,
-  DesktopIcon,
   FileIcon,
-  FolderOpenIcon,
-  LinkIcon,
   LockOnIcon,
   NotificationIcon,
   RootListIcon,
@@ -20,11 +15,9 @@ import {
   SettingIcon,
   LayersIcon,
   TaskIcon,
-  TerminalIcon,
   ToolsIcon,
   UsergroupIcon,
   UserCircleIcon,
-  UserIcon,
 } from 'tdesign-icons-vue-next';
 import { shallowRef } from 'vue';
 import type { RouteRecordRaw } from 'vue-router';
@@ -115,73 +108,97 @@ export default [
     ],
   },
   {
+    // 运维操作已全部并入主机详情功能视图；本组隐藏，
+    // 仅保留旧链接（/ops/xxx?agent=）到详情页对应视图的跳转
     path: '/ops',
     component: LAYOUT,
     redirect: '/ops/terminal',
     name: 'ops',
     meta: {
       title: { zh_CN: '运维操作', en_US: 'Operations' },
-      icon: shallowRef(ToolsIcon),
-      orderNo: 2,
+      hidden: true,
     },
     children: [
       {
         path: 'terminal',
         name: 'AgentTerminal',
-        component: () => import('@/pages/monitor/terminal/index.vue'),
-        meta: { title: { zh_CN: '远程终端', en_US: 'Terminal'}, perm: 'agent.terminal', icon: shallowRef(TerminalIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'terminal' },
+        }),
+        meta: { title: { zh_CN: '远程终端', en_US: 'Terminal' }, hidden: true },
       },
       {
         path: 'files',
         name: 'AgentFiles',
-        component: () => import('@/pages/monitor/files/index.vue'),
-        meta: { title: { zh_CN: '文件管理', en_US: 'Files'}, perm: 'agent.file.view', icon: shallowRef(FolderOpenIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'files' },
+        }),
+        meta: { title: { zh_CN: '文件管理', en_US: 'Files' }, hidden: true },
       },
       {
         path: 'services',
         name: 'AgentServices',
-        component: () => import('@/pages/monitor/services/index.vue'),
-        meta: { title: { zh_CN: '系统服务', en_US: 'Services'}, perm: 'agent.service', icon: shallowRef(DesktopIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'services' },
+        }),
+        meta: { title: { zh_CN: '系统服务', en_US: 'Services' }, hidden: true },
       },
       {
         path: 'packages',
         name: 'AgentPackages',
-        component: () => import('@/pages/monitor/packages/index.vue'),
-        meta: { title: { zh_CN: '软件包更新', en_US: 'Packages'}, perm: 'agent.pkg', icon: shallowRef(AppIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'packages' },
+        }),
+        meta: { title: { zh_CN: '软件包更新', en_US: 'Packages' }, hidden: true },
       },
       {
         path: 'docker',
         name: 'DockerManage',
-        component: () => import('@/pages/monitor/docker/index.vue'),
-        meta: { title: { zh_CN: 'Docker 管理', en_US: 'Docker'}, perm: 'agent.view', icon: shallowRef(AppIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'docker' },
+        }),
+        meta: { title: { zh_CN: 'Docker 管理', en_US: 'Docker' }, hidden: true },
       },
       {
         path: 'portfwd',
         name: 'PortForward',
-        component: () => import('@/pages/monitor/portfwd/index.vue'),
-        meta: { title: { zh_CN: '端口转发', en_US: 'Port Forward'}, perm: 'agent.portfwd', icon: shallowRef(LinkIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'portfwd' },
+        }),
+        meta: { title: { zh_CN: '端口转发', en_US: 'Port Forward' }, hidden: true },
       },
       {
         path: 'sysusers',
         name: 'AgentSysUsers',
-        component: () => import('@/pages/monitor/sysusers/index.vue'),
-        meta: {
-          // 授权驱动：agent.sysuser（L3）即可见，不再叠加角色限制
-          title: { zh_CN: '系统账户', en_US: 'System Users'}, perm: 'agent.sysuser',
-          icon: shallowRef(UserIcon),
-        },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'sysusers' },
+        }),
+        meta: { title: { zh_CN: '系统账户', en_US: 'System Users' }, hidden: true },
       },
       {
         path: 'exec',
         name: 'AgentExec',
-        component: () => import('@/pages/monitor/exec/index.vue'),
-        meta: { title: { zh_CN: '命令执行', en_US: 'Exec'}, perm: 'agent.cmd.exec', icon: shallowRef(CodeIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'exec' },
+        }),
+        meta: { title: { zh_CN: '命令执行', en_US: 'Exec' }, hidden: true },
       },
       {
         path: 'config',
         name: 'AgentConfig',
-        component: () => import('@/pages/monitor/config/index.vue'),
-        meta: { title: { zh_CN: '客户端配置', en_US: 'Config'}, perm: 'agent.file.edit', icon: shallowRef(SettingIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'config' },
+        }),
+        meta: { title: { zh_CN: '客户端配置', en_US: 'Config' }, hidden: true },
       },
     ],
   },
