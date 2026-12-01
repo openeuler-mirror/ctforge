@@ -103,22 +103,6 @@
           <t-tag theme="default" variant="light">离线</t-tag>
         </t-tooltip>
       </template>
-      <template #metrics="{ row }">
-        <template v-if="row.last_heartbeat">
-          <div class="metric-cell">
-            <span>内存</span>
-            <t-progress :percentage="round(row.last_heartbeat.mem_percent)" :color="percentColor(row.last_heartbeat.mem_percent)" size="small" :label="false" style="width:80px" />
-            <span class="metric-num">{{ round(row.last_heartbeat.mem_percent) }}%</span>
-          </div>
-          <div class="metric-cell">
-            <span>磁盘</span>
-            <t-progress :percentage="round(row.last_heartbeat.disk_percent)" :color="percentColor(row.last_heartbeat.disk_percent)" size="small" :label="false" style="width:80px" />
-            <span class="metric-num">{{ round(row.last_heartbeat.disk_percent) }}%</span>
-          </div>
-        </template>
-        <span v-else-if="row.discovered" class="discover-hint">已通过局域网发现</span>
-        <span v-else>-</span>
-      </template>
       <template #load="{ row }">
         {{ row.last_heartbeat ? row.last_heartbeat.load1.toFixed(2) : '-' }}
       </template>
@@ -326,7 +310,6 @@ const columns: PrimaryTableCol[] = [  { colKey: 'online', title: '状态', width
   { colKey: 'machineid', title: 'MachineID', width: 150 },
   { colKey: 'ip', title: 'IP', width: 130 },
   { colKey: 'os', title: '系统', width: 200, ellipsis: true },
-  { colKey: 'metrics', title: '资源', width: 200 },
   { colKey: 'load', title: '负载(1m)', width: 90 },
   { colKey: 'hb', title: '心跳', width: 110 },
   { colKey: 'op', title: '详情', width: 110, fixed: 'right' },
@@ -346,12 +329,6 @@ function onExpandChange(keys: Array<string | number>) {
 
 function round(v: number) {
   return Math.round(v * 10) / 10;
-}
-
-function percentColor(v: number) {
-  if (v >= 90) return '#e34d59';
-  if (v >= 70) return '#ed7b2f';
-  return '#0594fa';
 }
 
 /** 心跳图形：把最近心跳时间戳转成状态格 */
@@ -520,17 +497,6 @@ onUnmounted(() => window.clearInterval(timer));
   overflow: hidden;
   text-overflow: ellipsis;
   display: block;
-}
-.metric-cell {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 20px;
-}
-.metric-num {
-  color: var(--td-text-color-secondary);
-  width: 44px;
 }
 .host-cell { display: flex; flex-direction: column; line-height: 1.3; }
 .host-remark { font-weight: 600; }
