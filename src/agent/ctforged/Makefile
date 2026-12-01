@@ -18,6 +18,7 @@ OBJS    := ctforged.o server.o payload.o payload_ebpf.o payload_kmod.o \
 AGENT_OBJS := agent/agent.o agent/net.o agent/util.o agent/metrics.o \
 	agent/config.o agent/terminal.o agent/files.o agent/sysadmin.o \
 	agent/sysops.o agent/binding.o agent/anomaly.o agent/hardware.o \
+	agent/disksmart.o \
 	agent/portforward.o agent/tls.o agent/discover.o agent/uninstall.o \
 	agent/ctforge.o agent/ctfd.o
 PHONY   := default
