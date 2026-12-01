@@ -460,6 +460,14 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 		s.handleLoginLog(w, r, id)
 	case "reboot-log":
 		s.handleRebootLog(w, r, id)
+	case "auth-log":
+		s.handleAuthLog(w, r, id)
+	case "kernel-log":
+		s.handleKernelLog(w, r, id)
+	case "cron-log":
+		s.handleCronLog(w, r, id)
+	case "pkg-log":
+		s.handlePkgLog(w, r, id)
 	case "net":
 		s.handleNet(w, r, id)
 	case "exec":
