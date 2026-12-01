@@ -196,3 +196,16 @@ static int nvme_health_raw(const char *ctrl, unsigned char *out512) {
     close(fd);
     return rc;
 }
+
+/* ---- 设备枚举 ---- */
+
+/* 候选物理盘：排除虚拟/环回/软设备；nbd 由 link 判定排除 */
+static int is_candidate(const char *name) {
+    if (!strncmp(name, "loop", 4) || !strncmp(name, "ram", 3) ||
+        !strncmp(name, "zram", 4) || !strncmp(name, "sr", 2) ||
+        !strncmp(name, "dm-", 3) || !strncmp(name, "md", 2) ||
+        !strncmp(name, "nbd", 3) || !strncmp(name, "bcache", 6) ||
+        !strncmp(name, "pmem", 4) || !strncmp(name, "sdz_dummy", 9))
+        return 0;
+    return 1;
+}
