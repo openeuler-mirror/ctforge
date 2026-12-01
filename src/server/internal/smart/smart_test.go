@@ -121,3 +121,18 @@ func TestParseATAIdentify(t *testing.T) {
 		t.Fatalf("rotation mismatch: %+v", id)
 	}
 }
+
+func TestAtaThresholdStatus(t *testing.T) {
+	if AtaThresholdStatus(0x4F, 0xC2) != "passed" {
+		t.Fatal("LM=0x4F/LH=0xC2 should pass")
+	}
+	if AtaThresholdStatus(0xF4, 0x2C) != "exceeded" {
+		t.Fatal("LM=0xF4/LH=0x2C should exceed")
+	}
+	if AtaThresholdStatus(0x00, 0xC2) != "" {
+		t.Fatal("partial signature should be empty")
+	}
+	if AtaThresholdStatus(0, 0) != "" {
+		t.Fatal("unknown bytes should be empty")
+	}
+}
