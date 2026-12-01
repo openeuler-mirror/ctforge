@@ -18,6 +18,7 @@ import (
 	"ctforge/server/internal/perms"
 	"ctforge/server/internal/portfwd"
 	"ctforge/server/internal/proto"
+	"ctforge/server/internal/smart"
 	"ctforge/server/internal/store"
 )
 
@@ -536,6 +537,38 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 	ok(w, io)
+}
+
+// GET /api/agents/{id}/disk-smart
+// 磁盘清单 + SMART 原始数据（agent 上报 base64），服务端解析为健康视图。
+func (s *Server) handleDiskSmart(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermAgentView, id) == nil {
+		return
+	}
+	ac, online := s.agent.Get(id)
+	if !online {
+		fail(w, http.StatusBadGateway, 50201, "agent offline")
+		return
+	}
+	resp, err := ac.Request(proto.MsgDiskSmart, "", nil, 15*time.Second)
+	if err != nil {
+		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
+		return
+	}
+	var result proto.DiskSmartResult
+	if err := proto.DecodePayload(resp, &result); err != nil {
+		fail(w, http.StatusInternalServerError, 50001, err.Error())
+		return
+	}
+	disks := make([]smart.DiskView, 0, len(result.Disks))
+	for _, d := range result.Disks {
+		disks = append(disks, smart.Enrich(d))
+	}
+	ok(w, map[string]any{"disks": disks})
 }
 
 // ==================== 统计 ====================
