@@ -81,6 +81,13 @@ const (
 
 	MsgLoginLog  = "login_log"
 	MsgRebootLog = "reboot_log"
+
+	// ---- 认证 / 内核 / 定时任务 / 软件包日志 ----
+
+	MsgAuthLog   = "auth_log"
+	MsgKernelLog = "kernel_log"
+	MsgCronLog   = "cron_log"
+	MsgPkgLog    = "pkg_log"
 	// Docker 管理
 	MsgDockerList    = "docker_list"
 	MsgDockerAction  = "docker_action"
@@ -721,6 +728,57 @@ type RebootLogResult struct {
 	Boots   []RebootBoot   `json:"boots"`
 	Current *RebootCurrent `json:"current,omitempty"`
 	Total   int            `json:"total"`
+}
+
+// ---- 认证 / 内核 / 定时任务 / 软件包日志（agent 文本日志结构化解析） ----
+
+type AuthLogEntry struct {
+	Time   int64  `json:"time"`
+	Kind   string `json:"kind"` // sudo / su / ssh_ok / ssh_fail / ssh_invalid / session_open / session_close
+	User   string `json:"user,omitempty"`
+	Host   string `json:"host,omitempty"` // 来源地址
+	Detail string `json:"detail,omitempty"`
+}
+
+type AuthLogResult struct {
+	Entries []AuthLogEntry `json:"entries"`
+	Total   int            `json:"total"`
+}
+
+type KernelLogEntry struct {
+	Time      int64  `json:"time"`
+	Level     int    `json:"level"`
+	LevelName string `json:"level_name"` // emerg..debug
+	Message   string `json:"message"`
+}
+
+type KernelLogResult struct {
+	Entries []KernelLogEntry `json:"entries"`
+	Total   int              `json:"total"`
+}
+
+type CronLogEntry struct {
+	Time    int64  `json:"time"`
+	User    string `json:"user,omitempty"`
+	Command string `json:"command,omitempty"`
+}
+
+type CronLogResult struct {
+	Entries []CronLogEntry `json:"entries"`
+	Total   int            `json:"total"`
+}
+
+type PkgLogEntry struct {
+	Time       int64  `json:"time"`
+	Action     string `json:"action"` // install / upgrade / remove / purge
+	Package    string `json:"package"`
+	Version    string `json:"version,omitempty"`
+	OldVersion string `json:"old_version,omitempty"`
+}
+
+type PkgLogResult struct {
+	Entries []PkgLogEntry `json:"entries"`
+	Total   int           `json:"total"`
 }
 
 // ---- Docker ----
