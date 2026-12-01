@@ -87,3 +87,73 @@ func TestGrantCheckScopeAndExpiry(t *testing.T) {
 		t.Error("system.all 应通配全部权限点")
 	}
 }
+
+// TestGrantEgressIsolatedCopy 授权导出口（ListGrants/GetGrant）的副本不得
+// 与内部授权共享切片：Check/Effective*/AllowedAgents 在锁外读 Permissions
+// 与 Scope 切片，而 DeleteGroup 会就地过滤 Scope.Groups（gr.Scope.Groups[:0]
+// 原地写）——共享即数据竞争；调用方改返回值还会穿透内部授权。
+func TestGrantEgressIsolatedCopy(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/perms.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := m.UpsertGrant(&Grant{
+		Username:    "u1",
+		Permissions: []string{PermCmdExec},
+		Scope:       MachineScope{Agents: []string{"a1"}, Groups: []string{"g1"}},
+	}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+
+	got := m.ListGrants()
+	got[0].Permissions[0] = "hacked"
+	got[0].Scope.Agents[0] = "hacked"
+	got[0].Scope.Groups[0] = "hacked"
+	if re := m.GetGrant("u1"); re.Permissions[0] != PermCmdExec || re.Scope.Agents[0] != "a1" || re.Scope.Groups[0] != "g1" {
+		t.Fatalf("ListGrants 返回值与内部授权共享切片（被穿透）: %+v", re)
+	}
+
+	single := m.GetGrant("u1")
+	single.Permissions[0] = "hacked2"
+	single.Scope.Agents[0] = "hacked2"
+	if re := m.GetGrant("u1"); re.Permissions[0] != PermCmdExec || re.Scope.Agents[0] != "a1" {
+		t.Fatalf("GetGrant 返回值与内部授权共享切片（被穿透）")
+	}
+}
+
+// TestCatalogEgressIsolatedCopy 分组/用户组/部门导出口的副本不得与内部
+// 状态共享 Agents/Members 切片：调用方改返回值会穿透配置，锁外读与
+// Delete* 的就地改写并发是竞争。
+func TestCatalogEgressIsolatedCopy(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/perms.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := m.UpsertGroup(&Group{ID: "grp1", Name: "g", Agents: []string{"a1"}}); err != nil {
+		t.Fatalf("UpsertGroup: %v", err)
+	}
+	if err := m.UpsertUserGroup(&UserGroup{ID: "ug1", Name: "u", Members: []string{"u1"}}); err != nil {
+		t.Fatalf("UpsertUserGroup: %v", err)
+	}
+	if err := m.UpsertOrg(&OrgUnit{ID: "org1", Name: "o", Members: []string{"u1"}}); err != nil {
+		t.Fatalf("UpsertOrg: %v", err)
+	}
+
+	gs := m.ListGroups()
+	gs[0].Agents[0] = "hacked"
+	if g2 := m.ListGroups(); g2[0].Agents[0] != "a1" {
+		t.Fatalf("ListGroups 返回值与内部分组共享 Agents（被穿透）")
+	}
+
+	ug := m.GetUserGroup("ug1")
+	ug.Members[0] = "hacked"
+	if ug2 := m.GetUserGroup("ug1"); ug2.Members[0] != "u1" {
+		t.Fatalf("GetUserGroup 返回值与内部用户组共享 Members（被穿透）")
+	}
+
+	orgs := m.ListOrgs()
+	orgs[0].Members[0] = "hacked"
+	if o2 := m.GetOrg("org1"); o2.Members[0] != "u1" {
+		t.Fatalf("ListOrgs/GetOrg 返回值与内部部门共享 Members（被穿透）")
+	}
+}
