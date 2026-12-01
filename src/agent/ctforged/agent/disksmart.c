@@ -28,6 +28,7 @@
 #include <scsi/sg.h>
 #include <linux/nvme_ioctl.h>
 #include <time.h>
+#include <pthread.h>
 
 #define DS_MAX_DISKS   32
 #define DS_BUF_SZ      (256 * 1024)
@@ -344,9 +345,9 @@ static void find_mount(const char *name, char *out, size_t outsz) {
     fclose(f);
 }
 
-/* ---- 主入口 ---- */
+/* ---- 快照采集：完整跑一遍磁盘清单 + SMART 直读，产出含时间戳的 JSON ---- */
 
-char *ctc_disk_smart_json(void) {
+static char *ds_collect_snapshot(void) {
     ds_disk disks[DS_MAX_DISKS];
     int nd = 0;
     unsigned long long t0 = dsNowMs();
@@ -417,6 +418,22 @@ char *ctc_disk_smart_json(void) {
         free(e_model); free(e_serial); free(e_fw); free(e_mount);
         free(e_err); free(e_fmt); free(e_raw); free(e_id);
     }
-    snprintf(out + n, DS_BUF_SZ - n, "]}");
+    snprintf(out + n, DS_BUF_SZ - n, "],\"collected_at\":%lld}", (long long)time(NULL));
     return out;
+}
+
+/* ---- 快照缓存：后台线程周期刷新，请求直接回最近快照（打开零等待） ---- */
+
+static pthread_mutex_t g_ds_mu = PTHREAD_MUTEX_INITIALIZER;
+static char *g_ds_json = NULL;   /* 最近完整快照（含 collected_at） */
+static int   g_ds_started = 0;   /* 后台刷新线程是否已启动 */
+
+char *ctc_disk_smart_json(void) {
+    pthread_mutex_lock(&g_ds_mu);
+    char *snap = g_ds_json ? strdup(g_ds_json) : NULL;
+    int started = g_ds_started;
+    pthread_mutex_unlock(&g_ds_mu);
+    if (snap) return snap;
+    if (started) return strdup("{\"disks\":[],\"collected_at\":0}"); /* 首个快照采集中 */
+    return ds_collect_snapshot(); /* 后台未启动（调试/单测）：同步采集兜底 */
 }
