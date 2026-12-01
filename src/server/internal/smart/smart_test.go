@@ -1,6 +1,7 @@
 package smart
 
 import (
+	"encoding/base64"
 	"encoding/binary"
 	"testing"
 
@@ -149,5 +150,19 @@ func TestEnrichVirtioUnsupported(t *testing.T) {
 	}
 	if len(v.Reasons) == 0 || v.Reasons[0] == "" {
 		t.Fatal("reason should explain virtio")
+	}
+}
+
+func TestEnrichNVMeOK(t *testing.T) {
+	v := Enrich(proto.DiskSmartRaw{
+		Name: "nvme1n1", Device: "/dev/nvme1n1", Transport: "nvme",
+		SmartFormat: "nvme_health",
+		SmartRaw:    base64.StdEncoding.EncodeToString(mkNVMe()),
+	})
+	if v.Health != HealthOK {
+		t.Fatalf("health should be ok: %s %v", v.Health, v.Reasons)
+	}
+	if v.NVMe == nil || v.NVMe.PowerOnHours != 702 {
+		t.Fatalf("nvme detail missing: %+v", v.NVMe)
 	}
 }
