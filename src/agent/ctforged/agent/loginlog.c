@@ -694,3 +694,104 @@ char *ctc_kernel_log_json(void) {
     llbPut(&o, tail);
     return o.p;
 }
+
+/* ================= 定时任务日志 ================= */
+
+/* cron 事件 */
+typedef struct {
+    time_t time;
+    char user[64];
+    char command[384];
+} llCron;
+
+/* 消息体形如 "CRON[2733]: (root) CMD (/usr/bin/foo args)"（crond 同构），
+ * 提取 user 与 command；非 CMD 行（pam 会话等）不收 */
+static int llCronParse(char *body, time_t t, llCron *e) {
+    char *mark = strstr(body, ") CMD (");
+    if (!mark) return 0;
+    char *open = NULL;
+    for (char *q = mark; q > body; q--) {
+        if (*q == '(') { open = q; break; }
+    }
+    if (!open) return 0;
+    memset(e, 0, sizeof(*e));
+    e->time = t;
+    size_t un = (size_t)(mark - open - 1);
+    if (un >= sizeof(e->user)) un = sizeof(e->user) - 1;
+    memcpy(e->user, open + 1, un);
+    e->user[un] = 0;
+
+    char *cmd = mark + 7;
+    size_t cl = strlen(cmd);
+    while (cl > 0 && (cmd[cl - 1] == '\n' || cmd[cl - 1] == ' ')) cl--;
+    if (cl > 0 && cmd[cl - 1] == ')') cl--;   /* 去尾部配对括号 */
+    if (cl >= sizeof(e->command)) cl = sizeof(e->command) - 1;
+    memcpy(e->command, cmd, cl);
+    e->command[cl] = 0;
+    return e->user[0] && e->command[0];
+}
+
+static int llCronLoad(llCron *ev, int cap) {
+    int ne = 0;
+    /* journalctl 精确定位 cron/crond 进程日志（systemd 主机必有 journal） */
+    char *out = llRun("journalctl --no-pager -o short-iso -n 1000 _COMM=cron _COMM=crond");
+    if (out) {
+        char *save = NULL;
+        for (char *line = strtok_r(out, "\n", &save); line && ne < cap;
+             line = strtok_r(NULL, "\n", &save)) {
+            time_t t = 0;
+            char *body = llSplitLine(line, &t);
+            if (!body) continue;
+            if (strncmp(body, "CRON", 4) != 0) continue;
+            if (llCronParse(body, t, &ev[ne])) ne++;
+        }
+        free(out);
+    }
+    if (ne == 0) {
+        /* 文件兜底：RHEL /var/log/cron；Debian rsyslog 走 /var/log/syslog */
+        static const char *files[] = { "/var/log/cron", "/var/log/syslog", NULL };
+        for (int i = 0; files[i] && ne < cap; i++) {
+            size_t l = 0;
+            char *data = llReadTextSet(files[i], &l);
+            if (!data) continue;
+            char *save = NULL;
+            for (char *line = strtok_r(data, "\n", &save); line && ne < cap;
+                 line = strtok_r(NULL, "\n", &save)) {
+                time_t t = 0;
+                char *body = llSplitLine(line, &t);
+                if (!body) continue;
+                if (strncmp(body, "CRON", 4) != 0) continue;
+                if (llCronParse(body, t, &ev[ne])) ne++;
+            }
+            free(data);
+            if (ne > 0) break;
+        }
+    }
+    return ne;
+}
+
+char *ctc_cron_log_json(void) {
+    llCron ev[300];
+    int ne = llCronLoad(ev, 300);
+    qsort(ev, ne, sizeof(llCron), llEvCmp);
+    if (ne > 300) ne = 300;
+
+    llBuf o;
+    llbInit(&o);
+    llbPut(&o, "{\"entries\":[");
+    for (int i = ne - 1; i >= 0; i--) {
+        llCron *e = &ev[i];
+        char ts[32], line[1024];
+        char *eu = llEsc(e->user), *ec = llEsc(e->command);
+        snprintf(ts, sizeof(ts), "%lld", (long long)e->time);
+        snprintf(line, sizeof(line),
+                 "%s{\"time\":%s,\"user\":\"%s\",\"command\":\"%s\"}",
+                 i == ne - 1 ? "" : ",", ts, eu, ec);
+        llbPut(&o, line);
+        free(eu); free(ec);
+    }
+    char tail[64];
+    snprintf(tail, sizeof(tail), "],\"total\":%d}", ne);
+    llbPut(&o, tail);
+    return o.p;
+}
