@@ -56,6 +56,8 @@
         <NetworkPanel v-else-if="view === 'network'" :agent-id="query.agent" />
         <LogsPanel v-else-if="view === 'logs'" :agent-id="query.agent" />
         <SyslogPanel v-else-if="view === 'syslog'" :agent-id="query.agent" />
+        <LoginLogPanel v-else-if="view === 'login-log'" :agent-id="query.agent" />
+        <RebootPanel v-else-if="view === 'reboot-log'" :agent-id="query.agent" />
         <ServicesPanel v-else-if="view === 'services'" :agent-id="query.agent" />
         <PackagesPanel v-else-if="view === 'packages'" :agent-id="query.agent" />
         <DockerPanel v-else-if="view === 'docker'" :agent-id="query.agent" />
@@ -107,6 +109,8 @@ import PackagesPanel from './PackagesPanel.vue';
 import PortFwdPanel from './PortFwdPanel.vue';
 import ServicesPanel from './ServicesPanel.vue';
 import SysUsersPanel from './SysUsersPanel.vue';
+import LoginLogPanel from './LoginLogPanel.vue';
+import RebootPanel from './RebootPanel.vue';
 import SyslogPanel from './SyslogPanel.vue';
 // 终端/文件管理体量大，按需加载
 const TerminalApp = defineAsyncComponent(() => import('../terminal/index.vue'));
