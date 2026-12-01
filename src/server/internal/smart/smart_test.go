@@ -166,3 +166,24 @@ func TestEnrichNVMeOK(t *testing.T) {
 		t.Fatalf("nvme detail missing: %+v", v.NVMe)
 	}
 }
+
+func TestEnrichATAWarn(t *testing.T) {
+	v := Enrich(proto.DiskSmartRaw{
+		Name: "sda", Device: "/dev/sda", Transport: "sata",
+		SmartFormat:   "ata_smart",
+		SmartRaw:      base64.StdEncoding.EncodeToString(mkATA()),
+		IdentifyRaw:   base64.StdEncoding.EncodeToString(mkIdentify()),
+		AtaStatusMid:  0x4F,
+		AtaStatusHigh: 0xC2,
+	})
+	// 属性 197 raw=3 → warn；RETURN STATUS passed
+	if v.Health != HealthWarn {
+		t.Fatalf("health should be warn: %s %v", v.Health, v.Reasons)
+	}
+	if v.AtaThreshold != "passed" {
+		t.Fatalf("threshold should pass: %s", v.AtaThreshold)
+	}
+	if v.Model != "ST8000NM017B-2TJ" || v.Serial != "S3F4NY0R" {
+		t.Fatalf("identify should fill model/serial: %s / %s", v.Model, v.Serial)
+	}
+}
