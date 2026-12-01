@@ -209,3 +209,23 @@ static int is_candidate(const char *name) {
         return 0;
     return 1;
 }
+
+/* 传输类型：优先 readlink 判定，名字前缀兜底 */
+static void detect_transport(const char *name, char *out, size_t outsz) {
+    char path[256], link[512] = "";
+    snprintf(path, sizeof(path), "/sys/block/%s", name);
+    ssize_t n = readlink(path, link, sizeof(link) - 1);
+    if (n > 0) link[n] = 0;
+    if (strstr(link, "/nvme/") || !strncmp(name, "nvme", 4))
+        snprintf(out, outsz, "nvme");
+    else if (!strncmp(name, "vd", 2) || !strncmp(name, "xvd", 3) || strstr(link, "/virtio/"))
+        snprintf(out, outsz, "virtio");
+    else if (strstr(link, "/usb"))
+        snprintf(out, outsz, "usb");
+    else if (strstr(link, "/ata") || !strncmp(name, "sd", 2) || !strncmp(name, "hd", 2))
+        snprintf(out, outsz, "sata");
+    else if (strstr(link, "/nvme-subsystem"))
+        snprintf(out, outsz, "nvme");
+    else
+        snprintf(out, outsz, "unknown");
+}
