@@ -35,14 +35,12 @@
             <span :title="agent.machineid">{{ agent.machineid }}</span>
           </t-descriptions-item>
           <t-descriptions-item label="IP">{{ agent.ip }}</t-descriptions-item>
-          <t-descriptions-item label="连接来源">{{ agent.source_ip || '—' }}</t-descriptions-item>
           <t-descriptions-item label="系统">{{ agent.os }} / {{ agent.arch }}</t-descriptions-item>
           <t-descriptions-item label="版本">{{ agent.version }}</t-descriptions-item>
           <t-descriptions-item label="上线时间">{{ formatTime(agent.online_at) }}</t-descriptions-item>
           <t-descriptions-item label="离线时间">{{ formatTime(agent.offline_at) }}</t-descriptions-item>
           <t-descriptions-item label="最后在线">{{ formatTime(agent.last_seen) }}</t-descriptions-item>
           <t-descriptions-item label="运行时长">{{ formatUptime(agent.last_metrics?.uptime_sec) }}</t-descriptions-item>
-          <t-descriptions-item label="进程数">{{ agent.last_metrics?.procs ?? '-' }}</t-descriptions-item>
           <t-descriptions-item label="内存">
             {{ formatKB(agent.last_metrics?.mem_used_kb) }} / {{ formatKB(agent.last_metrics?.mem_total_kb) }}
           </t-descriptions-item>
@@ -56,9 +54,6 @@
             <t-tag v-else-if="agent.ctforge_state === 'failed'" theme="danger" variant="light">拉起失败</t-tag>
             <t-tag v-else-if="agent.ctforge_state === 'not_installed'" theme="warning" variant="light">未安装</t-tag>
             <t-tag v-else theme="default" variant="light">{{ agent.ctforge_state }}</t-tag>
-          </t-descriptions-item>
-          <t-descriptions-item v-if="agent.ctforge_message" label="状态详情" :span="2">
-            {{ agent.ctforge_message }}
           </t-descriptions-item>
         </t-descriptions>
       </t-card>
