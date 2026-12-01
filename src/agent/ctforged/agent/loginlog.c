@@ -868,14 +868,56 @@ static int llPkgParseYum(char *line, llPkg *e) {
     return 1;
 }
 
+/* dnf.rpm.log 行："2026-12-01T22:49:25+0800 SUBDEBUG Installed: tree-2.1.1-1.ctl4.x86_64"
+ * 动词映射到统一动作集；Upgraded 的旧版本走 Cleanup 行，v1 不拆包名对应，仅记新版本 */
+static int llPkgParseDnf(char *line, llPkg *e) {
+    struct tm tm;
+    memset(&tm, 0, sizeof(tm));
+    char *rest = strptime(line, "%Y-%m-%dT%H:%M:%S", &tm);
+    if (!rest) return 0;
+    while (*rest == '+' || *rest == '-' || isdigit((unsigned char)*rest)) rest++;  /* 时区偏移，日志为本地时间 */
+    while (*rest == ' ') rest++;
+    char *sp = strchr(rest, ' ');
+    if (!sp) return 0;                      /* 跳过 INFO/DEBUG/SUBDEBUG 级别标签 */
+    char *msg = sp + 1;
+
+    static const struct { const char *verb, *action; } verbs[] = {
+        { "Installed: ",   "install" },
+        { "Reinstalled: ", "install" },
+        { "Upgraded: ",    "upgrade" },
+        { "Downgraded: ",  "upgrade" },
+        { "Erased: ",      "remove" },
+        { "Obsoleted: ",   "remove" },
+    };
+    for (size_t i = 0; i < sizeof(verbs) / sizeof(verbs[0]); i++) {
+        size_t vl = strlen(verbs[i].verb);
+        if (strncmp(msg, verbs[i].verb, vl) == 0) {
+            memset(e, 0, sizeof(*e));
+            e->time = mktime(&tm);
+            snprintf(e->action, sizeof(e->action), "%s", verbs[i].action);
+            char *pkg = msg + vl;
+            size_t pl = strlen(pkg);
+            while (pl > 0 && (pkg[pl - 1] == '\n' || pkg[pl - 1] == ' ')) pl--;
+            if (!pl) return 0;
+            if (pl >= sizeof(e->package)) pl = sizeof(e->package) - 1;
+            memcpy(e->package, pkg, pl);
+            e->package[pl] = 0;
+            /* NEVRA 里 "名-版本-释出.架构"，整串保留（yum.log 同口径） */
+            return 1;
+        }
+    }
+    return 0;   /* Cleanup:/Verify: 等其他动词不收 */
+}
+
 static int llPkgLoad(llPkg *ev, int cap) {
     int ne = 0;
     static const struct {
         const char *file;
         int (*parse)(char *, llPkg *);
     } srcs[] = {
-        { "/var/log/dpkg.log", llPkgParseDpkg },
-        { "/var/log/yum.log",  llPkgParseYum },
+        { "/var/log/dpkg.log",    llPkgParseDpkg },
+        { "/var/log/yum.log",     llPkgParseYum },
+        { "/var/log/dnf.rpm.log", llPkgParseDnf },
     };
     for (size_t i = 0; i < sizeof(srcs) / sizeof(srcs[0]) && ne < cap; i++) {
         size_t l = 0;
