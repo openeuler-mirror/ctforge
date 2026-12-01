@@ -147,6 +147,8 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
     items: [
       { value: 'logs', label: '日志分析', desc: '关键字/级别过滤与统计', icon: 'file-paste', perm: 'agent.logs' },
       { value: 'syslog', label: '系统日志', desc: 'syslog/journal 查询', icon: 'root-list', perm: 'agent.syslog' },
+      { value: 'login-log', label: '登录日志', desc: '登录成功/失败记录与来源', icon: 'login', perm: 'agent.syslog' },
+      { value: 'reboot-log', label: '重启日志', desc: '开关机历史、时长与异常断电', icon: 'rotate', perm: 'agent.syslog' },
     ],
   },
   {
