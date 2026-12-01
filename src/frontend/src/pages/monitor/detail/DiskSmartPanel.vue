@@ -1,0 +1,119 @@
+<template>
+  <t-loading :loading="loading">
+    <t-alert v-if="error" theme="error" :message="error" style="margin-bottom: 12px" />
+    <t-empty v-else-if="!loading" :description="offline ? '主机离线，磁盘 SMART 需在线实时采集' : '暂无磁盘信息'" />
+  </t-loading>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import type { PrimaryTableCol } from 'tdesign-vue-next';
+
+import { getDiskSmart, type Agent, type DiskSmartDisk } from '@/api/agent';
+
+/**
+ * 磁盘监控面板：磁盘清单 + SMART 健康状态。
+ * agent 上报原始数据，服务端解析为统一健康视图；此处仅做展示。
+ */
+const props = defineProps<{
+  agentId: string;
+  /** 详情页已加载的主机对象（离线时不发起采集） */
+  meta?: Agent | null;
+}>();
+
+const loading = ref(false);
+const disks = ref<DiskSmartDisk[]>([]);
+const error = ref('');
+const offline = computed(() => (props.meta ? !props.meta.online : false));
+
+const diskColumns: PrimaryTableCol[] = [
+  { colKey: 'name', title: '设备', width: 110 },
+  { colKey: 'health', title: '健康', width: 90 },
+  { colKey: 'model', title: '型号', ellipsis: true },
+  { colKey: 'size', title: '容量', width: 100 },
+  { colKey: 'kind', title: '介质', width: 70 },
+  { colKey: 'transport', title: '传输', width: 90 },
+  { colKey: 'serial', title: '序列号', width: 160, ellipsis: true },
+];
+
+const attrColumns: PrimaryTableCol[] = [
+  { colKey: 'id', title: 'ID', width: 60 },
+  { colKey: 'name', title: '属性', ellipsis: true },
+  { colKey: 'value', title: '当前值', width: 80 },
+  { colKey: 'worst', title: '最差', width: 70 },
+  { colKey: 'raw', title: '原始值', ellipsis: true },
+  { colKey: 'status', title: '状态', width: 80 },
+];
+
+function healthText(h: string): string {
+  const map: Record<string, string> = {
+    ok: '健康', warn: '警告', fail: '故障', unknown: '未知', unsupported: '不支持',
+  };
+  return map[h] || h;
+}
+
+function healthTheme(h: string): string {
+  const map: Record<string, string> = { ok: 'success', warn: 'warning', fail: 'danger' };
+  return map[h] || 'default';
+}
+
+function transportText(t: string): string {
+  const map: Record<string, string> = { nvme: 'NVMe', sata: 'SATA', virtio: 'virtio', usb: 'USB' };
+  return map[t] || t;
+}
+
+/** 字节数转可读容量 */
+function formatSize(bytes?: number): string {
+  if (!bytes) return '-';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let v = bytes;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
+/** 寿命百分比着色 */
+function pctColor(v: number): string {
+  if (v >= 90) return '#D9494B';
+  if (v >= 70) return '#E37318';
+  return '#2BA471';
+}
+
+async function fetchDisks(): Promise<void> {
+  if (!props.agentId || offline.value) {
+    disks.value = [];
+    return;
+  }
+  loading.value = true;
+  error.value = '';
+  try {
+    const res = await getDiskSmart(props.agentId);
+    disks.value = res.disks || [];
+  } catch (e: any) {
+    disks.value = [];
+    error.value = e.message || '磁盘 SMART 信息获取失败';
+  } finally {
+    loading.value = false;
+  }
+}
+
+watch(() => props.agentId, () => { void fetchDisks(); }, { immediate: true });
+</script>
+
+<style scoped>
+.ds-expand { padding: 8px 4px; }
+.ds-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.ds-sub { font-size: 12px; font-weight: 600; color: var(--td-text-color-secondary); margin: 10px 0 6px; }
+.ds-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.ds-tile { border: 1px solid var(--td-component-border); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.ds-tile .ds-k { font-size: 11px; color: var(--td-text-color-placeholder); }
+.ds-tile b { font-size: 14px; }
+.ds-kvs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 24px; margin-top: 8px; }
+.ds-kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12px; align-items: center; gap: 8px; border-bottom: 1px dashed var(--td-component-border); }
+.ds-kv span { color: var(--td-text-color-secondary); flex-shrink: 0; }
+.ds-kv b { color: var(--td-text-color-primary); text-align: right; word-break: break-all; }
+.mono { font-family: 'SF Mono', Consolas, monospace; font-size: 12px; }
+</style>
