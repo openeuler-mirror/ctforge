@@ -166,3 +166,16 @@ static int ata_pt16_return_status(int fd, unsigned char *mid, unsigned char *hig
     snprintf(errbuf, errsz, "ata return descriptor not found");
     return -4;
 }
+
+/* ---- NVMe SMART/Health Log ---- */
+
+/* 块设备名 nvmeXnY → 控制器字符设备 /dev/nvmeX */
+static int nvme_ctrl_from_block(const char *blk, char *out, size_t outsz) {
+    if (strncmp(blk, "nvme", 4) != 0) return -1;
+    size_t i = 4;
+    if (!isdigit((unsigned char)blk[i])) return -1;
+    while (isdigit((unsigned char)blk[i])) i++;
+    if (blk[i] != 'n') return -1;
+    snprintf(out, outsz, "/dev/%.*s", (int)i, blk);
+    return 0;
+}
