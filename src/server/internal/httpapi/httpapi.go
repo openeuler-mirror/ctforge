@@ -456,6 +456,10 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 		s.handleSysUsers(w, r, id)
 	case "sys-log":
 		s.handleSysLog(w, r, id)
+	case "login-log":
+		s.handleLoginLog(w, r, id)
+	case "reboot-log":
+		s.handleRebootLog(w, r, id)
 	case "net":
 		s.handleNet(w, r, id)
 	case "exec":
