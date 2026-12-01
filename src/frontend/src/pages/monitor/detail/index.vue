@@ -22,17 +22,17 @@
         </template>
         <t-descriptions v-if="agent" :column="4">
           <!-- agent_id 默认回退 machineid（显式配置 > machineid > hostname/IP 兜底），
-              两者相同时合并展示，不同（自定义 agent_id）才分两行 -->
-          <t-descriptions-item
-            :label="agent.machineid && agent.machineid !== agent.agent_id ? 'Agent ID' : 'Agent ID（主机唯一标识）'"
-          >
-            <span :title="agent.agent_id">{{ agent.agent_id }}</span>
+              两者相同只显示一行；标签过长会把值挤出单元格，值截断显示、悬停看全 -->
+          <t-descriptions-item label="Agent ID">
+            <span class="id-value" :title="agent.machineid === agent.agent_id
+              ? `${agent.agent_id}（与主机唯一标识相同）`
+              : agent.agent_id">{{ shortId(agent.agent_id) }}</span>
           </t-descriptions-item>
           <t-descriptions-item
             v-if="agent.machineid && agent.machineid !== agent.agent_id"
             label="主机唯一标识"
           >
-            <span :title="agent.machineid">{{ agent.machineid }}</span>
+            <span class="id-value" :title="agent.machineid">{{ shortId(agent.machineid) }}</span>
           </t-descriptions-item>
           <t-descriptions-item label="IP">{{ agent.ip }}</t-descriptions-item>
           <t-descriptions-item label="系统">{{ agent.os }} / {{ agent.arch }}</t-descriptions-item>
@@ -219,8 +219,13 @@ function goHome() {
 const canEditConfig = hasPerm('agent.file.edit');
 const canUpgrade = hasPerm('agent.upgrade');
 
-function formatTime(v?: number | string) {
-  if (!v) return '-';
+/** 长标识截断显示：前 10 + … + 后 6，悬停 title 看全文 */
+function shortId(id?: string) {
+  if (!id) return '-';
+  return id.length > 24 ? `${id.slice(0, 10)}…${id.slice(-6)}` : id;
+}
+
+function formatTime(v?: number | string) {  if (!v) return '-';
   let d: Date;
   if (typeof v === 'number') {
     // 毫秒时间戳（13 位）或秒时间戳（10 位）
@@ -338,6 +343,10 @@ onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
+.id-value {
+  font-family: Menlo, Monaco, monospace;
+  font-size: 12px;
+}
 .func-hub {
   margin-top: 16px;
 }
