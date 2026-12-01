@@ -437,3 +437,43 @@ char *ctc_disk_smart_json(void) {
     if (started) return strdup("{\"disks\":[],\"collected_at\":0}"); /* 首个快照采集中 */
     return ds_collect_snapshot(); /* 后台未启动（调试/单测）：同步采集兜底 */
 }
+
+/* ---- 后台周期刷新：独立线程采集，不阻塞主事件循环（心跳/命令照常） ---- */
+
+/* 刷新间隔：SMART 属性变化缓慢，5 分钟足够新鲜；采集自带 8s 预算，
+ * 即便遇到慢盘也有上界，且在独立线程执行，不影响主循环响应 */
+#define DS_REFRESH_SEC 300
+
+static void *ds_refresh_loop(void *unused) {
+    (void)unused;
+    for (;;) {
+        char *snap = ds_collect_snapshot();
+        if (snap) {
+            pthread_mutex_lock(&g_ds_mu);
+            free(g_ds_json);
+            g_ds_json = snap;
+            pthread_mutex_unlock(&g_ds_mu);
+        }
+        sleep(DS_REFRESH_SEC);
+    }
+    return NULL;
+}
+
+int ctc_disk_smart_start(void) {
+    pthread_mutex_lock(&g_ds_mu);
+    if (g_ds_started) {
+        pthread_mutex_unlock(&g_ds_mu);
+        return 0;
+    }
+    g_ds_started = 1;
+    pthread_mutex_unlock(&g_ds_mu);
+    pthread_t tid;
+    if (pthread_create(&tid, NULL, ds_refresh_loop, NULL) != 0) {
+        pthread_mutex_lock(&g_ds_mu);
+        g_ds_started = 0;
+        pthread_mutex_unlock(&g_ds_mu);
+        return -1;
+    }
+    pthread_detach(tid);
+    return 0;
+}
