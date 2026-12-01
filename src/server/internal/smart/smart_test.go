@@ -89,3 +89,35 @@ func TestParseATASmart(t *testing.T) {
 		t.Fatalf("temperature mismatch: %+v", a)
 	}
 }
+
+// mkIdentify 构造 IDENTIFY DEVICE 512B（字内字节反转的 ASCII）。
+func mkIdentify() []byte {
+	b := make([]byte, 512)
+	putWord := func(word int, s string) {
+		off := word * 2
+		for i := 0; i < len(s) && off+1 < 512; i += 2 {
+			b[off] = s[i+1]
+			b[off+1] = s[i]
+			off += 2
+		}
+	}
+	putWord(10, "S3F4NY0R      ")
+	putWord(23, "SN04")
+	putWord(27, "ST8000NM017B-2TJ")
+	// word 217 转速 = 7200
+	binary.LittleEndian.PutUint16(b[434:436], 7200)
+	return b
+}
+
+func TestParseATAIdentify(t *testing.T) {
+	id, err := ParseATAIdentify(mkIdentify())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.Serial != "S3F4NY0R" || id.Firmware != "SN04" || id.Model != "ST8000NM017B-2TJ" {
+		t.Fatalf("identify strings mismatch: %+v", id)
+	}
+	if id.RotRate != 7200 || id.IsSSD {
+		t.Fatalf("rotation mismatch: %+v", id)
+	}
+}
