@@ -520,6 +520,27 @@ func readLine(r io.Reader, w io.Writer, prompt string, echo bool) (string, error
 	}
 }
 
+// paginateAgents 切出第 page 页（0 基），返回 (页切片, 回退后的页码, 总页数)。
+// 页起点越界时回退第 0 页——此前判 `start > len`，恰好 start==len（如 21 台
+// 翻到第 2 页后缩到 20 台）不重置，菜单会卡在"第 N+1/N 页"的空白页，
+// 按 l 刷新也不恢复（页码悬空），必须用 >= 把空页也判为越界。
+func paginateAgents(agents []*store.Agent, page, pageSize int) ([]*store.Agent, int, int) {
+	totalPages := (len(agents) + pageSize - 1) / pageSize
+	if totalPages == 0 {
+		totalPages = 1
+	}
+	start := page * pageSize
+	if start >= len(agents) {
+		page = 0
+		start = 0
+	}
+	end := start + pageSize
+	if end > len(agents) {
+		end = len(agents)
+	}
+	return agents[start:end], page, totalPages
+}
+
 // interactiveLoop SSH 登录后的交互主循环
 func (s *Server) interactiveLoop(sess *Session) {
 	ch := sess.termCh
@@ -532,21 +553,10 @@ func (s *Server) interactiveLoop(sess *Session) {
 	const pageSize = 20
 	for {
 		agents := s.onlineAgents()
-		totalPages := (len(agents) + pageSize - 1) / pageSize
-		if totalPages == 0 {
-			totalPages = 1
-		}
-		// 分页切片
-		start := page * pageSize
-		end := start + pageSize
-		if start > len(agents) {
-			start = 0
-			page = 0
-		}
-		if end > len(agents) {
-			end = len(agents)
-		}
-		pageAgents := agents[start:end]
+		// 注意不能用 := ——会遮蔽外层 page，n/p 翻页改到影子变量上失效
+		var pageAgents []*store.Agent
+		var totalPages int
+		pageAgents, page, totalPages = paginateAgents(agents, page, pageSize)
 
 		s.showHostListPaged(ch, sess.user, pageAgents, page, totalPages, len(agents))
 		input, err := readLine(menuInput, ch, "", true)

@@ -4,6 +4,8 @@ import (
 	"io"
 	"testing"
 	"time"
+
+	"ctforge/server/internal/store"
 )
 
 func newTestReader(buf int) (*inputReader, chan<- []byte) {
@@ -189,5 +191,49 @@ func TestInputReaderBlockedReadUnblocksOnClose(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("blocked Read did not return after pump close")
+	}
+}
+
+// TestPaginateAgentsFallsBackOnExactBoundary 分页越界回退：
+// 21 台翻到第 2 页（page=1）后主机缩到恰好 20 台，起点 start==len(agents)，
+// 旧判定 `start > len` 不重置——菜单卡在"第 2/1 页"的空白页且按 l 刷新不恢复；
+// 回退判定必须是 >=。
+func TestPaginateAgentsFallsBackOnExactBoundary(t *testing.T) {
+	mk := func(n int) []*store.Agent {
+		out := make([]*store.Agent, n)
+		for i := range out {
+			out[i] = &store.Agent{AgentID: string(rune('a' + i))}
+		}
+		return out
+	}
+
+	// 核心回归：start == len(agents) 恰好越界（21 台第 2 页 → 缩到 20 台）
+	got, page, totalPages := paginateAgents(mk(20), 1, 20)
+	if page != 0 || totalPages != 1 || len(got) != 20 {
+		t.Fatalf("恰好越界未回退第 0 页: page=%d totalPages=%d len=%d", page, totalPages, len(got))
+	}
+
+	// 常规翻页不受影响：21 台第 2 页 → 1 台
+	got, page, totalPages = paginateAgents(mk(21), 1, 20)
+	if page != 1 || totalPages != 2 || len(got) != 1 {
+		t.Fatalf("常规第 2 页错误: page=%d totalPages=%d len=%d", page, totalPages, len(got))
+	}
+
+	// 深越界（page 远超总页数）
+	got, page, totalPages = paginateAgents(mk(5), 3, 20)
+	if page != 0 || totalPages != 1 || len(got) != 5 {
+		t.Fatalf("深越界未回退: page=%d totalPages=%d len=%d", page, totalPages, len(got))
+	}
+
+	// 空列表 & 第 0 页
+	got, page, totalPages = paginateAgents(nil, 0, 20)
+	if page != 0 || totalPages != 1 || len(got) != 0 {
+		t.Fatalf("空列表错误: page=%d totalPages=%d len=%d", page, totalPages, len(got))
+	}
+
+	// 45 台第 3 页 → 5 台
+	got, page, totalPages = paginateAgents(mk(45), 2, 20)
+	if page != 2 || totalPages != 3 || len(got) != 5 {
+		t.Fatalf("45 台第 3 页错误: page=%d totalPages=%d len=%d", page, totalPages, len(got))
 	}
 }
