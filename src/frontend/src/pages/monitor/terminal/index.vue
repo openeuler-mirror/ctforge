@@ -90,7 +90,9 @@
         :style="paneStyle(idx)"
       >
         <div class="pane-bar">
+          <!-- 独立页可切换目标主机；嵌入详情页时主机已绑定，仅显示标题 -->
           <t-select
+            v-if="!props.agentId"
             :model-value="paneSelectValue(pane)"
             :options="paneSelectOptions"
             placeholder="主机或挂起会话"
@@ -102,6 +104,7 @@
               <span class="pane-title" :title="'双击改备注名'" @dblclick.stop="renamePane(pane)">{{ paneTitle(pane) }}</span>
             </template>
           </t-select>
+          <span v-else class="pane-title pane-title-plain" :title="'双击改备注名'" @dblclick.stop="renamePane(pane)">{{ paneTitle(pane) }}</span>
           <t-space :size="4">
             <t-checkbox
               :model-value="pane.suspend"
@@ -2096,6 +2099,11 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   vertical-align: middle;
+}
+/* 嵌入详情页：无主机下拉，标题占位 */
+.pane-title-plain {
+  max-width: 300px;
+  font-size: 13px;
 }
 .pane-bar {
   display: flex; justify-content: space-between; align-items: center;
