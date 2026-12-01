@@ -53,3 +53,13 @@ type NVMeHealth struct {
 	BytesRead       uint64 `json:"bytes_read,omitempty"`
 	BytesWritten    uint64 `json:"bytes_written,omitempty"`
 }
+
+// ATAIdentify IDENTIFY DEVICE(0xEC) 512B 解析结果（字符串为字反转义）。
+type ATAIdentify struct {
+	Model    string `json:"model,omitempty"`    // words 27-46
+	Serial   string `json:"serial,omitempty"`   // words 10-19
+	Firmware string `json:"firmware,omitempty"` // words 23-26
+	RotRate  int    `json:"rot_rate,omitempty"` // word 217 介质转速(0/1=非旋转)
+	// word 217=0（或 1）表示非旋转介质；word 219 为其扩展
+	IsSSD bool `json:"is_ssd,omitempty"`
+}
