@@ -13,6 +13,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ctforge/server/internal/agentconn"
@@ -420,7 +421,10 @@ func spaHandler(dir string, fs http.Handler) http.Handler {
 	})
 }
 
-// sniffListener 同端口协议嗅探：Peek 首字节，0x16（TLS handshake）走 TLS，否则明文
+// sniffListener 同端口协议嗅探：首字节 0x16（TLS handshake）走 TLS，否则明文。
+// 判定延迟到该连接的首次读写（懒嗅探）：Accept 不等待客户端首字节——
+// 此前在 Accept 内 Peek，静默连接（banner 探测/半开扫描）会卡死整个
+// accept 循环，探测型连接（连上即断）还会借 Accept 报错让循环每条 sleep 1s。
 type sniffListener struct {
 	net.Listener
 	tlsCfg *tls.Config
@@ -434,16 +438,59 @@ func (l *sniffListener) Accept() (net.Conn, error) {
 	if l.tlsCfg == nil {
 		return conn, nil // -noTLS：纯明文
 	}
-	br := bufio.NewReader(conn)
-	b, perr := br.Peek(1)
-	if perr != nil {
-		conn.Close()
-		return nil, perr
+	return &sniffConn{Conn: conn, br: bufio.NewReader(conn), cfg: l.tlsCfg}, nil
+}
+
+// sniffConn 懒嗅探连接：首次 Read/Write 时才 Peek 首字节决定 TLS/明文。
+// 此时已位于 agentSrv.Handle 的 per-conn goroutine 中：静默连接只阻塞自身
+// （Handle 设有 30s 握手 deadline 兜底），不再拖住 accept 循环。
+// 嗅探假定客户端先说话（TLS ClientHello 与明文 hello 均如此）。
+type sniffConn struct {
+	net.Conn
+	br   *bufio.Reader
+	cfg  *tls.Config
+	once sync.Once
+	mu   sync.Mutex
+	res  net.Conn
+}
+
+func (c *sniffConn) resolve() {
+	c.once.Do(func() {
+		b, err := c.br.Peek(1)
+		r := net.Conn(&peekConn{c.Conn, c.br})
+		if err == nil && b[0] == 0x16 { // TLS handshake record
+			r = tls.Server(&peekConn{c.Conn, c.br}, c.cfg)
+		}
+		c.mu.Lock()
+		c.res = r
+		c.mu.Unlock()
+	})
+}
+
+func (c *sniffConn) resolved() net.Conn {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.res
+}
+
+func (c *sniffConn) Read(p []byte) (int, error) {
+	c.resolve()
+	return c.resolved().Read(p)
+}
+
+func (c *sniffConn) Write(p []byte) (int, error) {
+	c.resolve()
+	return c.resolved().Write(p)
+}
+
+// Close 不触发嗅探判定：静默连接可能在从未读写时就被关闭，若在 Close 里
+// Peek 会无限阻塞（清理路径没有 deadline 兜底）。未判定时直接关闭底层
+// 连接；已判定为 TLS 时经由 tls.Conn 关闭以保留 close_notify。
+func (c *sniffConn) Close() error {
+	if r := c.resolved(); r != nil {
+		return r.Close()
 	}
-	if b[0] == 0x16 { // TLS handshake record
-		return tls.Server(&peekConn{conn, br}, l.tlsCfg), nil
-	}
-	return &peekConn{conn, br}, nil
+	return c.Conn.Close()
 }
 
 type peekConn struct {
