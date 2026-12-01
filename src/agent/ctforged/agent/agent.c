@@ -387,6 +387,12 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
     } else if (!strcmp(t, MSG_DISK_SMART)) {
         /* SMART 原始数据（base64），解析在服务端 */
         result = ctc_disk_smart_json();
+    } else if (!strcmp(t, MSG_LOGIN_LOG)) {
+        /* 登录日志：wtmp 成功登录 + btmp 失败尝试 */
+        result = ctc_login_log_json();
+    } else if (!strcmp(t, MSG_REBOOT_LOG)) {
+        /* 重启日志：开关机历史与当前开机状态 */
+        result = ctc_reboot_log_json();
     } else if (!strcmp(t, MSG_UPGRADE)) {
         char url[1024] = "", sha[128] = "", ver[64] = "";
         if (msg->payload) {
