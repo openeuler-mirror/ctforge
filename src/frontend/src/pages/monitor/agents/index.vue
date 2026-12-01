@@ -56,7 +56,7 @@
       :loading="loading"
       row-key="agent_id"
       hover
-      striped
+      stripe
       :row-class-name="rowClassName"
       :expanded-row-keys="expandedKeys"
       @expand-change="onExpandChange"
