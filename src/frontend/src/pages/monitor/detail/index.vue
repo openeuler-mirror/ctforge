@@ -8,8 +8,6 @@
         :fallback-name="query.hostname"
         @refresh="fetchAgent"
         @remark="onSetRemark"
-        @upgrade="onRemoteUpgrade"
-        @uninstall="onRemoteUninstall"
       />
 
       <!-- 功能罗列：选定后进入页内功能视图，可返回 -->
@@ -79,6 +77,8 @@
         <IntrusionApp v-else-if="view === 'intrusion'" :agent-id="query.agent" />
         <HardeningApp v-else-if="view === 'hardening'" :agent-id="query.agent" />
         <ScanApp v-else-if="view === 'scan'" :agent-id="query.agent" />
+        <!-- Agent 管理：远程升级/卸载 -->
+        <AgentManagePanel v-else-if="view === 'agent-mgr'" :agent-id="query.agent" :meta="agent" @refresh="fetchAgent" />
       </div>
     </template>
   </div>
@@ -86,11 +86,12 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
-import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
+import { MessagePlugin } from 'tdesign-vue-next';
 import { useRoute, useRouter } from 'vue-router';
 
-import { getAgent, http, type Agent } from '@/api/agent';
+import { getAgent, type Agent } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
+import AgentManagePanel from './AgentManagePanel.vue';
 import ConfigPanel from './ConfigPanel.vue';
 import DockerPanel from './DockerPanel.vue';
 import ExecPanel from './ExecPanel.vue';
@@ -157,6 +158,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'sysusers', label: '系统账户', desc: '账户列表/改密/锁定解锁', icon: 'user', perm: 'agent.sysuser' },
       { value: 'exec', label: '命令执行', desc: '命令/快捷命令/输出与历史', icon: 'code', perm: 'agent.cmd.exec' },
       { value: 'config', label: '客户端配置', desc: '在线修改 agent 配置并下发', icon: 'setting', perm: 'agent.file.edit' },
+      { value: 'agent-mgr', label: 'Agent 管理', desc: '远程升级/卸载客户端', icon: 'control-platform', perm: 'agent.upgrade' },
     ],
   },
   {
@@ -225,42 +227,7 @@ async function onSetRemark() {
   }
 }
 
-/** 远程升级 */
-async function onRemoteUpgrade() {
-  const dlg = DialogPlugin.confirm({
-    header: `远程升级 · ${query.value.hostname || query.value.agent}`,
-    body: '将从服务端拉取最新版本的 agent 并替换，升级后客户端会自动重启。',
-    onConfirm: async () => {
-      try {
-        await http.post(`/agents/${query.value.agent}/upgrade`, {});
-        MessagePlugin.success('升级命令已下发');
-        fetchAgent();
-      } catch (e: any) {
-        MessagePlugin.error(e.message || '升级失败');
-      }
-      dlg.destroy();
-    },
-  });
-}
-
-/** 远程卸载（从列表删除并清理客户端文件） */
-async function onRemoteUninstall() {
-  const dlg = DialogPlugin.confirm({
-    header: `远程卸载 · ${query.value.hostname || query.value.agent}`,
-    body: '将彻底卸载该客户端：\n1. 从主机列表删除\n2. 在客户端主机删除 agent 二进制与配置文件\n此操作不可恢复！',
-    theme: 'danger',
-    onConfirm: async () => {
-      try {
-        await http.post(`/agents/${query.value.agent}/remote-uninstall`, {});
-        MessagePlugin.success('卸载命令已下发，客户端将被清除');
-        setTimeout(() => window.history.back(), 2000);
-      } catch (e: any) {
-        MessagePlugin.error(e.message || '卸载失败');
-      }
-      dlg.destroy();
-    },
-  });
-}
+/** 远程升级/卸载已迁入 AgentManagePanel（Agent 管理功能视图） */
 
 let timer: number | undefined;
 
