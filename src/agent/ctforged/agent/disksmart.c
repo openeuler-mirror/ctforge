@@ -67,3 +67,47 @@ static unsigned long long dsReadULL(const char *path) {
     dsReadLine(path, buf, sizeof(buf));
     return strtoull(buf, NULL, 0);
 }
+
+/* ---- ATA PASS-THROUGH(16) ---- */
+
+/* PIO Data-In：读 1 扇区（512B）到 out512。
+ * CDB 布局按 SAT/内核 libata-scsi.c 的 ATA PASS-THROUGH(16) 解码：
+ * [3]=FEATURES(15:8) [4]=FEATURES(7:0)，[5]=COUNT(15:8) [6]=COUNT(7:0)，
+ * [7]/[8]=LBA_LOW(15:8/7:0)，[9]/[10]=LBA_MID，[11]/[12]=LBA_HIGH，
+ * [13]=DEVICE [14]=COMMAND。SMART 子命令签名：LBA_MID=0x4F, LBA_HIGH=0xC2。 */
+static int ata_pt16_pio_read(int fd, unsigned char feat, unsigned char lba_lo,
+                             unsigned char lba_mid, unsigned char lba_hi,
+                             unsigned char dev_reg, unsigned char cmd,
+                             unsigned char *out512, char *errbuf, size_t errsz) {
+    unsigned char cdb[16] = {0};
+    cdb[0] = 0x85;   /* ATA PASS-THROUGH (16) */
+    cdb[1] = 0x08;   /* PROTOCOL: PIO Data-In (4<<1) */
+    cdb[2] = 0x0E;   /* T_LENGTH=SECTOR_COUNT, BYT_BLOK=块, T_DIR=设备→主机 */
+    cdb[4] = feat;   /* FEATURES (7:0) */
+    cdb[6] = 1;      /* SECTOR_COUNT (7:0) */
+    cdb[8] = lba_lo; cdb[10] = lba_mid; cdb[12] = lba_hi;
+    cdb[13] = dev_reg; cdb[14] = cmd;
+
+    unsigned char sense[64] = {0};
+    sg_io_hdr_t io;
+    memset(&io, 0, sizeof(io));
+    io.interface_id = 'S';
+    io.cmd_len = 16;
+    io.mx_sb_len = sizeof(sense);
+    io.dxfer_direction = SG_DXFER_FROM_DEV;
+    io.dxfer_len = 512;
+    io.dxferp = out512;
+    io.cmdp = cdb;
+    io.sbp = sense;
+    io.timeout = 5000;
+    if (ioctl(fd, SG_IO, &io) < 0) {
+        snprintf(errbuf, errsz, "SG_IO: %s", strerror(errno));
+        return -1;
+    }
+    if (io.status != 0 || io.host_status != 0 || io.driver_status != 0) {
+        snprintf(errbuf, errsz, "ata status=0x%02x host=0x%02x drv=0x%02x",
+                 io.status, io.host_status, io.driver_status);
+        return -2;
+    }
+    return 0;
+}
