@@ -64,9 +64,17 @@
         <SysUsersPanel v-else-if="view === 'sysusers'" :agent-id="query.agent" />
         <ExecPanel v-else-if="view === 'exec'" :agent-id="query.agent" />
         <ConfigPanel v-else-if="view === 'config'" :agent-id="query.agent" />
-        <!-- 终端/文件管理：多窗格全屏应用，页内按需加载嵌入 -->
-        <TerminalApp v-else-if="view === 'terminal'" :agent-id="query.agent" embedded />
-        <FilesApp v-else-if="view === 'files'" :agent-id="query.agent" />
+        <!-- 终端/文件管理：多窗格全屏应用，页内按需加载嵌入；主机离线时明确提示而非静默失败 -->
+        <template v-else-if="view === 'terminal' || view === 'files'">
+          <t-alert v-if="agent && !agent.online" theme="warning" style="margin-bottom: 12px">
+            <template #icon><t-icon name="error-circle" /></template>
+            主机离线，无法打开{{ view === 'terminal' ? '终端' : '文件管理' }}；请确认客户端运行与网络连通后重试。
+          </t-alert>
+          <template v-else>
+            <TerminalApp v-if="view === 'terminal'" :agent-id="query.agent" embedded />
+            <FilesApp v-else :agent-id="query.agent" />
+          </template>
+        </template>
         <!-- 入侵检测/主机加固/自定义扫描：页内按需加载嵌入 -->
         <IntrusionApp v-else-if="view === 'intrusion'" :agent-id="query.agent" />
         <HardeningApp v-else-if="view === 'hardening'" :agent-id="query.agent" />
