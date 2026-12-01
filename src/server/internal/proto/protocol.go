@@ -661,6 +661,10 @@ type DiskIODev struct {
 
 // ---- 磁盘 SMART（agent 上报原始 base64，服务端解析为结构化健康数据） ----
 
+type DiskSmartResult struct {
+	Disks []DiskSmartRaw `json:"disks"`
+}
+
 type DiskSmartRaw struct {
 	Name          string `json:"name"`
 	Device        string `json:"device"`
