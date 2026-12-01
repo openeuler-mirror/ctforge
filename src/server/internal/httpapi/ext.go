@@ -540,9 +540,9 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request, id string)
 }
 
 // GET /api/agents/{id}/disk-smart
-// 磁盘清单 + SMART 原始数据（agent 上报 base64），服务端解析为健康视图。
-// 按需采集（无轮询）：首开可能触发休眠盘唤醒，agent 侧已有采集预算，
-// 此处超时给足余量，避免把慢盘误报为 agent 失联。
+// 磁盘清单 + SMART 健康视图。agent 后台每 5 分钟刷新 SMART 快照并本地缓存，
+// 此处请求直接命中缓存（毫秒级返回）；collected_at 透传采集时刻，0 表示
+// agent 刚启动首个快照还在采集中，前端轮询等待。超时保留 60s 仅作兜底。
 func (s *Server) handleDiskSmart(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
@@ -570,7 +570,7 @@ func (s *Server) handleDiskSmart(w http.ResponseWriter, r *http.Request, id stri
 	for _, d := range result.Disks {
 		disks = append(disks, smart.Enrich(d))
 	}
-	ok(w, map[string]any{"disks": disks})
+	ok(w, map[string]any{"disks": disks, "collected_at": result.CollectedAt})
 }
 
 // ==================== 统计 ====================
