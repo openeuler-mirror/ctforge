@@ -259,3 +259,30 @@ func ataRawText(id int, raw uint64) string {
 		return ""
 	}
 }
+
+// ParseATASmart 解析 ATA SMART READ DATA 512 字节：
+// 偏移 2 起共 30 条 12 字节属性记录（id/flags/value/worst/raw6/res1）。
+func ParseATASmart(b []byte) ([]Attr, error) {
+	if len(b) < 362 {
+		return nil, fmt.Errorf("smart data too short: %d", len(b))
+	}
+	attrs := make([]Attr, 0, 12)
+	for i := 0; i < 30; i++ {
+		rec := b[2+i*12 : 14+i*12]
+		id := int(rec[0])
+		if id == 0 {
+			continue
+		}
+		a := Attr{
+			ID:    id,
+			Value: int(rec[3]),
+			Worst: int(rec[4]),
+			Raw:   binary.LittleEndian.Uint64(padRight(rec[5:11])),
+		}
+		a.Name = knownAtaName(id)
+		a.Warn = warnAtaAttrs[id] && a.Raw > 0
+		a.RawText = ataRawText(id, a.Raw)
+		attrs = append(attrs, a)
+	}
+	return attrs, nil
+}
