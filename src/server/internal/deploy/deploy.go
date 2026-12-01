@@ -23,6 +23,26 @@ type ScriptParams struct {
 	Payloads     []string // 可下发的 payload 模块清单（ctforge_<name>.so.xz）
 }
 
+// ValidHost 校验部署脚本的主机参数是否只含安全字符（字母数字、点、
+// 连字符、冒号与 IPv6 方括号）。host 会被原样内插进 root 安装脚本的
+// 双引号 shell 字符串与未引号 heredoc JSON——任何引号、命令替换、变量
+// 展开字符都是脚本注入向量；公开的 /api/deploy/script.sh?host= 无鉴权，
+// 必须白名单拒绝而不是转义放行。
+func ValidHost(h string) bool {
+	if h == "" || len(h) > 255 {
+		return false
+	}
+	for _, c := range h {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '.' || c == '-' || c == ':' || c == '[' || c == ']':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // GenScript 生成一键安装 shell 脚本
 func GenScript(p *ScriptParams) string {
 	port := p.ServerPort

@@ -46,6 +46,10 @@ func (s *Server) handleDeployScript(w http.ResponseWriter, r *http.Request) {
 	if s.deploy != nil && s.deploy.ServerHost != "" {
 		host = s.deploy.ServerHost
 	} else if q := r.URL.Query().Get("host"); q != "" {
+		if !deploy.ValidHost(q) {
+			fail(w, http.StatusBadRequest, 40000, "invalid host")
+			return
+		}
 		host = q
 	}
 	if host == "" {
@@ -214,6 +218,11 @@ func (s *Server) handleDeployScriptRaw(w http.ResponseWriter, r *http.Request) {
 	if s.deploy != nil && s.deploy.ServerHost != "" {
 		host = s.deploy.ServerHost
 	} else if q := r.URL.Query().Get("host"); q != "" {
+		// 公开端点：host 原样内插进 root 安装脚本，必须白名单校验
+		if !deploy.ValidHost(q) {
+			fail(w, http.StatusBadRequest, 40000, "invalid host")
+			return
+		}
 		host = q
 	}
 	if host == "" {
