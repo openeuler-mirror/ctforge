@@ -2,61 +2,16 @@
   <div>
     <!-- 主机详情首页：基本信息 + 功能罗列 -->
     <template v-if="view === 'home'">
-      <t-card :bordered="false" class="detail-head">
-        <template #title>
-          <t-space align="center">
-            <span>{{ agent?.remark || agent?.hostname || query.hostname || shortId(query.agent) }}</span>
-            <t-tag v-if="agent" :theme="agent.online ? 'success' : 'default'" variant="light">
-              {{ agent.online ? '在线' : '离线' }}
-            </t-tag>
-          </t-space>
-        </template>
-        <template #actions>
-          <t-space>
-            <t-button v-if="canEditConfig" theme="warning" size="small" @click="onChangeIP">改IP</t-button>
-            <t-button v-if="canUpgrade" theme="success" size="small" @click="onRemoteUpgrade">升级</t-button>
-            <t-button v-if="canUpgrade" theme="danger" size="small" @click="onRemoteUninstall">卸载</t-button>
-            <t-button theme="default" size="small" @click="onSetRemark">备注</t-button>
-            <t-button theme="primary" :loading="loadingAgent" @click="fetchAgent">刷新</t-button>
-          </t-space>
-        </template>
-        <t-descriptions v-if="agent" :column="4">
-          <!-- agent_id 默认回退 machineid（显式配置 > machineid > hostname/IP 兜底），
-              两者相同只显示一行；标签过长会把值挤出单元格，值截断显示、悬停看全 -->
-          <t-descriptions-item label="Agent ID">
-            <span class="id-value" :title="agent.machineid === agent.agent_id
-              ? `${agent.agent_id}（与主机唯一标识相同）`
-              : agent.agent_id">{{ shortId(agent.agent_id) }}</span>
-          </t-descriptions-item>
-          <t-descriptions-item
-            v-if="agent.machineid && agent.machineid !== agent.agent_id"
-            label="主机唯一标识"
-          >
-            <span class="id-value" :title="agent.machineid">{{ shortId(agent.machineid) }}</span>
-          </t-descriptions-item>
-          <t-descriptions-item label="IP">{{ agent.ip }}</t-descriptions-item>
-          <t-descriptions-item label="系统">{{ agent.os }} / {{ agent.arch }}</t-descriptions-item>
-          <t-descriptions-item label="版本">{{ agent.version }}</t-descriptions-item>
-          <t-descriptions-item label="上线时间">{{ formatTime(agent.online_at) }}</t-descriptions-item>
-          <t-descriptions-item label="离线时间">{{ formatTime(agent.offline_at) }}</t-descriptions-item>
-          <t-descriptions-item label="最后在线">{{ formatTime(agent.last_seen) }}</t-descriptions-item>
-          <t-descriptions-item label="运行时长">{{ formatUptime(agent.last_metrics?.uptime_sec) }}</t-descriptions-item>
-          <t-descriptions-item label="内存">
-            {{ formatKB(agent.last_metrics?.mem_used_kb) }} / {{ formatKB(agent.last_metrics?.mem_total_kb) }}
-          </t-descriptions-item>
-          <t-descriptions-item label="磁盘">
-            {{ formatKB(agent.last_metrics?.disk_used_kb) }} / {{ formatKB(agent.last_metrics?.disk_total_kb) }}
-          </t-descriptions-item>
-          <t-descriptions-item label="ctforged 状态">
-            <t-tag v-if="!agent.ctforge_state" theme="default" variant="light">未知</t-tag>
-            <t-tag v-else-if="agent.ctforge_state === 'running'" theme="success" variant="light">运行中</t-tag>
-            <t-tag v-else-if="agent.ctforge_state === 'started'" theme="success" variant="light">已拉起</t-tag>
-            <t-tag v-else-if="agent.ctforge_state === 'failed'" theme="danger" variant="light">拉起失败</t-tag>
-            <t-tag v-else-if="agent.ctforge_state === 'not_installed'" theme="warning" variant="light">未安装</t-tag>
-            <t-tag v-else theme="default" variant="light">{{ agent.ctforge_state }}</t-tag>
-          </t-descriptions-item>
-        </t-descriptions>
-      </t-card>
+      <HostHeader
+        :agent="agent"
+        :loading="loadingAgent"
+        :fallback-name="query.hostname"
+        @refresh="fetchAgent"
+        @remark="onSetRemark"
+        @change-ip="onChangeIP"
+        @upgrade="onRemoteUpgrade"
+        @uninstall="onRemoteUninstall"
+      />
 
       <!-- 功能罗列：选定后进入页内功能视图，可返回 -->
       <div class="func-hub">
@@ -129,6 +84,7 @@ import ConfigPanel from './ConfigPanel.vue';
 import DockerPanel from './DockerPanel.vue';
 import ExecPanel from './ExecPanel.vue';
 import HardwarePanel from './HardwarePanel.vue';
+import HostHeader from './HostHeader.vue';
 import LogsPanel from './LogsPanel.vue';
 import MonitorPanel from './MonitorPanel.vue';
 import NetworkPanel from './NetworkPanel.vue';
@@ -215,42 +171,11 @@ function goHome() {
   router.replace({ query: { ...route.query, view: undefined, tab: undefined } });
 }
 
-// 动作按钮权限：改IP 属配置变更（agent.file.edit）；升级/卸载需 agent.upgrade
-const canEditConfig = hasPerm('agent.file.edit');
-const canUpgrade = hasPerm('agent.upgrade');
-
-/** 长标识截断显示：前 10 + … + 后 6，悬停 title 看全文 */
+// 动作按钮与头部展示迁入 HostHeader；此处仅保留视图头用到的 id 截断
+/** 长标识截断显示：前 10 + … + 后 6 */
 function shortId(id?: string) {
   if (!id) return '-';
   return id.length > 24 ? `${id.slice(0, 10)}…${id.slice(-6)}` : id;
-}
-
-function formatTime(v?: number | string) {  if (!v) return '-';
-  let d: Date;
-  if (typeof v === 'number') {
-    // 毫秒时间戳（13 位）或秒时间戳（10 位）
-    d = new Date(v > 1e12 ? v : v * 1000);
-  } else {
-    d = new Date(v);
-  }
-  if (isNaN(d.getTime())) return '-';
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-}
-
-function formatUptime(sec?: number) {
-  if (!sec) return '-';
-  const d = Math.floor(sec / 86400);
-  const h = Math.floor((sec % 86400) / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  return d ? `${d}天${h}时` : h ? `${h}时${m}分` : `${m}分`;
-}
-
-function formatKB(kb?: number) {
-  if (kb == null) return '-';
-  if (kb > 1024 * 1024) return (kb / 1024 / 1024).toFixed(1) + ' GB';
-  if (kb > 1024) return (kb / 1024).toFixed(0) + ' MB';
-  return kb + ' KB';
 }
 
 async function fetchAgent() {
@@ -343,10 +268,6 @@ onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
-.id-value {
-  font-family: Menlo, Monaco, monospace;
-  font-size: 12px;
-}
 .func-hub {
   margin-top: 16px;
 }
