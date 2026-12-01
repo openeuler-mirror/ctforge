@@ -32,8 +32,6 @@
           <template #icon><t-icon name="chevron-left" /></template>
           返回列表
         </t-button>
-        <t-button v-if="canUpgrade" theme="success" variant="outline" size="small" @click="emit('upgrade')">升级</t-button>
-        <t-button v-if="canUpgrade" theme="danger" variant="outline" size="small" @click="emit('uninstall')">卸载</t-button>
         <t-button variant="outline" size="small" @click="emit('remark')">备注</t-button>
         <t-button theme="primary" size="small" :loading="loading" @click="emit('refresh')">刷新</t-button>
       </div>
@@ -109,7 +107,6 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import { useRouter } from 'vue-router';
 
 import type { Agent } from '@/api/agent';
-import { hasPerm } from '@/utils/auth';
 
 /**
  * 主机详情页头部：身份区（主机名/状态/可复制 Agent ID/IP/系统/版本/动作按钮）
@@ -126,11 +123,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'refresh'): void;
   (e: 'remark'): void;
-  (e: 'upgrade'): void;
-  (e: 'uninstall'): void;
 }>();
-
-const canUpgrade = hasPerm('agent.upgrade');
 
 const router = useRouter();
 /** 回主机列表：固定跳转而非 history.back，直达链接打开时也可返回 */
