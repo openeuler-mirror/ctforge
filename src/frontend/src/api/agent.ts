@@ -651,7 +651,7 @@ export interface DiskSmartDisk {
   health: string; reasons?: string[]; error?: string;
 }
 export const getDiskSmart = (id: string) =>
-  http.get<never, { disks: DiskSmartDisk[] }>(`/agents/${id}/disk-smart`);
+  http.get<never, { disks: DiskSmartDisk[]; collected_at?: number }>(`/agents/${id}/disk-smart`);
 
 // ---------- 统计 / 拓扑 ----------
 export const getStatsOverview = () =>
