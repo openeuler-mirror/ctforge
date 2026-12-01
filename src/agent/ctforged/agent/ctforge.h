@@ -70,6 +70,7 @@
 /* 硬件信息 / 磁盘 IO */
 #define MSG_HARDWARE        "hardware"
 #define MSG_DISK_IO         "disk_io"
+#define MSG_DISK_SMART      "disk_smart"
 /* Docker 管理 */
 #define MSG_DOCKER_LIST     "docker_list"
 #define MSG_DOCKER_ACTION   "docker_action"
