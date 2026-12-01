@@ -17,7 +17,7 @@
         例：将客户端 <b>192.168.1.10:3306</b> 映射到服务端 <b>127.0.0.1:13306</b>，然后在服务端用 <code>mysql -h 127.0.0.1 -P 13306</code> 即可访问客户端的 MySQL。
       </t-alert>
 
-      <t-table :data="forwards" :columns="columns" :loading="loading" row-key="id" hover>
+      <t-table :data="visibleForwards" :columns="columns" :loading="loading" row-key="id" hover>
         <template #agent="{ row }">{{ row.agent_id }}</template>
         <template #target="{ row }">
           <span class="mono">服务端 {{ row.target_host }}:{{ row.target_port }}</span>
@@ -64,11 +64,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
 import { createPortForward, deletePortForward, listAgents, listPortForwards, type PortForward } from '@/api/agent';
 
+const route = useRoute();
 const forwards = ref<PortForward[]>([]);
 const agents = ref<{ label: string; value: string }[]>([]);
 const loading = ref(false);
@@ -78,6 +80,11 @@ const form = ref({ agent_id: '', local_port: 3306, local_host: '127.0.0.1', targ
 
 let timer: number | undefined;
 
+/** 直达主机（?agent=）：列表过滤到该主机，新建转发预选它 */
+const presetAgent = computed(() => (route.query.agent as string) || '');
+const visibleForwards = computed(() =>
+  presetAgent.value ? forwards.value.filter((f) => f.agent_id === presetAgent.value) : forwards.value
+);
 const agentOptions = computed(() => agents.value);
 
 const columns: PrimaryTableCol[] = [
@@ -106,7 +113,7 @@ async function fetchAll() {
 }
 
 function openCreate() {
-  form.value = { agent_id: '', local_port: 3306, local_host: '127.0.0.1', target_port: 13306, target_host: '127.0.0.1' };
+  form.value = { agent_id: presetAgent.value, local_port: 3306, local_host: '127.0.0.1', target_port: 13306, target_host: '127.0.0.1' };
   showCreate.value = true;
 }
 
