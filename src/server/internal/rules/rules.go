@@ -166,6 +166,17 @@ func (m *Manager) DeleteChannel(id string) error {
 		}
 	}
 	m.cfg.Channels = out
+	// 同步清掉规则里的死引用：留着的话 Match 静默跳过，配置界面上
+	// 渠道列表里全是幽灵 ID，无从判断规则是否还有效。
+	for _, r := range m.cfg.Rules {
+		kept := r.Channels[:0]
+		for _, cid := range r.Channels {
+			if cid != id {
+				kept = append(kept, cid)
+			}
+		}
+		r.Channels = kept
+	}
 	return m.save()
 }
 
@@ -265,6 +276,12 @@ func inWindows(windows []string, now time.Time) bool {
 	for _, w := range windows {
 		var sh, sm, eh, em int
 		if _, err := fmt.Sscanf(w, "%d:%d-%d:%d", &sh, &sm, &eh, &em); err != nil {
+			continue
+		}
+		// 越界时段（"25:00-23:00"、"09:70-18:00"、负数小时）经 Sscanf
+		// 照样解析成功：大起点会退化成跨零点窗口，cur<=end 几乎全天命中，
+		// 想限时段的规则被静默蜕化成全天放行。越界视为无效，跳过该窗口。
+		if sh < 0 || sh > 23 || sm < 0 || sm > 59 || eh < 0 || eh > 23 || em < 0 || em > 59 {
 			continue
 		}
 		start := sh*60 + sm

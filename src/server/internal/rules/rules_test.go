@@ -119,3 +119,64 @@ func TestConcurrentReadersAndWriters(t *testing.T) {
 	}()
 	wg.Wait()
 }
+
+// TestInWindowsRejectsOutOfRange 越界时段（"25:00-23:00"、"09:70-18:00"、
+// 负数小时）经 Sscanf 照样解析成功：大起点会退化成跨零点窗口，几乎全天
+// 命中——想限时段的规则被静默蜕化成全天放行。越界窗口必须按无效处理，
+// 绝不参与匹配。
+func TestInWindowsRejectsOutOfRange(t *testing.T) {
+	noon := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for _, w := range []string{"25:00-23:00", "09:00-24:00", "-9:00-22:00", "09:70-18:00"} {
+		if inWindows([]string{w}, noon) {
+			t.Fatalf("越界窗口 %q 参与了匹配", w)
+		}
+	}
+	// 合法窗口与跨零点窗口不受影响
+	if !inWindows([]string{"09:00-18:00"}, noon) {
+		t.Fatal("合法窗口应命中")
+	}
+	if inWindows([]string{"09:00-11:00"}, noon) {
+		t.Fatal("合法窗口外的时刻不应命中")
+	}
+	night := time.Date(2026, 12, 1, 23, 30, 0, 0, time.UTC)
+	if !inWindows([]string{"22:00-06:00"}, night) {
+		t.Fatal("跨零点窗口应命中")
+	}
+	morning := time.Date(2026, 12, 1, 5, 0, 0, 0, time.UTC)
+	if !inWindows([]string{"22:00-06:00"}, morning) {
+		t.Fatal("跨零点窗口（后半段）应命中")
+	}
+}
+
+// TestDeleteChannelDropsRuleReferences 删除渠道必须同步清理规则中的
+// 引用：留着的话 Match 静默跳过，配置界面上成为幽灵渠道，无从判断
+// 规则是否还指向有效目标。
+func TestDeleteChannelDropsRuleReferences(t *testing.T) {
+	m := newTestManager(t)
+	if err := m.DeleteChannel("c1"); err != nil {
+		t.Fatalf("DeleteChannel: %v", err)
+	}
+	cfg := m.Get()
+	if len(cfg.Channels) != 0 {
+		t.Fatalf("渠道未删除: %+v", cfg.Channels)
+	}
+	for _, r := range cfg.Rules {
+		for _, cid := range r.Channels {
+			if cid == "c1" {
+				t.Fatalf("规则 %s 仍引用已删除渠道 c1", r.ID)
+			}
+		}
+	}
+	// 持久化断言：重启（重新加载）后引用同样干净
+	m2, err := NewManager(m.path)
+	if err != nil {
+		t.Fatalf("重新加载规则文件: %v", err)
+	}
+	for _, r := range m2.Get().Rules {
+		for _, cid := range r.Channels {
+			if cid == "c1" {
+				t.Fatalf("停摆状态未持久化：规则 %s 仍引用 c1", r.ID)
+			}
+		}
+	}
+}
