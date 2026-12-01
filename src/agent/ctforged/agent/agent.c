@@ -17,6 +17,7 @@
 /* portforward.c */
 extern char *ctc_hardware_json(void);
 extern char *ctc_disk_io_json(void);
+extern char *ctc_disk_smart_json(void);
 extern char *ctc_upgrade_json(const char *url, const char *sha256, const char *version);
 extern int  ctc_pf_open(int sock, const char *fid, const char *th, int tp, const char *lh, int lp);
 extern void ctc_pf_close(const char *fid);
