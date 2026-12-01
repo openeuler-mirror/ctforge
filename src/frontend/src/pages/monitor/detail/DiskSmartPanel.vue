@@ -19,6 +19,22 @@
                 <t-tag v-for="(r, i) in row.reasons" :key="i" size="small" variant="outline" class="ds-reason">{{ r }}</t-tag>
               </div>
               <t-alert v-if="row.error" theme="warning" :message="`SMART 采集失败：${row.error}`" style="margin-bottom: 8px" />
+              <!-- NVMe 健康日志磁贴 -->
+              <template v-if="row.nvme">
+                <div class="ds-sub">NVMe 健康日志</div>
+                <div class="ds-tiles">
+                  <div class="ds-tile"><span class="ds-k">温度</span><b>{{ row.nvme.temperature_c }} ℃</b></div>
+                  <div class="ds-tile"><span class="ds-k">寿命已用</span><b :style="{ color: pctColor(row.nvme.percentage_used) }">{{ row.nvme.percentage_used }}%</b></div>
+                  <div class="ds-tile"><span class="ds-k">备用空间</span><b>{{ row.nvme.available_spare }}%</b></div>
+                  <div class="ds-tile"><span class="ds-k">通电时长</span><b>{{ row.nvme.power_on_hours }} h</b></div>
+                  <div class="ds-tile"><span class="ds-k">通电次数</span><b>{{ row.nvme.power_cycles }}</b></div>
+                  <div class="ds-tile"><span class="ds-k">异常断电</span><b>{{ row.nvme.unsafe_shutdowns }}</b></div>
+                  <div class="ds-tile"><span class="ds-k">读取量</span><b>{{ formatSize(row.nvme.bytes_read) }}</b></div>
+                  <div class="ds-tile"><span class="ds-k">写入量</span><b>{{ formatSize(row.nvme.bytes_written) }}</b></div>
+                  <div class="ds-tile"><span class="ds-k">介质错误</span><b>{{ row.nvme.media_errors }}</b></div>
+                  <div class="ds-tile"><span class="ds-k">错误日志</span><b>{{ row.nvme.err_log_entries }}</b></div>
+                </div>
+              </template>
                 </div>
               </div>
             </div>
