@@ -74,6 +74,8 @@ const (
 	// 硬件信息与磁盘 IO
 	MsgHardware = "hardware"
 	MsgDiskIO   = "disk_io"
+	// 磁盘 SMART 原始数据（agent 上报，服务端解析）
+	MsgDiskSmart = "disk_smart"
 	// Docker 管理
 	MsgDockerList    = "docker_list"
 	MsgDockerAction  = "docker_action"
