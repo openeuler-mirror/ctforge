@@ -129,12 +129,25 @@ function formatKB(kb?: number) {
 }
 
 async function copyText(text: string, label: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    MessagePlugin.success(`${label} 已复制`);
-  } catch {
-    MessagePlugin.error('复制失败');
+  // http 非安全上下文没有 navigator.clipboard，退化到隐藏 textarea 复制
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      MessagePlugin.success(`${label} 已复制`);
+      return;
+    } catch {
+      // 走下方兜底
+    }
   }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(ta);
+  if (ok) MessagePlugin.success(`${label} 已复制`);
+  else MessagePlugin.error('复制失败');
 }
 
 async function fetchHw(): Promise<void> {
