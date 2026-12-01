@@ -1,6 +1,11 @@
 <template>
-  <t-loading :loading="loading">
-    <t-alert v-if="error" theme="error" :message="error" style="margin-bottom: 12px" />
+  <t-loading :loading="loading" :text="loadingHint">
+    <t-alert v-if="error" theme="error" style="margin-bottom: 12px">
+      <div class="ds-err-row">
+        <span>{{ friendlyError }}</span>
+        <t-button size="small" variant="text" theme="primary" :loading="loading" @click="retry">重试</t-button>
+      </div>
+    </t-alert>
     <template v-if="disks.length">
       <t-card :bordered="false">
         <template #title><t-icon name="hard-drive" style="margin-right:4px" /> 磁盘（{{ disks.length }}）</template>
@@ -65,7 +70,7 @@
         </t-table>
       </t-card>
     </template>
-    <t-empty v-else-if="!loading" :description="offline ? '主机离线，磁盘 SMART 需在线实时采集' : '暂无磁盘信息'" />
+    <t-empty v-else-if="!loading && !error" :description="offline ? '主机离线，磁盘 SMART 需在线实时采集' : '暂无磁盘信息'" />
   </t-loading>
 </template>
 
@@ -166,10 +171,26 @@ async function fetchDisks(): Promise<void> {
   }
 }
 
+function retry(): void {
+  void fetchDisks();
+}
+
+/** 超时多半是休眠盘唤醒慢：首次请求往往已触发唤醒，重试通常即成功 */
+const friendlyError = computed(() => {
+  const raw = error.value || '';
+  if (/timeout|超时/i.test(raw)) {
+    return '磁盘 SMART 采集超时（可能正在唤醒休眠磁盘），磁盘唤醒后重试即可';
+  }
+  return raw;
+});
+
+const loadingHint = '正在采集磁盘 SMART 数据…';
+
 watch(() => props.agentId, () => { void fetchDisks(); }, { immediate: true });
 </script>
 
 <style scoped>
+.ds-err-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ds-expand { padding: 8px 4px; }
 .ds-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .ds-sub { font-size: 12px; font-weight: 600; color: var(--td-text-color-secondary); margin: 10px 0 6px; }
