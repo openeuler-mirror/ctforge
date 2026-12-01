@@ -153,6 +153,10 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'syslog', label: '系统日志', desc: 'syslog/journal 查询', icon: 'root-list', perm: 'agent.syslog' },
       { value: 'login-log', label: '登录日志', desc: '登录成功/失败记录与来源', icon: 'login', perm: 'agent.syslog' },
       { value: 'reboot-log', label: '重启日志', desc: '开关机历史、时长与异常断电', icon: 'rotate', perm: 'agent.syslog' },
+      { value: 'auth-log', label: '认证日志', desc: 'sudo/su/SSH 登录与失败明细', icon: 'usergroup', perm: 'agent.syslog' },
+      { value: 'kernel-log', label: '内核日志', desc: 'dmesg 环形缓冲：OOM/IO 错误等', icon: 'server', perm: 'agent.syslog' },
+      { value: 'cron-log', label: '定时任务日志', desc: 'cron 执行的用户与命令', icon: 'task', perm: 'agent.syslog' },
+      { value: 'pkg-log', label: '软件包日志', desc: '安装/升级/卸载流水与版本变化', icon: 'cart', perm: 'agent.syslog' },
     ],
   },
   {
