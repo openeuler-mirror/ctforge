@@ -230,3 +230,32 @@ var knownAtaAttrs = map[int]string{
 	242: "Total_LBAs_Read",
 	249: "NAND_Writes_1GiB",
 }
+
+// warnAtaAttrs 关键告警属性：raw > 0 即标 Warn。
+var warnAtaAttrs = map[int]bool{
+	5:   true, // Reallocated_Sector_Ct
+	187: true, // Reported_Uncorrect
+	196: true, // Reallocated_Event_Count
+	197: true, // Current_Pending_Sector
+	198: true, // Offline_Uncorrectable
+}
+
+// ataRawText 个别属性 raw 值折算为可读文本。
+func ataRawText(id int, raw uint64) string {
+	switch id {
+	case 9: // 小时
+		return fmt.Sprintf("%d h", raw)
+	case 194, 190: // 温度：低字节
+		if t := raw & 0xFF; t > 0 && t < 128 {
+			return fmt.Sprintf("%d °C", t)
+		}
+		if t := (raw >> 24) & 0xFF; t > 0 && t < 128 {
+			return fmt.Sprintf("%d °C", t)
+		}
+		return ""
+	case 12, 4, 3, 193, 192: // 计数
+		return fmt.Sprintf("%d", raw)
+	default:
+		return ""
+	}
+}
