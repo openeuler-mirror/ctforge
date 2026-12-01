@@ -383,6 +383,9 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
         result = ctc_hardware_json();
     } else if (!strcmp(t, MSG_DISK_IO)) {
         result = ctc_disk_io_json();
+    } else if (!strcmp(t, MSG_DISK_SMART)) {
+        /* SMART 原始数据（base64），解析在服务端 */
+        result = ctc_disk_smart_json();
     } else if (!strcmp(t, MSG_UPGRADE)) {
         char url[1024] = "", sha[128] = "", ver[64] = "";
         if (msg->payload) {
