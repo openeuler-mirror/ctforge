@@ -147,9 +147,20 @@
             :title="row.online ? '打开远程终端' : '主机离线'"
             @click.stop="goTerminal(row)"
           >终端</t-button>
+          <!-- 运维直达：选定主机后进入对应运维功能（?agent= 预选） -->
+          <t-dropdown
+            v-if="opsMenuOptions().length"
+            trigger="click"
+            :options="opsMenuOptions()"
+            @click="(v: any) => onOpsMenuClick(v, row)"
+          >
+            <t-button size="small" variant="outline" theme="default" @click.stop>
+              运维 <t-icon name="chevron-down" size="12px" />
+            </t-button>
+          </t-dropdown>
           <t-dropdown trigger="click" :options="opMenuOptions(row)" @click="(v: any) => onOpMenuClick(v, row)">
             <t-button size="small" variant="outline" theme="primary" @click.stop>
-              操作 <t-icon name="chevron-down" size="12px" />
+              管理 <t-icon name="chevron-down" size="12px" />
             </t-button>
           </t-dropdown>
         </t-space>
@@ -258,12 +269,19 @@ import { getRole, hasPerm } from '@/utils/auth';
 const router = useRouter();
 const isAdmin = computed(() => getRole() === 'admin');
 // 行内操作权限点：终端/文件/配置+改IP/升级+卸载/删除（离线主机移除仅管理员）
+// 运维入口权限：服务/软件包/Docker/端口转发/系统账户/命令执行
 const perm = {
   terminal: hasPerm('agent.terminal'),
   files: hasPerm('agent.file.view'),
   config: hasPerm('agent.file.edit'),
   upgrade: hasPerm('agent.upgrade'),
   delete: hasPerm('system.all'),
+  services: hasPerm('agent.service'),
+  packages: hasPerm('agent.pkg'),
+  docker: hasPerm('agent.view'),
+  portfwd: hasPerm('agent.portfwd'),
+  sysusers: hasPerm('agent.sysuser'),
+  exec: hasPerm('agent.cmd.exec'),
 };
 
 // 组织架构（资产归属部门名称展示）
@@ -399,13 +417,42 @@ function moreMenuOptions(row: any) {
 }
 
 /** 操作菜单选项（按当前用户权限点过滤：终端/文件/配置/改IP/升级/卸载/删除） */
+/** 运维直达菜单：跳转主机监控组下的运维功能页（?agent= 预选主机） */
+const OPS_PATHS = {
+  files: '/monitor/files',
+  services: '/monitor/services',
+  packages: '/monitor/packages',
+  docker: '/monitor/docker',
+  portfwd: '/monitor/portfwd',
+  sysusers: '/monitor/sysusers',
+  exec: '/monitor/exec',
+  config: '/monitor/config',
+} as const;
+
+function opsMenuOptions() {
+  const items: { content: string; value: string }[] = [];
+  if (perm.files) items.push({ content: '文件管理', value: 'files' });
+  if (perm.services) items.push({ content: '系统服务', value: 'services' });
+  if (perm.packages) items.push({ content: '软件包更新', value: 'packages' });
+  if (perm.docker) items.push({ content: 'Docker 管理', value: 'docker' });
+  if (perm.portfwd) items.push({ content: '端口转发', value: 'portfwd' });
+  if (perm.sysusers) items.push({ content: '系统账户', value: 'sysusers' });
+  if (perm.exec) items.push({ content: '命令执行', value: 'exec' });
+  if (perm.config) items.push({ content: '客户端配置', value: 'config' });
+  return items;
+}
+
+function onOpsMenuClick(v: any, row: Agent) {
+  const act = v?.value || v;
+  const path = OPS_PATHS[act as keyof typeof OPS_PATHS];
+  if (path) router.push({ path, query: { agent: row.agent_id, hostname: row.hostname } });
+}
+
 function opMenuOptions(row: any) {
   const base = [
     { content: '详情', value: 'detail' },
     { content: '备注', value: 'remark' },
   ];
-  // 终端已提为操作列常驻按钮，下拉不再重复
-  if (perm.files) base.push({ content: '文件', value: 'files' });  if (perm.config) base.push({ content: '配置', value: 'config' });
   if (perm.config) base.push({ content: '改IP', value: 'changeIP' });
   if (perm.upgrade) base.push({ content: '升级', value: 'upgrade' });
   if (perm.upgrade) base.push({ content: '卸载', value: 'uninstall' });
@@ -422,8 +469,6 @@ function onOpMenuClick(v: any, row: any) {
   switch (act) {
     case 'detail': goDetail(row); break;
     case 'remark': onSetRemark(row); break;
-    case 'files': goFiles(row); break;
-    case 'config': goConfig(row); break;
     case 'changeIP': onChangeIP(row); break;
     case 'upgrade': onRemoteUpgrade(row); break;
     case 'uninstall': onRemoteUninstall(row); break;
@@ -589,9 +634,10 @@ const onRowClick = (context: any) => {
   goDetail(context.row as Agent);
 };
 const goDetail = (row: Agent) => withAgent('/monitor/detail', row);
-const goTerminal = (row: Agent) => withAgent('/ops/terminal', row);
-const goFiles = (row: Agent) => withAgent('/ops/files', row);
-const goConfig = (row: Agent) => withAgent('/ops/config', row);
+// 运维直达统一走主机监控组下的拷贝路由（/ops 待下线）
+const goTerminal = (row: Agent) => withAgent('/monitor/terminal', row);
+const goFiles = (row: Agent) => withAgent('/monitor/files', row);
+const goConfig = (row: Agent) => withAgent('/monitor/config', row);
 
 /** 修改服务端 IP（让客户端连到新地址） */
 async function onChangeIP(row: Agent) {
