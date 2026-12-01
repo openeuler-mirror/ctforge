@@ -129,6 +129,12 @@
           <SyslogPanel :agent-id="query.agent" />
         </div>
       </t-tab-panel>
+
+      <t-tab-panel v-if="canOps" value="ops" label="运维">
+        <div v-if="tab === 'ops'">
+          <OpsPanel :agent-id="query.agent" :online="agent?.online" />
+        </div>
+      </t-tab-panel>
     </t-tabs>
   </div>
 </template>
@@ -145,6 +151,7 @@ import { hasPerm } from '@/utils/auth';
 import HardwarePanel from './HardwarePanel.vue';
 import LogsPanel from './LogsPanel.vue';
 import NetworkPanel from './NetworkPanel.vue';
+import OpsPanel from './OpsPanel.vue';
 import OverviewPanel from './OverviewPanel.vue';
 import SyslogPanel from './SyslogPanel.vue';
 
@@ -152,9 +159,9 @@ const route = useRoute();
 const query = computed(() => route.query as { agent: string; hostname?: string });
 
 const agent = ref<Agent | null>(null);
-// 页签：总览 / 监控 / 硬件信息 / 网络监控 / 日志分析 / 系统日志
+// 页签：总览 / 监控 / 硬件信息 / 网络监控 / 日志分析 / 系统日志 / 运维
 // （支持 ?tab= 直达，旧 overview/hardware/network/logs/syslog 链接重定向到此）
-const TABS = ['overview', 'monitor', 'hardware', 'network', 'logs', 'syslog'] as const;
+const TABS = ['overview', 'monitor', 'hardware', 'network', 'logs', 'syslog', 'ops'] as const;
 const tab = ref<string>(
   TABS.includes(route.query.tab as any) ? (route.query.tab as string) : 'overview',
 );
@@ -177,6 +184,9 @@ const canUpgrade = hasPerm('agent.upgrade');
 // 日志页签权限：原独立页面分别为 agent.logs / agent.syslog
 const canLogs = hasPerm('agent.logs');
 const canSyslog = hasPerm('agent.syslog');
+// 运维页签权限：任一运维功能可见即显示（细分由 OpsPanel 内部门控）
+const canOps = ['agent.terminal', 'agent.file.view', 'agent.service', 'agent.pkg', 'agent.view', 'agent.portfwd', 'agent.sysuser', 'agent.cmd.exec', 'agent.file.edit']
+  .some((p) => hasPerm(p));
 const logs = ref<LogEntry[]>([]);
 const series = ref<MetricPoint[]>([]);
 const loadingAgent = ref(false);
