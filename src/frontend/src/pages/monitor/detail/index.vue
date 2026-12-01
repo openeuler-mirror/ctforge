@@ -136,6 +136,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'overview', label: '总览', desc: '磁盘 IO、最近任务、快速命令、AI 分析', icon: 'dashboard' },
       { value: 'monitor', label: '监控', desc: 'CPU/内存/磁盘/负载曲线与日志', icon: 'chart-bar' },
       { value: 'hardware', label: '硬件信息', desc: 'CPU/内存/平台/磁盘/网卡', icon: 'cpu' },
+      { value: 'disks', label: '磁盘监控', desc: '磁盘清单与 SMART 健康状态', icon: 'hard-drive' },
       { value: 'network', label: '网络监控', desc: '速率、接口、TCP 状态、TOP 远端', icon: 'internet' },
     ],
   },
