@@ -6,6 +6,8 @@
 package smart
 
 import (
+	"encoding/binary"
+	"fmt"
 	"math"
 	"strings"
 )
@@ -112,4 +114,32 @@ func trimAtaString(b []byte) string {
 		out = append(out, b[i+1], b[i])
 	}
 	return strings.Trim(string(out), "\x00 \t")
+}
+
+// ParseNVMeHealth 解析 NVMe SMART/Health Log 512 字节。
+func ParseNVMeHealth(b []byte) (*NVMeHealth, error) {
+	if len(b) < 128 {
+		return nil, fmt.Errorf("nvme health log too short: %d", len(b))
+	}
+	le := binary.LittleEndian
+	h := &NVMeHealth{
+		CriticalWarning: b[0],
+		TemperatureC:    int(le.Uint16(b[1:3])) - 273,
+		AvailableSpare:  b[3],
+		SpareThreshold:  b[4],
+		PercentageUsed:  b[5],
+		DataUnitsRead:   le.Uint64(b[32:40]),
+		DataUnitsWritten: le.Uint64(b[48:56]),
+		HostReadCmds:    le.Uint64(b[64:72]),
+		HostWriteCmds:   le.Uint64(b[80:88]),
+		ControllerBusyMin: le.Uint64(b[96:104]),
+		PowerCycles:     le.Uint64(b[112:120]),
+		PowerOnHours:    le.Uint64(b[128:136]),
+		UnsafeShutdowns: le.Uint64(b[144:152]),
+		MediaErrors:     le.Uint64(b[160:168]),
+		ErrLogEntries:   le.Uint64(b[176:184]),
+	}
+	h.BytesRead = checkedMul(h.DataUnitsRead, 512000)
+	h.BytesWritten = checkedMul(h.DataUnitsWritten, 512000)
+	return h, nil
 }
