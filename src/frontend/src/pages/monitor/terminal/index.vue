@@ -2,7 +2,7 @@
   <div class="term-page">
     <!-- 顶部工具栏 -->
     <div class="term-toolbar">
-      <t-button theme="primary" size="small" @click="addTab">+ 新建标签</t-button>
+      <t-button theme="primary" size="small" @click="() => addTab()">+ 新建标签</t-button>
       <t-divider layout="vertical" />
       <span class="hint">分屏：</span>
       <t-button-group size="small" variant="outline">
@@ -1097,9 +1097,12 @@ async function toggleSuspend(pane: Pane, on: boolean) {
   MessagePlugin.info(on ? '已挂起（断开后进程继续运行）' : '已取消挂起');
 }
 
-function addTab() {
+function addTab(preferAgent?: string) {
   const id = nextId('tab');
-  const def = agents.value.find((a: any) => a.online) || agents.value[0];
+  // 指定主机优先（?agent= 直达，如主机列表终端按钮），其次第一台在线，最后列表首个
+  const def = (preferAgent && agents.value.find((a: any) => a.value === preferAgent))
+    || agents.value.find((a: any) => a.online)
+    || agents.value[0];
   const defaultAgent = def?.value || '';
   const ids: string[] = [];
   for (let i = 0; i < Math.max(paneCount.value, 1); i++) {
@@ -1975,7 +1978,7 @@ onMounted(async () => {
   if (tabs.value.length === 0) {
     const defaultAgent = (route.query.agent as string) || agents.value[0]?.value || '';
     if (defaultAgent) {
-    addTab();
+    addTab(defaultAgent);
     // 单窗格模式默认聚焦第一个
     nextTick(() => {
       focusPane(panesForRender.value[0]);
