@@ -457,12 +457,16 @@ static int llAuthParse(char *body, time_t t, llAuth *e) {
         snprintf(e->kind, sizeof(e->kind), "%s", "su");
         char *rest = strstr(body, ": ");
         snprintf(e->detail, sizeof(e->detail), "%s", rest ? rest + 2 : body);
-        /* su: (to root) user on pts/0 */
+        /* su: (to root) user on pts/0；pam 行形如 "session opened for user X(uid=..)" */
         char *to = strstr(body, "(to ");
         char *by = strstr(body, ") ");
         if (to && by && by > to) {
             size_t n = (size_t)(by - to - 4);
             if (n < sizeof(e->user)) { memcpy(e->user, to + 4, n); e->user[n] = 0; }
+        }
+        if (!e->user[0]) {
+            char *fu = strstr(body, "for user ");
+            if (fu) llAuthUser(e, fu + 9);
         }
         return 1;
     }
