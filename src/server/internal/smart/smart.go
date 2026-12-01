@@ -30,3 +30,26 @@ const (
 	HealthUnknown     Health = "unknown"
 	HealthUnsupported Health = "unsupported"
 )
+
+// NVMeHealth NVMe SMART/Health Log(0x02) 解析结果。
+// 字段偏移按 NVMe 1.x 规范（06-1Fh 为 26 字节保留区，
+// Data Units Read 起始于 0x20），已在真实硬件上与 smartctl 对照验证。
+type NVMeHealth struct {
+	CriticalWarning uint8  `json:"critical_warning"`       // 00
+	TemperatureC    int    `json:"temperature_c"`          // 01-02 复合温度(K)-273
+	AvailableSpare  uint8  `json:"available_spare"`        // 03 %
+	SpareThreshold  uint8  `json:"spare_threshold"`        // 04 %
+	PercentageUsed  uint8  `json:"percentage_used"`        // 05 %
+	DataUnitsRead   uint64 `json:"data_units_read"`        // 20-2F ×512000B
+	DataUnitsWritten uint64 `json:"data_units_written"`    // 30-3F
+	HostReadCmds    uint64 `json:"host_read_cmds"`         // 40-4F
+	HostWriteCmds   uint64 `json:"host_write_cmds"`        // 50-5F
+	ControllerBusyMin uint64 `json:"controller_busy_min"`  // 60-6F 分钟
+	PowerCycles     uint64 `json:"power_cycles"`           // 70-7F
+	PowerOnHours    uint64 `json:"power_on_hours"`         // 80-8F
+	UnsafeShutdowns uint64 `json:"unsafe_shutdowns"`       // 90-9F
+	MediaErrors     uint64 `json:"media_errors"`           // A0-AF
+	ErrLogEntries   uint64 `json:"err_log_entries"`        // B0-BF
+	BytesRead       uint64 `json:"bytes_read,omitempty"`
+	BytesWritten    uint64 `json:"bytes_written,omitempty"`
+}
