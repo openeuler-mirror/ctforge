@@ -5,7 +5,7 @@
       <t-card :bordered="false" class="detail-head">
         <template #title>
           <t-space align="center">
-            <span>{{ agent?.remark || query.hostname || query.agent }}</span>
+            <span>{{ agent?.remark || agent?.hostname || query.hostname || shortId(query.agent) }}</span>
             <t-tag v-if="agent" :theme="agent.online ? 'success' : 'default'" variant="light">
               {{ agent.online ? '在线' : '离线' }}
             </t-tag>
@@ -90,7 +90,7 @@
           返回主机详情
         </t-button>
         <span class="view-title">{{ viewTitle }}</span>
-        <span class="view-agent">{{ agent?.remark || query.hostname || query.agent }}</span>
+        <span class="view-agent">{{ agent?.remark || agent?.hostname || query.hostname || shortId(query.agent) }}</span>
         <t-tag v-if="agent" :theme="agent.online ? 'success' : 'default'" variant="light" size="small">
           {{ agent.online ? '在线' : '离线' }}
         </t-tag>
