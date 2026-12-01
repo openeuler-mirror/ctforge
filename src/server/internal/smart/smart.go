@@ -5,6 +5,11 @@
 // 字段解析与健康判定，目标机器无需安装任何工具。
 package smart
 
+import (
+	"math"
+	"strings"
+)
+
 // ---- 通用结构（对 NVMe 与 ATA 统一） ----
 
 // Attr 单条 SMART 属性（ATA）或单项指标（NVMe 折算）。
@@ -77,4 +82,34 @@ type Detail struct {
 	// 整体健康结论与依据说明
 	Health  Health `json:"health"`
 	Reasons []string `json:"reasons,omitempty"`
+}
+
+// ---- 内部工具 ----
+
+func checkedMul(v uint64, m uint64) uint64 {
+	if v == 0 || m == 0 {
+		return 0
+	}
+	if v > math.MaxUint64/m {
+		return math.MaxUint64
+	}
+	return v * m
+}
+
+// padRight 6 字节 raw 补齐 8 字节（LE uint64 读取）。
+func padRight(b []byte) []byte {
+	out := make([]byte, 8)
+	copy(out, b)
+	return out
+}
+
+// trimAtaString IDENTIFY 字符串按字反转（每 2 字节互换）后修剪：
+// 去零字节与空白（padding 两类都可能出现）。
+func trimAtaString(b []byte) string {
+	// 大端字对：每个 word 内字节序与主机相反
+	out := make([]byte, 0, len(b))
+	for i := 0; i+1 < len(b); i += 2 {
+		out = append(out, b[i+1], b[i])
+	}
+	return strings.Trim(string(out), "\x00 \t")
 }
