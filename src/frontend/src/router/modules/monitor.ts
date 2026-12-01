@@ -112,6 +112,63 @@ export default [
         }),
         meta: { title: { zh_CN: '系统日志', en_US: 'Syslog' }, hidden: true },
       },
+
+      // ==== 运维操作拷贝（组件复用 /ops 同一页面；待 /ops 菜单下线后收敛于此） ====
+      // 动线：选定主机 → 运维；路由挂主机监控组，与主机列表同组呈现
+      {
+        path: 'terminal',
+        name: 'MonitorTerminal',
+        component: () => import('@/pages/monitor/terminal/index.vue'),
+        meta: { title: { zh_CN: '远程终端', en_US: 'Terminal' }, perm: 'agent.terminal', icon: shallowRef(TerminalIcon) },
+      },
+      {
+        path: 'files',
+        name: 'MonitorFiles',
+        component: () => import('@/pages/monitor/files/index.vue'),
+        meta: { title: { zh_CN: '文件管理', en_US: 'Files' }, perm: 'agent.file.view', icon: shallowRef(FolderOpenIcon) },
+      },
+      {
+        path: 'services',
+        name: 'MonitorServices',
+        component: () => import('@/pages/monitor/services/index.vue'),
+        meta: { title: { zh_CN: '系统服务', en_US: 'Services' }, perm: 'agent.service', icon: shallowRef(DesktopIcon) },
+      },
+      {
+        path: 'packages',
+        name: 'MonitorPackages',
+        component: () => import('@/pages/monitor/packages/index.vue'),
+        meta: { title: { zh_CN: '软件包更新', en_US: 'Packages' }, perm: 'agent.pkg', icon: shallowRef(AppIcon) },
+      },
+      {
+        path: 'docker',
+        name: 'MonitorDocker',
+        component: () => import('@/pages/monitor/docker/index.vue'),
+        meta: { title: { zh_CN: 'Docker 管理', en_US: 'Docker' }, perm: 'agent.view', icon: shallowRef(AppIcon) },
+      },
+      {
+        path: 'portfwd',
+        name: 'MonitorPortForward',
+        component: () => import('@/pages/monitor/portfwd/index.vue'),
+        meta: { title: { zh_CN: '端口转发', en_US: 'Port Forward' }, perm: 'agent.portfwd', icon: shallowRef(LinkIcon) },
+      },
+      {
+        path: 'sysusers',
+        name: 'MonitorSysUsers',
+        component: () => import('@/pages/monitor/sysusers/index.vue'),
+        meta: { title: { zh_CN: '系统账户', en_US: 'System Users' }, perm: 'agent.sysuser', icon: shallowRef(UserIcon) },
+      },
+      {
+        path: 'exec',
+        name: 'MonitorExec',
+        component: () => import('@/pages/monitor/exec/index.vue'),
+        meta: { title: { zh_CN: '命令执行', en_US: 'Exec' }, perm: 'agent.cmd.exec', icon: shallowRef(CodeIcon) },
+      },
+      {
+        path: 'config',
+        name: 'MonitorConfig',
+        component: () => import('@/pages/monitor/config/index.vue'),
+        meta: { title: { zh_CN: '客户端配置', en_US: 'Config' }, perm: 'agent.file.edit', icon: shallowRef(SettingIcon) },
+      },
     ],
   },
   {
