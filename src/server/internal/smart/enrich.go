@@ -31,6 +31,40 @@ type DiskView struct {
 	Error   string   `json:"error,omitempty"` // 采集失败原因
 }
 
+// Enrich 逐盘解析：基础信息来自 sysfs；ATA 型号/序列号优先取 IDENTIFY
+// （sysfs 常缺失或截断）；健康结论由各通道规则判定。
+func Enrich(d proto.DiskSmartRaw) DiskView {
+	v := DiskView{
+		Name:       d.Name,
+		Device:     d.Device,
+		Model:      d.Model,
+		Serial:     d.Serial,
+		Firmware:   d.Firmware,
+		SizeBytes:  d.SizeBytes,
+		Rotational: d.Rotational,
+		Transport:  d.Transport,
+		MountOn:    d.MountOn,
+		Health:     HealthUnknown,
+		Error:      d.SmartError,
+	}
+	switch d.SmartFormat {
+	case "nvme_health":
+		enrichNVMe(&v, d)
+	case "ata_smart":
+		enrichATA(&v, d)
+	default:
+		// 无 SMART 通道：virtio/usb 等虚拟或桥接传输
+		if d.SmartError == "" {
+			v.Health = HealthUnsupported
+			v.Reasons = append(v.Reasons, unsupportedReason(d.Transport))
+		} else {
+			v.Health = HealthUnknown
+			v.Reasons = append(v.Reasons, fmt.Sprintf("SMART 读取失败: %s", d.SmartError))
+		}
+	}
+	return v
+}
+
 func enrichNVMe(v *DiskView, d proto.DiskSmartRaw) {
 	raw, err := DecodeBase64(d.SmartRaw)
 	if err != nil {
