@@ -78,9 +78,21 @@ func (p *Persister) Load() error {
 	return nil
 }
 
-// Save 把当前批准状态落盘
-func (p *Persister) Save() error {
+// snapshotAsset 深拷贝资产指针：PersistRecord 的 marshal 在 agentsMu 外跑，
+// 捕获共享指针会与 ClearOrgRefs 的原地改 OrgID 数据竞争
+// （ListAgents/GetAgent 的快照出口做同样处理，这里此前漏了）。
+func snapshotAsset(a *AssetInfo) *AssetInfo {
+	if a == nil {
+		return nil
+	}
+	cp := *a
+	return &cp
+}
+
+// records 取当前批准状态快照（锁内深拷贝，Asset 不与活对象共享）。
+func (p *Persister) records() []*PersistRecord {
 	p.st.agentsMu.RLock()
+	defer p.st.agentsMu.RUnlock()
 	list := make([]*PersistRecord, 0, len(p.st.agents))
 	for _, a := range p.st.agents {
 		if a.Approval == "" {
@@ -94,11 +106,15 @@ func (p *Persister) Save() error {
 			OSVersion:    a.OSVersion, Kernel: a.Kernel,
 			DiskTotalKB: a.DiskTotalKB, DiskUsedKB: a.DiskUsedKB,
 			DiskPercent: a.DiskPercent,
-			Asset:       a.Asset,
+			Asset:       snapshotAsset(a.Asset),
 		})
 	}
-	p.st.agentsMu.RUnlock()
+	return list
+}
 
+// Save 把当前批准状态落盘
+func (p *Persister) Save() error {
+	list := p.records()
 	data, err := json.MarshalIndent(list, "", "  ")
 	if err != nil {
 		return err
