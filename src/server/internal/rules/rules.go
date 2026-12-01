@@ -85,10 +85,55 @@ func (m *Manager) save() error {
 	return os.Rename(tmp, m.path)
 }
 
+// Get 返回配置的深拷贝。调用方（HTTP 序列化/测试通知）持有返回值期间，
+// Upsert* 仍可能并发就地修改内部 cfg——返回内部指针会读到撕裂状态。
 func (m *Manager) Get() *Config {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.cfg
+	return cloneConfig(m.cfg)
+}
+
+func cloneConfig(c *Config) *Config {
+	if c == nil {
+		return nil
+	}
+	out := &Config{
+		Channels: make([]*notify.Channel, len(c.Channels)),
+		Rules:    make([]*Rule, len(c.Rules)),
+	}
+	for i, ch := range c.Channels {
+		out.Channels[i] = cloneChannel(ch)
+	}
+	for i, r := range c.Rules {
+		out.Rules[i] = cloneRule(r)
+	}
+	return out
+}
+
+func cloneChannel(c *notify.Channel) *notify.Channel {
+	if c == nil {
+		return nil
+	}
+	cp := *c
+	cp.To = append([]string(nil), c.To...)
+	if c.Headers != nil {
+		cp.Headers = make(map[string]string, len(c.Headers))
+		for k, v := range c.Headers {
+			cp.Headers[k] = v
+		}
+	}
+	return &cp
+}
+
+func cloneRule(r *Rule) *Rule {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	cp.Kinds = append([]string(nil), r.Kinds...)
+	cp.Channels = append([]string(nil), r.Channels...)
+	cp.TimeWindows = append([]string(nil), r.TimeWindows...)
+	return &cp
 }
 
 func (m *Manager) SetCfg(cfg *Config) error {
@@ -198,7 +243,9 @@ func (m *Manager) Match(agentID, kind, level string, now time.Time) []*notify.Ch
 			}
 			for _, ch := range m.cfg.Channels {
 				if ch.ID == cid && ch.Enabled {
-					out = append(out, ch)
+					// 返回拷贝：调用方（monitor 的发送 goroutine）持有期间，
+					// UpsertChannel 仍可能并发改写该渠道
+					out = append(out, cloneChannel(ch))
 					seen[cid] = true
 				}
 			}
