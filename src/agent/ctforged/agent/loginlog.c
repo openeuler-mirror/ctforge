@@ -795,3 +795,119 @@ char *ctc_cron_log_json(void) {
     llbPut(&o, tail);
     return o.p;
 }
+
+/* ================= 软件包管理日志 ================= */
+
+/* 软件包事件 */
+typedef struct {
+    time_t time;
+    char action[12];      /* install / upgrade / remove / purge */
+    char package[160];
+    char version[96];     /* 新版本 */
+    char old_version[96]; /* 旧版本（安装为空） */
+} llPkg;
+
+/* dpkg.log 行："2026-11-27 10:30:01 install foo:amd64 <none> 1.2.3"
+ * 只收 install/upgrade/remove/purge；status/configure/startup 等流水跳过 */
+static int llPkgParseDpkg(char *line, llPkg *e) {
+    struct tm tm;
+    memset(&tm, 0, sizeof(tm));
+    char *rest = strptime(line, "%Y-%m-%d %H:%M:%S ", &tm);
+    if (!rest) return 0;
+    char action[24] = {0};
+    if (sscanf(rest, "%23s", action) != 1) return 0;
+    if (strcmp(action, "install") && strcmp(action, "upgrade") &&
+        strcmp(action, "remove") && strcmp(action, "purge")) return 0;
+    memset(e, 0, sizeof(*e));
+    e->time = mktime(&tm);
+    snprintf(e->action, sizeof(e->action), "%s", action);
+    char *p = rest + strlen(action);
+    while (*p == ' ') p++;
+    /* "pkg [old] [new]"：去掉 "<none>" 后按位次填充 */
+    char tok[160] = {0};
+    int slot = 0;
+    char *save = NULL;
+    for (char *t = strtok_r(p, " \t", &save); t && slot < 3; t = strtok_r(NULL, " \t", &save)) {
+        if (!strcmp(t, "<none>")) { slot++; continue; }
+        if (slot == 0) snprintf(e->package, sizeof(e->package), "%s", t);
+        else if (slot == 1) snprintf(e->old_version, sizeof(e->old_version), "%s", t);
+        else if (slot == 2) snprintf(e->version, sizeof(e->version), "%s", t);
+        slot++;
+    }
+    (void)tok;
+    return e->package[0] != 0;
+}
+
+/* yum.log 行："Nov 27 10:30:01 Installed: foo-1.2.3-1.el8.x86_64"（Updated/Erased 同构） */
+static int llPkgParseYum(char *line, llPkg *e) {
+    char mon[8] = {0}, day[4] = {0}, hms[16] = {0}, act[24] = {0};
+    int used = 0;
+    if (sscanf(line, "%7s %3s %15s %23s %n", mon, day, hms, act, &used) != 4) return 0;
+    if (strcmp(act, "Installed:") == 0) snprintf(e->action, sizeof(e->action), "%s", "install");
+    else if (strcmp(act, "Updated:") == 0) snprintf(e->action, sizeof(e->action), "%s", "upgrade");
+    else if (strcmp(act, "Erased:") == 0) snprintf(e->action, sizeof(e->action), "%s", "remove");
+    else return 0;
+    char ts[48];
+    snprintf(ts, sizeof(ts), "%s %s %s", mon, day, hms);
+    e->time = llParseTs(ts, 0);
+    char *pkg = line + used;
+    while (*pkg == ' ') pkg++;
+    size_t pl = strlen(pkg);
+    while (pl > 0 && pkg[pl - 1] == '\n') pl--;
+    if (!pl) return 0;
+    if (pl >= sizeof(e->package)) pl = sizeof(e->package) - 1;
+    memcpy(e->package, pkg, pl);
+    e->package[pl] = 0;
+    return 1;
+}
+
+static int llPkgLoad(llPkg *ev, int cap) {
+    int ne = 0;
+    static const struct {
+        const char *file;
+        int (*parse)(char *, llPkg *);
+    } srcs[] = {
+        { "/var/log/dpkg.log", llPkgParseDpkg },
+        { "/var/log/yum.log",  llPkgParseYum },
+    };
+    for (size_t i = 0; i < sizeof(srcs) / sizeof(srcs[0]) && ne < cap; i++) {
+        size_t l = 0;
+        char *data = llReadTextSet(srcs[i].file, &l);
+        if (!data) continue;
+        char *save = NULL;
+        for (char *line = strtok_r(data, "\n", &save); line && ne < cap;
+             line = strtok_r(NULL, "\n", &save)) {
+            if (srcs[i].parse(line, &ev[ne])) ne++;
+        }
+        free(data);
+        if (ne > 0) break;
+    }
+    return ne;
+}
+
+char *ctc_pkg_log_json(void) {
+    llPkg ev[300];
+    int ne = llPkgLoad(ev, 300);
+    qsort(ev, ne, sizeof(llPkg), llEvCmp);
+    if (ne > 300) ne = 300;
+
+    llBuf o;
+    llbInit(&o);
+    llbPut(&o, "{\"entries\":[");
+    for (int i = ne - 1; i >= 0; i--) {
+        llPkg *e = &ev[i];
+        char ts[32], line[1024];
+        char *ea = llEsc(e->action), *ep = llEsc(e->package);
+        char *ev2 = llEsc(e->version), *eo = llEsc(e->old_version);
+        snprintf(ts, sizeof(ts), "%lld", (long long)e->time);
+        snprintf(line, sizeof(line),
+                 "%s{\"time\":%s,\"action\":\"%s\",\"package\":\"%s\",\"version\":\"%s\",\"old_version\":\"%s\"}",
+                 i == ne - 1 ? "" : ",", ts, ea, ep, ev2, eo);
+        llbPut(&o, line);
+        free(ea); free(ep); free(ev2); free(eo);
+    }
+    char tail[64];
+    snprintf(tail, sizeof(tail), "],\"total\":%d}", ne);
+    llbPut(&o, tail);
+    return o.p;
+}
