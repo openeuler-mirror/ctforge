@@ -24,3 +24,23 @@ type DiskView struct {
 	Reasons []string `json:"reasons,omitempty"`
 	Error   string   `json:"error,omitempty"` // 采集失败原因
 }
+
+func unsupportedReason(transport string) string {
+	switch transport {
+	case "virtio":
+		return "virtio 虚拟磁盘不支持 SMART 直读"
+	case "usb":
+		return "USB 桥接通道暂不支持 SMART 直读"
+	default:
+		return "该传输通道不支持 SMART 直读"
+	}
+}
+
+// downgrade 健康等级只降不升：unknown < ok，warn 覆盖 ok，fail 最高。
+func downgrade(cur, next Health) Health {
+	order := map[Health]int{HealthUnsupported: 0, HealthUnknown: 0, HealthOK: 1, HealthWarn: 2, HealthFail: 3}
+	if order[next] > order[cur] {
+		return next
+	}
+	return cur
+}
