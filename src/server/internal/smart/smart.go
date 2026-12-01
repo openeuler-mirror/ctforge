@@ -286,3 +286,18 @@ func ParseATASmart(b []byte) ([]Attr, error) {
 	}
 	return attrs, nil
 }
+
+// AtaThresholdStatus 由 SMART RETURN STATUS 的 LBA_MID/HIGH 原始字节判定。
+// 约定（ATA8-ACS）：0xC2/0x4F=未越过阈值（PASSED），0x2C/0xF4=已越过
+// 阈值（FAILED）。已与 smartctl -H 在真实 SATA 盘上对照验证：
+// PASSED ↔ LM=0x4F / LH=0xC2。
+func AtaThresholdStatus(mid, high int) string {
+	switch {
+	case high == 0x2C && mid == 0xF4:
+		return "exceeded"
+	case high == 0xC2 && mid == 0x4F:
+		return "passed"
+	default:
+		return ""
+	}
+}
