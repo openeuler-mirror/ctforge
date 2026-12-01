@@ -3,8 +3,11 @@
     <t-card :bordered="false">
       <template #title>
         <t-space align="center">
-          <span>主机加固</span>
-          <HostSelect v-model="currentAgent" width="360px" @change="onHostChange" />
+          <!-- 独立页可切换主机；嵌入详情页时主机已绑定，标题由功能视图头提供 -->
+          <template v-if="!props.agentId">
+            <span>主机加固</span>
+            <HostSelect v-model="currentAgent" width="360px" @change="onHostChange" />
+          </template>
         </t-space>
       </template>
       <template #actions>
@@ -89,7 +92,9 @@ import ScanPanel from './ScanPanel.vue';
 
 
 const items = ref<HardItem[]>(PLAYBOOK.map((p) => ({ ...p, state: 'none', detail: '' })));
-const currentAgent = ref('');
+// 嵌入主机详情功能视图时由 agentId 指定目标主机（优先于手动选择）
+const props = defineProps<{ agentId?: string }>();
+const currentAgent = ref(props.agentId || '');
 const tab = ref('hardening');
 const checking = ref(false);
 const hardening = ref(false);
