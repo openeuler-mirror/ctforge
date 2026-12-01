@@ -3,6 +3,8 @@ package smart
 import (
 	"encoding/binary"
 	"testing"
+
+	"ctforge/server/internal/proto"
 )
 
 // mkNVMe 构造 NVMe SMART/Health Log 512B（字段偏移按 NVMe 1.x，已在
@@ -134,5 +136,18 @@ func TestAtaThresholdStatus(t *testing.T) {
 	}
 	if AtaThresholdStatus(0, 0) != "" {
 		t.Fatal("unknown bytes should be empty")
+	}
+}
+
+func TestEnrichVirtioUnsupported(t *testing.T) {
+	v := Enrich(proto.DiskSmartRaw{
+		Name: "vda", Device: "/dev/vda", Transport: "virtio",
+		SizeBytes: 10 << 30, Rotational: 1,
+	})
+	if v.Health != HealthUnsupported {
+		t.Fatalf("virtio should be unsupported: %s", v.Health)
+	}
+	if len(v.Reasons) == 0 || v.Reasons[0] == "" {
+		t.Fatal("reason should explain virtio")
 	}
 }
