@@ -61,7 +61,7 @@ export default [
         name: 'AgentOverview',
         redirect: (to) => ({
           path: '/monitor/detail',
-          query: { ...to.query, tab: 'overview' },
+          query: { ...to.query, view: 'overview' },
         }),
         meta: { title: { zh_CN: '主机总览', en_US: 'Overview' }, hidden: true },
       },
@@ -79,7 +79,7 @@ export default [
         name: 'AgentHardware',
         redirect: (to) => ({
           path: '/monitor/detail',
-          query: { ...to.query, tab: 'hardware' },
+          query: { ...to.query, view: 'hardware' },
         }),
         meta: { title: { zh_CN: '硬件信息', en_US: 'Hardware' }, hidden: true },
       },
@@ -88,7 +88,7 @@ export default [
         name: 'AgentNetwork',
         redirect: (to) => ({
           path: '/monitor/detail',
-          query: { ...to.query, tab: 'network' },
+          query: { ...to.query, view: 'network' },
         }),
         meta: { title: { zh_CN: '网络监控', en_US: 'Network' }, hidden: true },
       },
@@ -98,7 +98,7 @@ export default [
         name: 'AgentLogs',
         redirect: (to) => ({
           path: '/monitor/detail',
-          query: { ...to.query, tab: 'logs' },
+          query: { ...to.query, view: 'logs' },
         }),
         meta: { title: { zh_CN: '日志分析', en_US: 'Logs' }, hidden: true },
       },
@@ -108,7 +108,7 @@ export default [
         name: 'AgentSysLog',
         redirect: (to) => ({
           path: '/monitor/detail',
-          query: { ...to.query, tab: 'syslog' },
+          query: { ...to.query, view: 'syslog' },
         }),
         meta: { title: { zh_CN: '系统日志', en_US: 'Syslog' }, hidden: true },
       },

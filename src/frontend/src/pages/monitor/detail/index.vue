@@ -1,218 +1,238 @@
 <template>
   <div>
-    <t-card :bordered="false" class="detail-head">
-      <template #title>
-        <t-space align="center">
-          <span>{{ agent?.remark || query.hostname || query.agent }}</span>
-          <t-tag v-if="agent" :theme="agent.online ? 'success' : 'default'" variant="light">
-            {{ agent.online ? '在线' : '离线' }}
-          </t-tag>
-        </t-space>
-      </template>
-      <template #actions>
-        <t-space>
-          <t-button v-if="canEditConfig" theme="warning" size="small" @click="onChangeIP">改IP</t-button>
-          <t-button v-if="canUpgrade" theme="success" size="small" @click="onRemoteUpgrade">升级</t-button>
-          <t-button v-if="canUpgrade" theme="danger" size="small" @click="onRemoteUninstall">卸载</t-button>
-          <t-button theme="default" size="small" @click="onSetRemark">备注</t-button>
-          <t-button theme="primary" :loading="loadingAgent" @click="fetchAll">刷新</t-button>
-        </t-space>
-      </template>
-      <t-descriptions v-if="agent" :column="4">
-        <!-- agent_id 默认回退 machineid（显式配置 > machineid > hostname/IP 兜底），
-             两者相同时合并展示，不同（自定义 agent_id）才分两行 -->
-        <t-descriptions-item
-          :label="agent.machineid && agent.machineid !== agent.agent_id ? 'Agent ID' : 'Agent ID（主机唯一标识）'"
-        >
-          <span :title="agent.agent_id">{{ agent.agent_id }}</span>
-        </t-descriptions-item>
-        <t-descriptions-item
-          v-if="agent.machineid && agent.machineid !== agent.agent_id"
-          label="主机唯一标识"
-        >
-          <span :title="agent.machineid">{{ agent.machineid }}</span>
-        </t-descriptions-item>
-        <t-descriptions-item label="IP">{{ agent.ip }}</t-descriptions-item>
-        <t-descriptions-item label="连接来源">{{ agent.source_ip || '—' }}</t-descriptions-item>
-        <t-descriptions-item label="系统">{{ agent.os }} / {{ agent.arch }}</t-descriptions-item>
-        <t-descriptions-item label="版本">{{ agent.version }}</t-descriptions-item>
-        <t-descriptions-item label="上线时间">{{ formatTime(agent.online_at) }}</t-descriptions-item>
-        <t-descriptions-item label="离线时间">{{ formatTime(agent.offline_at) }}</t-descriptions-item>
-        <t-descriptions-item label="最后在线">{{ formatTime(agent.last_seen) }}</t-descriptions-item>
-        <t-descriptions-item label="运行时长">{{ formatUptime(agent.last_metrics?.uptime_sec) }}</t-descriptions-item>
-        <t-descriptions-item label="进程数">{{ agent.last_metrics?.procs ?? '-' }}</t-descriptions-item>
-        <t-descriptions-item label="内存">
-          {{ formatKB(agent.last_metrics?.mem_used_kb) }} / {{ formatKB(agent.last_metrics?.mem_total_kb) }}
-        </t-descriptions-item>
-        <t-descriptions-item label="磁盘">
-          {{ formatKB(agent.last_metrics?.disk_used_kb) }} / {{ formatKB(agent.last_metrics?.disk_total_kb) }}
-        </t-descriptions-item>
-        <t-descriptions-item label="ctforged 状态">
-          <t-tag v-if="!agent.ctforge_state" theme="default" variant="light">未知</t-tag>
-          <t-tag v-else-if="agent.ctforge_state === 'running'" theme="success" variant="light">运行中</t-tag>
-          <t-tag v-else-if="agent.ctforge_state === 'started'" theme="success" variant="light">已拉起</t-tag>
-          <t-tag v-else-if="agent.ctforge_state === 'failed'" theme="danger" variant="light">拉起失败</t-tag>
-          <t-tag v-else-if="agent.ctforge_state === 'not_installed'" theme="warning" variant="light">未安装</t-tag>
-          <t-tag v-else theme="default" variant="light">{{ agent.ctforge_state }}</t-tag>
-        </t-descriptions-item>
-        <t-descriptions-item v-if="agent.ctforge_message" label="状态详情" :span="2">
-          {{ agent.ctforge_message }}
-        </t-descriptions-item>
-      </t-descriptions>
-    </t-card>
+    <!-- 主机详情首页：基本信息 + 功能罗列 -->
+    <template v-if="view === 'home'">
+      <t-card :bordered="false" class="detail-head">
+        <template #title>
+          <t-space align="center">
+            <span>{{ agent?.remark || query.hostname || query.agent }}</span>
+            <t-tag v-if="agent" :theme="agent.online ? 'success' : 'default'" variant="light">
+              {{ agent.online ? '在线' : '离线' }}
+            </t-tag>
+          </t-space>
+        </template>
+        <template #actions>
+          <t-space>
+            <t-button v-if="canEditConfig" theme="warning" size="small" @click="onChangeIP">改IP</t-button>
+            <t-button v-if="canUpgrade" theme="success" size="small" @click="onRemoteUpgrade">升级</t-button>
+            <t-button v-if="canUpgrade" theme="danger" size="small" @click="onRemoteUninstall">卸载</t-button>
+            <t-button theme="default" size="small" @click="onSetRemark">备注</t-button>
+            <t-button theme="primary" :loading="loadingAgent" @click="fetchAgent">刷新</t-button>
+          </t-space>
+        </template>
+        <t-descriptions v-if="agent" :column="4">
+          <!-- agent_id 默认回退 machineid（显式配置 > machineid > hostname/IP 兜底），
+              两者相同时合并展示，不同（自定义 agent_id）才分两行 -->
+          <t-descriptions-item
+            :label="agent.machineid && agent.machineid !== agent.agent_id ? 'Agent ID' : 'Agent ID（主机唯一标识）'"
+          >
+            <span :title="agent.agent_id">{{ agent.agent_id }}</span>
+          </t-descriptions-item>
+          <t-descriptions-item
+            v-if="agent.machineid && agent.machineid !== agent.agent_id"
+            label="主机唯一标识"
+          >
+            <span :title="agent.machineid">{{ agent.machineid }}</span>
+          </t-descriptions-item>
+          <t-descriptions-item label="IP">{{ agent.ip }}</t-descriptions-item>
+          <t-descriptions-item label="连接来源">{{ agent.source_ip || '—' }}</t-descriptions-item>
+          <t-descriptions-item label="系统">{{ agent.os }} / {{ agent.arch }}</t-descriptions-item>
+          <t-descriptions-item label="版本">{{ agent.version }}</t-descriptions-item>
+          <t-descriptions-item label="上线时间">{{ formatTime(agent.online_at) }}</t-descriptions-item>
+          <t-descriptions-item label="离线时间">{{ formatTime(agent.offline_at) }}</t-descriptions-item>
+          <t-descriptions-item label="最后在线">{{ formatTime(agent.last_seen) }}</t-descriptions-item>
+          <t-descriptions-item label="运行时长">{{ formatUptime(agent.last_metrics?.uptime_sec) }}</t-descriptions-item>
+          <t-descriptions-item label="进程数">{{ agent.last_metrics?.procs ?? '-' }}</t-descriptions-item>
+          <t-descriptions-item label="内存">
+            {{ formatKB(agent.last_metrics?.mem_used_kb) }} / {{ formatKB(agent.last_metrics?.mem_total_kb) }}
+          </t-descriptions-item>
+          <t-descriptions-item label="磁盘">
+            {{ formatKB(agent.last_metrics?.disk_used_kb) }} / {{ formatKB(agent.last_metrics?.disk_total_kb) }}
+          </t-descriptions-item>
+          <t-descriptions-item label="ctforged 状态">
+            <t-tag v-if="!agent.ctforge_state" theme="default" variant="light">未知</t-tag>
+            <t-tag v-else-if="agent.ctforge_state === 'running'" theme="success" variant="light">运行中</t-tag>
+            <t-tag v-else-if="agent.ctforge_state === 'started'" theme="success" variant="light">已拉起</t-tag>
+            <t-tag v-else-if="agent.ctforge_state === 'failed'" theme="danger" variant="light">拉起失败</t-tag>
+            <t-tag v-else-if="agent.ctforge_state === 'not_installed'" theme="warning" variant="light">未安装</t-tag>
+            <t-tag v-else theme="default" variant="light">{{ agent.ctforge_state }}</t-tag>
+          </t-descriptions-item>
+          <t-descriptions-item v-if="agent.ctforge_message" label="状态详情" :span="2">
+            {{ agent.ctforge_message }}
+          </t-descriptions-item>
+        </t-descriptions>
+      </t-card>
 
-    <t-tabs v-model="tab" style="margin-top: 16px">
-      <t-tab-panel value="overview" label="总览">
-        <div v-if="tab === 'overview'" style="margin-top: 16px">
-          <OverviewPanel :agent-id="query.agent" :meta="agent" />
+      <!-- 功能罗列：选定后进入页内功能视图，可返回 -->
+      <div class="func-hub">
+        <div v-for="g in visibleGroups" :key="g.title" class="func-group">
+          <div class="func-group-title">{{ g.title }}</div>
+          <div class="func-grid">
+            <div
+              v-for="f in g.items"
+              :key="f.value"
+              class="func-card"
+              @click="enterView(f)"
+            >
+              <div class="func-icon"><t-icon :name="f.icon" size="22px" /></div>
+              <div class="func-body">
+                <div class="func-name">
+                  {{ f.label }}
+                  <span v-if="f.external" class="func-badge">新标签页</span>
+                </div>
+                <div class="func-desc">{{ f.desc }}</div>
+              </div>
+            </div>
+          </div>
         </div>
-      </t-tab-panel>
+      </div>
+    </template>
 
-      <t-tab-panel value="monitor" label="监控">
-        <t-row :gutter="16" style="margin-top: 16px">
-          <t-col :span="6">
-            <t-card title="CPU 使用率" :bordered="false">
-              <div ref="cpuChart" class="chart"></div>
-            </t-card>
-          </t-col>
-          <t-col :span="6">
-            <t-card title="内存使用率" :bordered="false">
-              <div ref="memChart" class="chart"></div>
-            </t-card>
-          </t-col>
-        </t-row>
-        <t-row :gutter="16" style="margin-top: 16px">
-          <t-col :span="6">
-            <t-card title="磁盘使用率" :bordered="false">
-              <div ref="diskChart" class="chart"></div>
-            </t-card>
-          </t-col>
-          <t-col :span="6">
-            <t-card title="负载 (1min)" :bordered="false">
-              <div ref="loadChart" class="chart"></div>
-            </t-card>
-          </t-col>
-        </t-row>
+    <!-- 功能视图：页内切换，返回不跳转 -->
+    <template v-else>
+      <div class="view-head">
+        <t-button variant="text" theme="primary" @click="goHome">
+          <template #icon><t-icon name="chevron-left" /></template>
+          返回主机详情
+        </t-button>
+        <span class="view-title">{{ viewTitle }}</span>
+        <span class="view-agent">{{ agent?.remark || query.hostname || query.agent }}</span>
+        <t-tag v-if="agent" :theme="agent.online ? 'success' : 'default'" variant="light" size="small">
+          {{ agent.online ? '在线' : '离线' }}
+        </t-tag>
+      </div>
 
-        <t-card title="日志" :bordered="false" style="margin-top: 16px">
-          <t-table :data="logs" :columns="logColumns" row-key="timestamp" :loading="loadingLogs" size="small" hover>
-            <template #level="{ row }">
-              <t-tag :theme="logTheme(row.level)" variant="light" size="small">{{ row.level }}</t-tag>
-            </template>
-            <template #time="{ row }">
-              {{ dayjs(row.timestamp).format('MM-DD HH:mm:ss') }}
-            </template>
-          </t-table>
-        </t-card>
-      </t-tab-panel>
-
-      <t-tab-panel value="hardware" label="硬件信息">
-        <div v-if="tab === 'hardware'" style="margin-top: 16px">
-          <HardwarePanel :agent-id="query.agent" :meta="agent" />
-        </div>
-      </t-tab-panel>
-
-      <t-tab-panel value="network" label="网络监控">
-        <div v-if="tab === 'network'" style="margin-top: 16px">
-          <NetworkPanel :agent-id="query.agent" />
-        </div>
-      </t-tab-panel>
-
-      <t-tab-panel v-if="canLogs" value="logs" label="日志分析">
-        <div v-if="tab === 'logs'" style="margin-top: 16px">
-          <LogsPanel :agent-id="query.agent" />
-        </div>
-      </t-tab-panel>
-
-      <t-tab-panel v-if="canSyslog" value="syslog" label="系统日志">
-        <div v-if="tab === 'syslog'" style="margin-top: 16px">
-          <SyslogPanel :agent-id="query.agent" />
-        </div>
-      </t-tab-panel>
-
-      <t-tab-panel v-if="canOps" value="ops" label="运维">
-        <div v-if="tab === 'ops'">
-          <OpsPanel :agent-id="query.agent" :online="agent?.online" />
-        </div>
-      </t-tab-panel>
-    </t-tabs>
+      <div class="view-body">
+        <OverviewPanel v-if="view === 'overview'" :agent-id="query.agent" :meta="agent" />
+        <MonitorPanel v-else-if="view === 'monitor'" :agent-id="query.agent" />
+        <HardwarePanel v-else-if="view === 'hardware'" :agent-id="query.agent" :meta="agent" />
+        <NetworkPanel v-else-if="view === 'network'" :agent-id="query.agent" />
+        <LogsPanel v-else-if="view === 'logs'" :agent-id="query.agent" />
+        <SyslogPanel v-else-if="view === 'syslog'" :agent-id="query.agent" />
+        <ServicesPanel v-else-if="view === 'services'" :agent-id="query.agent" />
+        <PackagesPanel v-else-if="view === 'packages'" :agent-id="query.agent" />
+        <DockerPanel v-else-if="view === 'docker'" :agent-id="query.agent" />
+        <PortFwdPanel v-else-if="view === 'portfwd'" :agent-id="query.agent" />
+        <SysUsersPanel v-else-if="view === 'sysusers'" :agent-id="query.agent" />
+        <ExecPanel v-else-if="view === 'exec'" :agent-id="query.agent" />
+        <ConfigPanel v-else-if="view === 'config'" :agent-id="query.agent" />
+      </div>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
-import { useRoute } from 'vue-router';
-import * as echarts from 'echarts';
-import dayjs from 'dayjs';
+import { useRoute, useRouter } from 'vue-router';
 
-import { getAgent, getLogs, getMetrics, http, type Agent, type LogEntry, type MetricPoint } from '@/api/agent';
+import { getAgent, http, type Agent } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
+import ConfigPanel from './ConfigPanel.vue';
+import DockerPanel from './DockerPanel.vue';
+import ExecPanel from './ExecPanel.vue';
 import HardwarePanel from './HardwarePanel.vue';
 import LogsPanel from './LogsPanel.vue';
+import MonitorPanel from './MonitorPanel.vue';
 import NetworkPanel from './NetworkPanel.vue';
-import OpsPanel from './OpsPanel.vue';
 import OverviewPanel from './OverviewPanel.vue';
+import PackagesPanel from './PackagesPanel.vue';
+import PortFwdPanel from './PortFwdPanel.vue';
+import ServicesPanel from './ServicesPanel.vue';
+import SysUsersPanel from './SysUsersPanel.vue';
 import SyslogPanel from './SyslogPanel.vue';
 
 const route = useRoute();
+const router = useRouter();
 const query = computed(() => route.query as { agent: string; hostname?: string });
 
 const agent = ref<Agent | null>(null);
-// 页签：总览 / 监控 / 硬件信息 / 网络监控 / 日志分析 / 系统日志 / 运维
-// （支持 ?tab= 直达，旧 overview/hardware/network/logs/syslog 链接重定向到此）
-const TABS = ['overview', 'monitor', 'hardware', 'network', 'logs', 'syslog', 'ops'] as const;
-const tab = ref<string>(
-  TABS.includes(route.query.tab as any) ? (route.query.tab as string) : 'overview',
+const loadingAgent = ref(false);
+
+/* ==== 功能罗列（hub → 功能视图，页内切换不跳转） ==== */
+interface FuncItem {
+  value: string;
+  label: string;
+  desc: string;
+  icon: string;
+  perm?: string;
+  external?: boolean;
+}
+const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
+  {
+    title: '主机信息',
+    items: [
+      { value: 'overview', label: '总览', desc: '磁盘 IO、最近任务、快速命令、AI 分析', icon: 'dashboard' },
+      { value: 'monitor', label: '监控', desc: 'CPU/内存/磁盘/负载曲线与日志', icon: 'chart-bar' },
+      { value: 'hardware', label: '硬件信息', desc: 'CPU/内存/平台/磁盘/网卡', icon: 'cpu' },
+      { value: 'network', label: '网络监控', desc: '速率、接口、TCP 状态、TOP 远端', icon: 'internet' },
+    ],
+  },
+  {
+    title: '日志',
+    items: [
+      { value: 'logs', label: '日志分析', desc: '关键字/级别过滤与统计', icon: 'file-paste', perm: 'agent.logs' },
+      { value: 'syslog', label: '系统日志', desc: 'syslog/journal 查询', icon: 'computer', perm: 'agent.syslog' },
+    ],
+  },
+  {
+    title: '运维',
+    items: [
+      // 终端/文件管理是多窗格全屏应用，新标签页打开（其余功能页内切换）
+      { value: 'terminal', label: '远程终端', desc: 'xterm 全双工持久会话、多标签', icon: 'terminal', perm: 'agent.terminal', external: true },
+      { value: 'files', label: '文件管理', desc: '浏览/上传/下载/删除/重命名', icon: 'folder-open', perm: 'agent.file.view', external: true },
+      { value: 'services', label: '系统服务', desc: 'systemd unit 启停/过滤', icon: 'desktop', perm: 'agent.service' },
+      { value: 'packages', label: '软件包更新', desc: '检查更新、升级、更新历史', icon: 'app', perm: 'agent.pkg' },
+      { value: 'docker', label: 'Docker', desc: '容器/镜像/Compose/日志', icon: 'layers', perm: 'agent.view' },
+      { value: 'portfwd', label: '端口转发', desc: '该主机的转发规则管理', icon: 'link', perm: 'agent.portfwd' },
+      { value: 'sysusers', label: '系统账户', desc: '账户列表/改密/锁定解锁', icon: 'user', perm: 'agent.sysuser' },
+      { value: 'exec', label: '命令执行', desc: '命令/快捷命令/输出与历史', icon: 'code', perm: 'agent.cmd.exec' },
+      { value: 'config', label: '客户端配置', desc: '在线修改 agent 配置并下发', icon: 'setting', perm: 'agent.file.edit' },
+    ],
+  },
+];
+const VIEW_KEYS = FUNC_GROUPS.flatMap((g) => g.items.map((f) => f.value));
+
+// ?view= 直达功能视图；旧 ?tab= 链接同样兼容
+const initView = (route.query.view as string) || (route.query.tab as string) || 'home';
+const view = ref<string>(VIEW_KEYS.includes(initView) ? initView : 'home');
+
+const visibleGroups = computed(() =>
+  FUNC_GROUPS.map((g) => ({ title: g.title, items: g.items.filter((f) => !f.perm || hasPerm(f.perm)) }))
+    .filter((g) => g.items.length > 0)
 );
-// 页签内容切换即卸载（懒渲染）：切回监控页签时重建图表，
-// 并 dispose 掉 DOM 已脱离文档的旧 echarts 实例防泄漏
-watch(tab, () => {
-  if (tab.value !== 'monitor') return;
-  nextTick(() => {
-    charts.value = charts.value.filter((c) => {
-      if ((c.getDom() as HTMLElement)?.isConnected) return true;
-      c.dispose();
-      return false;
-    });
-    renderAll();
-  });
+
+const viewTitle = computed(() => {
+  const f = FUNC_GROUPS.flatMap((g) => g.items).find((x) => x.value === view.value);
+  return f?.label || view.value;
 });
+
+function enterView(f: FuncItem) {
+  if (f.external) {
+    openExternal(f.value === 'terminal' ? '/ops/terminal' : '/ops/files');
+    return;
+  }
+  view.value = f.value;
+  router.replace({ query: { ...route.query, view: f.value, tab: undefined } });
+}
+
+function goHome() {
+  view.value = 'home';
+  router.replace({ query: { ...route.query, view: undefined, tab: undefined } });
+}
+
+/** 全屏应用（终端/文件管理）新标签页打开，带 agent 预选 */
+function openExternal(path: string) {
+  if (!agent.value?.online) {
+    MessagePlugin.warning('主机离线');
+    return;
+  }
+  window.open(`${path}?agent=${encodeURIComponent(query.value.agent)}`, '_blank');
+}
+
 // 动作按钮权限：改IP 属配置变更（agent.file.edit）；升级/卸载需 agent.upgrade
 const canEditConfig = hasPerm('agent.file.edit');
 const canUpgrade = hasPerm('agent.upgrade');
-// 日志页签权限：原独立页面分别为 agent.logs / agent.syslog
-const canLogs = hasPerm('agent.logs');
-const canSyslog = hasPerm('agent.syslog');
-// 运维页签权限：任一运维功能可见即显示（细分由 OpsPanel 内部门控）
-const canOps = ['agent.terminal', 'agent.file.view', 'agent.service', 'agent.pkg', 'agent.view', 'agent.portfwd', 'agent.sysuser', 'agent.cmd.exec', 'agent.file.edit']
-  .some((p) => hasPerm(p));
-const logs = ref<LogEntry[]>([]);
-const series = ref<MetricPoint[]>([]);
-const loadingAgent = ref(false);
-const loadingLogs = ref(false);
-
-const cpuChart = ref<HTMLElement>();
-const memChart = ref<HTMLElement>();
-const diskChart = ref<HTMLElement>();
-const loadChart = ref<HTMLElement>();
-const charts = shallowRef<echarts.ECharts[]>([]);
-
-let timer: number | undefined;
-
-const logColumns = [
-  { colKey: 'time', title: '时间', width: 130 },
-  { colKey: 'level', title: '级别', width: 80 },
-  { colKey: 'message', title: '内容', ellipsis: true },
-];
-
-function logTheme(level: string) {
-  switch (level) {
-    case 'error': return 'danger';
-    case 'warn': return 'warning';
-    default: return 'primary';
-  }
-}
 
 function formatTime(v?: number | string) {
   if (!v) return '-';
@@ -243,65 +263,15 @@ function formatKB(kb?: number) {
   return kb + ' KB';
 }
 
-function renderChart(el: HTMLElement | undefined, name: string, data: MetricPoint[], key: keyof MetricPoint, color: string) {
-  if (!el) return;
-  let chart = echarts.getInstanceByDom(el);
-  if (!chart) {
-    chart = echarts.init(el);
-    charts.value.push(chart);
-  }
-  chart.setOption({
-    grid: { left: 42, right: 12, top: 16, bottom: 24 },
-    tooltip: { trigger: 'axis' },
-    xAxis: {
-      type: 'category',
-      data: data.map((p) => dayjs(p.timestamp).format('HH:mm:ss')),
-      axisLabel: { hideOverlap: true },
-    },
-    yAxis: { type: 'value', max: key === 'load1' ? undefined : 100 },
-    series: [{
-      name,
-      type: 'line',
-      data: data.map((p) => Math.round((p[key] as number) * 100) / 100),
-      smooth: true,
-      showSymbol: false,
-      areaStyle: { opacity: 0.15 },
-      lineStyle: { color },
-      itemStyle: { color },
-    }],
-  });
-}
-
-function renderAll() {
-  const d = series.value;
-  renderChart(cpuChart.value, 'CPU %', d, 'cpu', '#0594fa');
-  renderChart(memChart.value, '内存 %', d, 'mem', '#00a870');
-  renderChart(diskChart.value, '磁盘 %', d, 'disk', '#ed7b2f');
-  renderChart(loadChart.value, 'Load1', d, 'load1', '#834ec2');
-}
-
-async function fetchAll() {
+async function fetchAgent() {
   loadingAgent.value = true;
   try {
-    const [a, m, l] = await Promise.all([
-      getAgent(query.value.agent),
-      getMetrics(query.value.agent),
-      getLogs(query.value.agent, 100),
-    ]);
-    agent.value = a;
-    series.value = m;
-    logs.value = [...l].reverse();
-    renderAll();
+    agent.value = await getAgent(query.value.agent);
   } finally {
     loadingAgent.value = false;
   }
 }
 
-function onResize() {
-  charts.value.forEach((c) => c.resize());
-}
-
-/** 修改服务端 IP */
 /** 设置主机备注名 */
 async function onSetRemark() {
   if (!agent.value) return;
@@ -311,12 +281,13 @@ async function onSetRemark() {
     const { setAgentRemark } = await import('@/api/agent');
     await setAgentRemark(agent.value.agent_id, name.trim());
     MessagePlugin.success(name.trim() ? '已设置备注' : '已清除备注');
-    fetchAll();
+    fetchAgent();
   } catch (e: any) {
     MessagePlugin.error(e.message || '设置备注失败');
   }
 }
 
+/** 修改服务端 IP */
 async function onChangeIP() {
   const curIP = agent.value?.ip || '';
   const newIP = window.prompt(
@@ -344,7 +315,7 @@ async function onRemoteUpgrade() {
       try {
         await http.post(`/agents/${query.value.agent}/upgrade`, {});
         MessagePlugin.success('升级命令已下发');
-        fetchAll();
+        fetchAgent();
       } catch (e: any) {
         MessagePlugin.error(e.message || '升级失败');
       }
@@ -372,20 +343,96 @@ async function onRemoteUninstall() {
   });
 }
 
+let timer: number | undefined;
+
 onMounted(() => {
-  fetchAll();
-  timer = window.setInterval(fetchAll, 15000);
-  window.addEventListener('resize', onResize);
+  fetchAgent();
+  timer = window.setInterval(fetchAgent, 15000);
 });
-onUnmounted(() => {
-  window.clearInterval(timer);
-  window.removeEventListener('resize', onResize);
-  charts.value.forEach((c) => c.dispose());
-});
+onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
-.chart {
-  height: 200px;
+.func-hub {
+  margin-top: 16px;
+}
+.func-group {
+  margin-bottom: 20px;
+}
+.func-group-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  margin-bottom: 12px;
+}
+.func-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+.func-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: 8px;
+  background: var(--td-bg-color-container);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.func-card:hover {
+  border-color: var(--td-brand-color);
+  box-shadow: 0 2px 12px rgba(0, 82, 217, 0.1);
+  transform: translateY(-1px);
+}
+.func-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: var(--td-brand-color-light);
+  color: var(--td-brand-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.func-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.func-badge {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--td-brand-color);
+  background: var(--td-brand-color-light);
+  border-radius: 8px;
+  padding: 1px 6px;
+  margin-left: 6px;
+}
+.func-desc {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  margin-top: 2px;
+}
+.view-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 12px;
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+.view-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.view-agent {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+}
+.view-body {
+  margin-top: 16px;
 }
 </style>
