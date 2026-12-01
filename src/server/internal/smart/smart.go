@@ -6,6 +6,7 @@
 package smart
 
 import (
+	"encoding/base64"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -142,4 +143,12 @@ func ParseNVMeHealth(b []byte) (*NVMeHealth, error) {
 	h.BytesRead = checkedMul(h.DataUnitsRead, 512000)
 	h.BytesWritten = checkedMul(h.DataUnitsWritten, 512000)
 	return h, nil
+}
+
+// DecodeBase64 agent 上报的原始数据解码。
+func DecodeBase64(s string) ([]byte, error) {
+	if s == "" {
+		return nil, fmt.Errorf("empty payload")
+	}
+	return base64.StdEncoding.DecodeString(s)
 }
