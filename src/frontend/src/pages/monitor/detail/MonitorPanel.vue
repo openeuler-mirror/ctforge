@@ -1,0 +1,149 @@
+<template>
+  <div>
+    <t-row :gutter="16">
+      <t-col :span="6">
+        <t-card title="CPU 使用率" :bordered="false">
+          <div ref="cpuChart" class="chart"></div>
+        </t-card>
+      </t-col>
+      <t-col :span="6">
+        <t-card title="内存使用率" :bordered="false">
+          <div ref="memChart" class="chart"></div>
+        </t-card>
+      </t-col>
+    </t-row>
+    <t-row :gutter="16" style="margin-top: 16px">
+      <t-col :span="6">
+        <t-card title="磁盘使用率" :bordered="false">
+          <div ref="diskChart" class="chart"></div>
+        </t-card>
+      </t-col>
+      <t-col :span="6">
+        <t-card title="负载 (1min)" :bordered="false">
+          <div ref="loadChart" class="chart"></div>
+        </t-card>
+      </t-col>
+    </t-row>
+
+    <t-card title="日志" :bordered="false" style="margin-top: 16px">
+      <t-table :data="logs" :columns="logColumns" row-key="timestamp" :loading="loadingLogs" size="small" hover>
+        <template #level="{ row }">
+          <t-tag :theme="logTheme(row.level)" variant="light" size="small">{{ row.level }}</t-tag>
+        </template>
+        <template #time="{ row }">
+          {{ dayjs(row.timestamp).format('MM-DD HH:mm:ss') }}
+        </template>
+      </t-table>
+    </t-card>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import * as echarts from 'echarts';
+import dayjs from 'dayjs';
+
+import { getLogs, getMetrics, type LogEntry, type MetricPoint } from '@/api/agent';
+
+/**
+ * 监控面板（CPU/内存/磁盘/负载曲线 + 最近日志）。
+ * 主机详情页功能视图与旧「监控」页签共用；自带轮询与图表生命周期。
+ */
+const props = defineProps<{ agentId: string }>();
+
+const logs = ref<LogEntry[]>([]);
+const series = ref<MetricPoint[]>([]);
+const loadingLogs = ref(false);
+
+const cpuChart = ref<HTMLElement>();
+const memChart = ref<HTMLElement>();
+const diskChart = ref<HTMLElement>();
+const loadChart = ref<HTMLElement>();
+const charts = shallowRef<echarts.ECharts[]>([]);
+
+let timer: number | undefined;
+
+const logColumns = [
+  { colKey: 'time', title: '时间', width: 130 },
+  { colKey: 'level', title: '级别', width: 80 },
+  { colKey: 'message', title: '内容', ellipsis: true },
+];
+
+function logTheme(level: string) {
+  switch (level) {
+    case 'error': return 'danger';
+    case 'warn': return 'warning';
+    default: return 'primary';
+  }
+}
+
+function renderChart(el: HTMLElement | undefined, name: string, data: MetricPoint[], key: keyof MetricPoint, color: string) {
+  if (!el) return;
+  let chart = echarts.getInstanceByDom(el);
+  if (!chart) {
+    chart = echarts.init(el);
+    charts.value.push(chart);
+  }
+  chart.setOption({
+    grid: { left: 42, right: 12, top: 16, bottom: 24 },
+    tooltip: { trigger: 'axis' },
+    xAxis: {
+      type: 'category',
+      data: data.map((p) => dayjs(p.timestamp).format('HH:mm:ss')),
+      axisLabel: { hideOverlap: true },
+    },
+    yAxis: { type: 'value', max: key === 'load1' ? undefined : 100 },
+    series: [{
+      name,
+      type: 'line',
+      data: data.map((p) => Math.round((p[key] as number) * 100) / 100),
+      smooth: true,
+      showSymbol: false,
+      areaStyle: { opacity: 0.15 },
+      lineStyle: { color },
+      itemStyle: { color },
+    }],
+  });
+}
+
+function renderAll() {
+  const d = series.value;
+  renderChart(cpuChart.value, 'CPU %', d, 'cpu', '#0594fa');
+  renderChart(memChart.value, '内存 %', d, 'mem', '#00a870');
+  renderChart(diskChart.value, '磁盘 %', d, 'disk', '#ed7b2f');
+  renderChart(loadChart.value, 'Load1', d, 'load1', '#834ec2');
+}
+
+async function fetchAll() {
+  if (!props.agentId) return;
+  const [m, l] = await Promise.all([
+    getMetrics(props.agentId),
+    getLogs(props.agentId, 100),
+  ]);
+  series.value = m;
+  logs.value = [...l].reverse();
+  renderAll();
+}
+
+function onResize() {
+  charts.value.forEach((c) => c.resize());
+}
+
+onMounted(() => {
+  fetchAll();
+  timer = window.setInterval(fetchAll, 15000);
+  window.addEventListener('resize', onResize);
+});
+onUnmounted(() => {
+  window.clearInterval(timer);
+  window.removeEventListener('resize', onResize);
+  charts.value.forEach((c) => c.dispose());
+});
+defineExpose({ refresh: fetchAll });
+</script>
+
+<style scoped>
+.chart {
+  height: 200px;
+}
+</style>
