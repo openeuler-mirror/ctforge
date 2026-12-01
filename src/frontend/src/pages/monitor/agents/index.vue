@@ -137,16 +137,7 @@
           <span class="discover-hint">等待 agent 连接</span>
         </t-space>
         <t-space v-else :size="8" break-line>
-          <!-- 终端是最高频动作，从下拉提为常驻按钮（离线禁用） -->
-          <t-button
-            v-if="perm.terminal"
-            size="small"
-            variant="outline"
-            theme="default"
-            :disabled="!row.online"
-            :title="row.online ? '打开远程终端' : '主机离线'"
-            @click.stop="goTerminal(row)"
-          >终端</t-button>
+          <!-- 终端入口统一收敛到主机详情页功能罗列，列表不再直达 -->
           <t-dropdown trigger="click" :options="opMenuOptions(row)" @click="(v: any) => onOpMenuClick(v, row)">
             <t-button size="small" variant="outline" theme="primary" @click.stop>
               操作 <t-icon name="chevron-down" size="12px" />
@@ -211,7 +202,6 @@
             <div class="expand-content">
               <t-space :size="4" :break-line="false">
                 <t-button size="small" variant="text" theme="primary" @click.stop="goDetail(row)">详情</t-button>
-                <t-button v-if="perm.terminal" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="goTerminal(row)">终端</t-button>
                 <t-button v-if="perm.files" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="goFiles(row)">文件</t-button>
                 <t-button v-if="perm.config" size="small" variant="text" theme="primary" :disabled="!row.online" title="主机离线" @click.stop="goConfig(row)">配置</t-button>
                 <t-button size="small" variant="text" theme="primary" @click.stop="onSetRemark(row)">备注</t-button>
@@ -257,9 +247,8 @@ import { getRole, hasPerm } from '@/utils/auth';
 
 const router = useRouter();
 const isAdmin = computed(() => getRole() === 'admin');
-// 行内操作权限点：终端/文件/配置+改IP/升级+卸载/删除（离线主机移除仅管理员）
+// 行内操作权限点：文件/配置+改IP/升级+卸载/删除（离线主机移除仅管理员）
 const perm = {
-  terminal: hasPerm('agent.terminal'),
   files: hasPerm('agent.file.view'),
   config: hasPerm('agent.file.edit'),
   upgrade: hasPerm('agent.upgrade'),
@@ -589,7 +578,6 @@ const onRowClick = (context: any) => {
   goDetail(context.row as Agent);
 };
 const goDetail = (row: Agent) => withAgent('/monitor/detail', row);
-const goTerminal = (row: Agent) => withAgent('/ops/terminal', row);
 const goFiles = (row: Agent) => withAgent('/ops/files', row);
 const goConfig = (row: Agent) => withAgent('/ops/config', row);
 
