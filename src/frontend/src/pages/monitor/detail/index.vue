@@ -82,6 +82,7 @@
         </template>
         <!-- 入侵检测/主机加固/自定义扫描：页内按需加载嵌入 -->
         <IntrusionApp v-else-if="view === 'intrusion'" :agent-id="query.agent" />
+        <SecurityApp v-else-if="view === 'security'" :agent-id="query.agent" />
         <HardeningApp v-else-if="view === 'hardening'" :agent-id="query.agent" />
         <ScanApp v-else-if="view === 'scan'" :agent-id="query.agent" />
         <!-- Agent 管理：远程升级/卸载 -->
@@ -125,6 +126,7 @@ const TerminalApp = defineAsyncComponent(() => import('../terminal/index.vue'));
 const FilesApp = defineAsyncComponent(() => import('../files/index.vue'));
 // 入侵检测/主机加固/自定义扫描页同样整页复用，按需加载
 const IntrusionApp = defineAsyncComponent(() => import('../ctforge/index.vue'));
+const SecurityApp = defineAsyncComponent(() => import('../security/index.vue'));
 const HardeningApp = defineAsyncComponent(() => import('../hardening/index.vue'));
 const ScanApp = defineAsyncComponent(() => import('../hardening/custom.vue'));
 
