@@ -45,3 +45,47 @@ func TestParseNVMeHealth(t *testing.T) {
 		t.Fatalf("bytes read mismatch: %d", h.BytesRead)
 	}
 }
+
+// mkATA 构造 SMART READ DATA 512B：30 条 12B 属性记录（偏移 2 起）。
+func mkATA() []byte {
+	b := make([]byte, 512)
+	// 属性 5 Reallocated_Sector_Ct raw=0、属性 9 POH=8870、
+	// 属性 197 Pending raw=3（应告警）、属性 199 CRC raw=0
+	put := func(idx, id int, val, worst byte, raw uint64) {
+		rec := b[2+idx*12 : 14+idx*12]
+		rec[0] = byte(id)
+		rec[1] = 0x33
+		rec[3] = val
+		rec[4] = worst
+		copy(rec[5:11], []byte{byte(raw), byte(raw >> 8), byte(raw >> 16), byte(raw >> 24), 0, 0})
+	}
+	put(0, 5, 100, 100, 0)
+	put(1, 9, 90, 90, 8870)
+	put(2, 197, 100, 100, 3)
+	put(3, 199, 200, 200, 0)
+	put(4, 194, 206, 206, 29)
+	return b
+}
+
+func TestParseATASmart(t *testing.T) {
+	attrs, err := ParseATASmart(mkATA())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[int]Attr{}
+	for _, a := range attrs {
+		byID[a.ID] = a
+	}
+	if a := byID[9]; a.Raw != 8870 || a.RawText != "8870 h" {
+		t.Fatalf("POH attr mismatch: %+v", a)
+	}
+	if a := byID[197]; !a.Warn || a.Raw != 3 {
+		t.Fatalf("pending sector should warn: %+v", a)
+	}
+	if a := byID[5]; a.Warn {
+		t.Fatalf("realloc 0 should not warn: %+v", a)
+	}
+	if a := byID[194]; a.RawText != "29 °C" {
+		t.Fatalf("temperature mismatch: %+v", a)
+	}
+}
