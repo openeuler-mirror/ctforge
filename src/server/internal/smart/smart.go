@@ -168,3 +168,65 @@ func ParseATAIdentify(b []byte) (*ATAIdentify, error) {
 	id.IsSSD = id.RotRate == 0 || id.RotRate == 1
 	return id, nil
 }
+
+// knownAtaName 常见 SMART 属性 id → 名称（未收录返回 Unknown_Attribute_N）。
+func knownAtaName(id int) string {
+	if n, ok := knownAtaAttrs[id]; ok {
+		return n
+	}
+	return fmt.Sprintf("Unknown_Attribute_%d", id)
+}
+
+var knownAtaAttrs = map[int]string{
+	1:   "Raw_Read_Error_Rate",
+	2:   "Throughput_Performance",
+	3:   "Spin_Up_Time",
+	4:   "Start_Stop_Count",
+	5:   "Reallocated_Sector_Ct",
+	6:   "Read_Channel_Margin",
+	7:   "Seek_Error_Rate",
+	8:   "Seek_Time_Performance",
+	9:   "Power_On_Hours",
+	10:  "Spin_Retry_Count",
+	11:  "Calibration_Retry_Count",
+	12:  "Power_Cycle_Count",
+	13:  "Read_Soft_Error_Rate",
+	22:  "Helium_Level",
+	100: "Unknown_Attribute_100",
+	170: "Available_Reserved_Space",
+	171: "Program_Fail_Count",
+	172: "Erase_Fail_Count",
+	173: "Wear_Leveling_Count",
+	174: "Unexpected_Power_Loss",
+	175: "Power_Loss_Protection_Failure",
+	176: "Erase_Fail_Count_Chip",
+	177: "Wear_Range_Delta",
+	181: "Program_Fail_Count_Total",
+	182: "Erase_Fail_Count_Total",
+	183: "Runtime_Bad_Block",
+	184: "End_to_End_Error",
+	187: "Reported_Uncorrect",
+	188: "Command_Timeout",
+	189: "High_Fly_Writes",
+	190: "Airflow_Temperature_Celsius",
+	191: "G_Sense_Error_Rate",
+	192: "Power_Off_Retract_Count",
+	193: "Load_Cycle_Count",
+	194: "Temperature_Celsius",
+	195: "Hardware_ECC_Recovered",
+	196: "Reallocated_Event_Count",
+	197: "Current_Pending_Sector",
+	198: "Offline_Uncorrectable",
+	199: "UDMA_CRC_Error_Count",
+	200: "Multi_Zone_Error_Rate",
+	201: "Soft_Read_Error_Rate",
+	202: "Data_Address_Mark_Error",
+	206: "Flying_Height",
+	231: "SSD_Life_Left",
+	232: "Endurance_Remaining",
+	233: "Media_Wearout_Indicator",
+	234: "Thermal_Throttle",
+	241: "Total_LBAs_Written",
+	242: "Total_LBAs_Read",
+	249: "NAND_Writes_1GiB",
+}
