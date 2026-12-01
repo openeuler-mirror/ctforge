@@ -3,8 +3,11 @@
     <t-card :bordered="false">
       <template #title>
         <t-space align="center" :size="12">
-          <span>自定义扫描</span>
-          <HostSelect v-model="currentAgent" width="360px" @change="onHostChange" />
+          <!-- 独立页可切换主机；嵌入详情页时主机已绑定，标题由功能视图头提供 -->
+          <template v-if="!props.agentId">
+            <span>自定义扫描</span>
+            <HostSelect v-model="currentAgent" width="360px" @change="onHostChange" />
+          </template>
         </t-space>
       </template>
       <template #actions>
@@ -90,7 +93,9 @@ import { SCAN_ITEMS } from './scan';
 import HostSelect from './HostSelect.vue';
 import ScanPanel from './ScanPanel.vue';
 
-const currentAgent = ref('');
+// 嵌入主机详情功能视图时由 agentId 指定目标主机（优先于手动选择）
+const props = defineProps<{ agentId?: string }>();
+const currentAgent = ref(props.agentId || '');
 const hostBrief = ref<AgentBrief | null>(null);
 const selectedIds = ref<string[]>([]);
 const scanVisible = ref(false);
