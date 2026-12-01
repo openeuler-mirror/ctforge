@@ -659,6 +659,26 @@ type DiskIODev struct {
 	UtilPct   float64 `json:"util_pct"`
 }
 
+// ---- 磁盘 SMART（agent 上报原始 base64，服务端解析为结构化健康数据） ----
+
+type DiskSmartRaw struct {
+	Name          string `json:"name"`
+	Device        string `json:"device"`
+	Model         string `json:"model,omitempty"`
+	Serial        string `json:"serial,omitempty"`
+	Firmware      string `json:"firmware,omitempty"`
+	SizeBytes     uint64 `json:"size_bytes"`
+	Rotational    int    `json:"rotational"`
+	Transport     string `json:"transport"`
+	MountOn       string `json:"mount_on,omitempty"`
+	SmartFormat   string `json:"smart_format,omitempty"`   // nvme_health / ata_smart / 空
+	SmartRaw      string `json:"smart_raw,omitempty"`      // base64(512B)
+	IdentifyRaw   string `json:"identify_raw,omitempty"`   // base64(512B)，ATA 专用
+	AtaStatusMid  int    `json:"ata_status_mid,omitempty"` // SMART RETURN STATUS LBA_MID
+	AtaStatusHigh int    `json:"ata_status_high,omitempty"`
+	SmartError    string `json:"smart_error,omitempty"`
+}
+
 // ---- Docker ----
 
 type DockerContainer struct {
