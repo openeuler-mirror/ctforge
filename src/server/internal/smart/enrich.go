@@ -2,6 +2,12 @@
 // 面向前端的统一健康视图：sysfs 基础信息 + SMART 解析 + 健康结论。
 package smart
 
+import (
+	"fmt"
+
+	"ctforge/server/internal/proto"
+)
+
 // DiskView 单盘健康视图（API 响应结构）。
 type DiskView struct {
 	Name       string `json:"name"`
@@ -23,6 +29,59 @@ type DiskView struct {
 	Health  Health  `json:"health"` // ok / warn / fail / unknown / unsupported
 	Reasons []string `json:"reasons,omitempty"`
 	Error   string   `json:"error,omitempty"` // 采集失败原因
+}
+
+func enrichNVMe(v *DiskView, d proto.DiskSmartRaw) {
+	raw, err := DecodeBase64(d.SmartRaw)
+	if err != nil {
+		v.Health = HealthUnknown
+		v.Reasons = append(v.Reasons, "SMART 数据解码失败")
+		return
+	}
+	h, err := ParseNVMeHealth(raw)
+	if err != nil {
+		v.Health = HealthUnknown
+		v.Reasons = append(v.Reasons, err.Error())
+		return
+	}
+	v.NVMe = h
+	v.Health = HealthOK
+
+	// 严重警告位（NVMe 1.x）：任一位置位即 fail
+	if h.CriticalWarning != 0 {
+		v.Health = HealthFail
+		if h.CriticalWarning&0x01 != 0 {
+			v.Reasons = append(v.Reasons, "可用备用空间已低于阈值")
+		}
+		if h.CriticalWarning&0x02 != 0 {
+			v.Reasons = append(v.Reasons, "复合温度超过临界值")
+		}
+		if h.CriticalWarning&0x04 != 0 {
+			v.Reasons = append(v.Reasons, "可靠性已降级（NVM 子系统）")
+		}
+		if h.CriticalWarning&0x08 != 0 {
+			v.Reasons = append(v.Reasons, "介质已置只读")
+		}
+		if h.CriticalWarning&0x10 != 0 {
+			v.Reasons = append(v.Reasons, "易失性内存备份设备失效")
+		}
+	}
+	if h.AvailableSpare > 0 && h.SpareThreshold > 0 && h.AvailableSpare < h.SpareThreshold {
+		v.Health = HealthFail
+		v.Reasons = append(v.Reasons, fmt.Sprintf("备用空间 %d%% 低于阈值 %d%%", h.AvailableSpare, h.SpareThreshold))
+	}
+	if h.MediaErrors > 0 || h.ErrLogEntries > 0 {
+		v.Health = downgrade(v.Health, HealthWarn)
+		v.Reasons = append(v.Reasons, fmt.Sprintf("介质错误 %d 次 / 错误日志 %d 条", h.MediaErrors, h.ErrLogEntries))
+	}
+	if h.PercentageUsed >= 90 {
+		v.Health = downgrade(v.Health, HealthWarn)
+		v.Reasons = append(v.Reasons, fmt.Sprintf("寿命已用 %d%%", h.PercentageUsed))
+	}
+	if len(v.Reasons) == 0 {
+		v.Reasons = append(v.Reasons, fmt.Sprintf("温度 %d°C，寿命已用 %d%%，备用空间 %d%%",
+			h.TemperatureC, h.PercentageUsed, h.AvailableSpare))
+	}
 }
 
 func unsupportedReason(transport string) string {
