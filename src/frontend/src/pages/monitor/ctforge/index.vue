@@ -3,8 +3,11 @@
     <t-card :bordered="false">
       <template #title>
         <t-space align="center">
-          <span>入侵检测</span>
-          <HostSelect v-model="currentAgent" width="360px" @change="onAgentChange" />
+          <!-- 独立页可切换主机；嵌入详情页时主机已绑定，标题由功能视图头提供 -->
+          <template v-if="!props.agentId">
+            <span>入侵检测</span>
+            <HostSelect v-model="currentAgent" width="360px" @change="onAgentChange" />
+          </template>
         </t-space>
       </template>
       <template #actions>
@@ -405,7 +408,9 @@ import RawCmdBox from './components/RawCmdBox.vue';
 import type { ModuleMeta } from '@/api/ctforge';
 
 // ---------- 主机选择 ----------
-const currentAgent = ref('');
+// 嵌入主机详情功能视图时由 agentId 指定目标主机（优先于默认第一台在线）
+const props = defineProps<{ agentId?: string }>();
+const currentAgent = ref(props.agentId || '');
 
 // ---------- 页签 ----------
 const tab = ref('modules');
@@ -683,6 +688,8 @@ function toLogRows(stdout: string): { text: string; level: string }[] {
 // ---------- 初始化目标主机 ----------
 // 万台级：不再全量拉取主机清单；仅取一台在线主机作默认选中，其余靠检索选择
 async function loadAgents() {
+  // 嵌入详情页时主机已由 agentId 绑定，无需默认选中
+  if (props.agentId) return;
   try {
     const list = await searchAgents('', 1);
     if (!currentAgent.value && list.length > 0) {
