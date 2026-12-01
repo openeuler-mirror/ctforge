@@ -303,3 +303,24 @@ static void extract_smart(ds_disk *d) {
     }
     /* virtio/usb/其他：无直读通道，smart_format 留空 */
 }
+
+/* ---- 挂载点（/proc/mounts 前缀匹配，取第一个） ---- */
+
+static void find_mount(const char *name, char *out, size_t outsz) {
+    out[0] = 0;
+    FILE *f = fopen("/proc/mounts", "r");
+    if (!f) return;
+    char dev[160], mnt[256], fst[64];
+    size_t nl = strlen(name);
+    while (fscanf(f, "%159s %255s %63s %*[^\n]\n", dev, mnt, fst) == 3) {
+        if (strncmp(dev, "/dev/", 5) != 0) continue;
+        const char *base = dev + 5;
+        if (strncmp(base, name, nl) != 0) continue;
+        char next = base[nl];
+        if (next == 0 || isdigit((unsigned char)next) || next == 'p') {
+            snprintf(out, outsz, "%s", mnt);
+            break;
+        }
+    }
+    fclose(f);
+}
