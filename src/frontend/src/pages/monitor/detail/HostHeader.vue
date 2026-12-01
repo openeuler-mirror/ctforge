@@ -28,7 +28,6 @@
         </div>
       </div>
       <div class="hero-actions">
-        <t-button v-if="canEditConfig" theme="warning" variant="outline" size="small" @click="emit('change-ip')">改IP</t-button>
         <t-button v-if="canUpgrade" theme="success" variant="outline" size="small" @click="emit('upgrade')">升级</t-button>
         <t-button v-if="canUpgrade" theme="danger" variant="outline" size="small" @click="emit('uninstall')">卸载</t-button>
         <t-button variant="outline" size="small" @click="emit('remark')">备注</t-button>
@@ -122,12 +121,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'refresh'): void;
   (e: 'remark'): void;
-  (e: 'change-ip'): void;
   (e: 'upgrade'): void;
   (e: 'uninstall'): void;
 }>();
 
-const canEditConfig = hasPerm('agent.file.edit');
 const canUpgrade = hasPerm('agent.upgrade');
 
 const hostName = computed(() =>
