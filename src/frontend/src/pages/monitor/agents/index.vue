@@ -76,11 +76,22 @@
       </template>
       <template #ip="{ row }">
         <t-tooltip :content="`连接来源 ${row.source_ip || '—'}（agent 自报 ${row.ip || '—'}）`">
-          <span class="mono">{{ row.ip || '-' }}</span>
+          <span
+            v-if="row.ip"
+            class="copy-cell mono"
+            title="点击复制"
+            @click.stop="copyText(row.ip, 'IP')"
+          >{{ row.ip }}<t-icon name="copy" size="12px" class="copy-icon" /></span>
+          <span v-else class="mono">-</span>
         </t-tooltip>
       </template>
       <template #machineid="{ row }">
-        <span v-if="row.machineid" class="mono machineid" :title="row.machineid" @click.stop="copyMachineid(row)">{{ shortMachineid(row) }}</span>
+        <span
+          v-if="row.machineid"
+          class="mono machineid copy-cell"
+          :title="row.machineid"
+          @click.stop="copyMachineid(row)"
+        >{{ shortMachineid(row) }}<t-icon name="copy" size="12px" class="copy-icon" /></span>
         <span v-else class="dim">-</span>
       </template>
       <template #online="{ row }">
@@ -772,6 +783,22 @@ onUnmounted(() => window.clearInterval(timer));
   user-select: none;
 }
 .machineid:hover {
+  color: var(--td-brand-color);
+}
+/* 可复制单元格：hover 才亮出复制图标，避免常态噪音 */
+.copy-cell {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.copy-icon {
+  color: var(--td-text-color-placeholder);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.copy-cell:hover .copy-icon {
+  opacity: 1;
   color: var(--td-brand-color);
 }
 .search-input {
