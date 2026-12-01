@@ -380,10 +380,27 @@ function copyMachineid(row: any) {
 /** 复制到剪贴板（展开面板/列内共用） */
 function copyText(text: string, label: string) {
   if (!text) return;
-  navigator.clipboard?.writeText(text).then(
-    () => MessagePlugin.success(`${label} 已复制`),
-    () => MessagePlugin.error('复制失败'),
-  );
+  // http 非安全上下文没有 navigator.clipboard，退化到隐藏 textarea 复制
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(
+      () => MessagePlugin.success(`${label} 已复制`),
+      () => fallbackCopy(text, label),
+    );
+  } else {
+    fallbackCopy(text, label);
+  }
+}
+
+function fallbackCopy(text: string, label: string) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(ta);
+  if (ok) MessagePlugin.success(`${label} 已复制`);
+  else MessagePlugin.error('复制失败');
 }
 
 /** 展开面板「网络」摘要：↓上行 ↑下行 · 连接数 */
