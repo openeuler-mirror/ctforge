@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/smtp"
 	"strings"
@@ -132,6 +133,11 @@ func (s *Sender) sendEmail(ch *Channel, msg *Message) error {
 }
 
 func encodeHeader(s string) string {
+	// 防头注入：CR/LF 绝不进邮件头。Subject 含 agent 上报的 hostname
+	// （经告警 title 流入），一个带回车的"主机名"即可走私任意邮件头。
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
 	// 简化：非 ASCII 用 RFC2047
 	ascii := true
 	for _, r := range s {
@@ -158,7 +164,8 @@ func htmlBody(msg *Message) string {
 <h2 style="color:%s;margin:0 0 8px">%s</h2>
 <div style="color:#666;font-size:12px;margin-bottom:12px">%s · 主机 %s</div>
 <pre style="background:#f5f5f5;padding:12px;border-radius:6px;white-space:pre-wrap">%s</pre>
-</div>`, color, msg.Title, msg.At.Format("2006-01-02 15:04:05"), msg.AgentID, msg.Content)
+</div>`, color, html.EscapeString(msg.Title), msg.At.Format("2006-01-02 15:04:05"),
+		html.EscapeString(msg.AgentID), html.EscapeString(msg.Content))
 }
 
 func (s *Sender) sendWebhook(ch *Channel, msg *Message) error {
