@@ -30,3 +30,40 @@
 
 #define DS_MAX_DISKS   32
 #define DS_BUF_SZ      (256 * 1024)
+
+/* ---- 小工具 ---- */
+
+static char *dsEsc(const char *s) {
+    if (!s) return strdup("");
+    size_t cap = strlen(s) * 2 + 2, n = 0;
+    char *out = malloc(cap);
+    if (!out) return strdup("");
+    for (const char *p = s; *p; p++) {
+        if (*p == '"' || *p == '\\') { out[n++] = '\\'; out[n++] = *p; }
+        else if (*p == '\n' || *p == '\t' || *p == '\r' || (unsigned char)*p < 0x20) out[n++] = ' ';
+        else out[n++] = *p;
+    }
+    out[n] = 0;
+    return out;
+}
+
+/* 读文件首行并去空白 */
+static void dsReadLine(const char *path, char *buf, size_t sz) {
+    buf[0] = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    if (!fgets(buf, (int)sz, f)) buf[0] = 0;
+    fclose(f);
+    size_t n = strlen(buf);
+    while (n && (buf[n-1] == '\n' || buf[n-1] == '\r' || buf[n-1] == ' ')) buf[--n] = 0;
+    /* 去头部空白 */
+    char *p = buf;
+    while (*p == ' ') p++;
+    if (p != buf) memmove(buf, p, strlen(p) + 1);
+}
+
+static unsigned long long dsReadULL(const char *path) {
+    char buf[64];
+    dsReadLine(path, buf, sizeof(buf));
+    return strtoull(buf, NULL, 0);
+}
