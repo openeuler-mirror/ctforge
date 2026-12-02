@@ -79,10 +79,7 @@
     <!-- Row1：统计卡片（5 张等宽；12 栅格无法整除，改用 flex） -->
     <div v-if="!firstLoad && agents.length" class="stat-row">
       <t-card v-for="c in statCards" :key="c.label" :bordered="false" class="stat-card">
-        <div class="stat-top">
-          <span class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</span>
-          <span v-if="c.ring != null" class="stat-ring" :style="{ '--ring-pct': c.ring, '--ring-color': c.color }"></span>
-        </div>
+        <div class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</div>
         <div class="stat-label">{{ c.label }}</div>
         <div class="stat-sub dim">{{ c.sub }}</div>
       </t-card>
@@ -329,7 +326,7 @@ const lastRefreshAbs = computed(() =>
   lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('YYYY-MM-DD HH:mm:ss') : '');
 
 // ---------- 统计卡 ----------
-type StatCard = { label: string; value: number | string; color: string; sub: string; ring?: number };
+type StatCard = { label: string; value: number | string; color: string; sub: string };
 const statCards = computed<StatCard[]>(() => {
   const o = ov.value || {};
   const online = o.online ?? agents.value.filter((a) => a.online && !a.discovered).length;
@@ -341,7 +338,7 @@ const statCards = computed<StatCard[]>(() => {
     { label: '在线', value: online, color: '#2BA471', sub: online + offline > 0 ? `占比 ${Math.round((online / (online + offline)) * 100)}%` : '-' },
     { label: '离线', value: offline, color: '#D9494B', sub: `累计离线 ${o.offline_total || 0} 次` },
     { label: '未恢复告警', value: alertsOpen.value, color: alertsOpen.value > 0 ? '#D9494B' : '#2BA471', sub: alertsOpen.value > 0 ? '需关注' : '一切正常' },
-    { label: '可用率', value: `${avail}%`, ring: avail, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入' },
+    { label: '可用率', value: `${avail}%`, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入' },
   ];
 });
 
@@ -635,31 +632,6 @@ onUnmounted(() => {
 }
 .refresh-select {
   width: 110px;
-}
-.stat-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 34px;
-}
-/* 可用率环形量表：与大数字同排，环内不放文字（百分比以大数字呈现） */
-.stat-ring {
-  --ring-pct: 0;
-  --ring-color: var(--td-brand-color);
-  position: relative;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: conic-gradient(var(--ring-color) calc(var(--ring-pct) * 1%), var(--td-bg-color-component) 0);
-  flex-shrink: 0;
-}
-.stat-ring::before {
-  content: '';
-  position: absolute;
-  inset: 4px;
-  border-radius: 50%;
-  background: var(--td-bg-color-container);
 }
 .empty-guide {
   padding: 26px 8px 10px;
