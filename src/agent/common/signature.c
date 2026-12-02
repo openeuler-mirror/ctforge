@@ -965,6 +965,24 @@ int do_verify_tail_sign_typed(char *input_file, enum payload_kind *kind_out)
 		return 1;
 	}
 
+	/* an elf payload must be an executable image: the backend
+	 * execve()s the verified memfd, so a relocatable object
+	 * (a .ko or a raw .o re-signed with the elf type byte) would
+	 * pass the signature gate and then die at exec
+	 */
+	if (kind == PAYLOAD_KIND_ELF) {
+		uint16_t e_type;
+
+		memcpy(&e_type, (const char *)file_content + 16,
+		       sizeof(e_type));
+		if (e_type != 2 /* ET_EXEC */ && e_type != 3 /* ET_DYN */) {
+			pr_err("File %s is not an executable elf image (e_type %u)",
+			       input_file, e_type);
+			free(file_content);
+			return 1;
+		}
+	}
+
 	/* validate sign_len to prevent an out-of-bounds read */
 	if (head->sign_len == 0 || head->sign_len > sizeof(head->sign)) {
 		pr_err("invalid signature length %u in %s",
