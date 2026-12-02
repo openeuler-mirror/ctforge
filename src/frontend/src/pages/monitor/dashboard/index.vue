@@ -59,13 +59,11 @@
 
     <!-- 首屏骨架屏：镜像真实布局，避免内容突兀弹入 -->
     <div v-if="firstLoad" class="dash-skeleton">
-      <t-row :gutter="12">
-        <t-col v-for="i in 6" :key="`sk-stat-${i}`" :span="2">
-          <t-card :bordered="false">
-            <t-skeleton :row-col="[{ width: '55%', height: '30px' }, { width: '70%' }]" animation="gradient" />
-          </t-card>
-        </t-col>
-      </t-row>
+      <div class="stat-row">
+        <t-card v-for="i in 5" :key="`sk-stat-${i}`" :bordered="false" class="stat-card">
+          <t-skeleton :row-col="[{ width: '55%', height: '30px' }, { width: '70%' }]" animation="gradient" />
+        </t-card>
+      </div>
       <t-row :gutter="12" style="margin-top: 12px">
         <t-col v-for="i in 4" :key="`sk-res-${i}`" :span="3">
           <t-card :bordered="false">
@@ -78,21 +76,19 @@
       </t-card>
     </div>
 
-    <!-- Row1：统计卡片 -->
-    <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
-      <t-col v-for="c in statCards" :key="c.label" :span="2">
-        <t-card :bordered="false" class="stat-card">
-          <div v-if="c.ring != null" class="stat-ring-wrap">
-            <div class="stat-ring" :style="{ '--ring-pct': c.ring, '--ring-color': c.color }">
-              <span class="stat-ring-num" :style="{ color: c.color }">{{ displayValue(c) }}</span>
-            </div>
+    <!-- Row1：统计卡片（5 张等宽；12 栅格无法整除，改用 flex） -->
+    <div v-if="!firstLoad && agents.length" class="stat-row">
+      <t-card v-for="c in statCards" :key="c.label" :bordered="false" class="stat-card">
+        <div v-if="c.ring != null" class="stat-ring-wrap">
+          <div class="stat-ring" :style="{ '--ring-pct': c.ring, '--ring-color': c.color }">
+            <span class="stat-ring-num" :style="{ color: c.color }">{{ displayValue(c) }}</span>
           </div>
-          <div v-else class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</div>
-          <div class="stat-label">{{ c.label }}</div>
-          <div class="stat-sub dim">{{ c.sub }}</div>
-        </t-card>
-      </t-col>
-    </t-row>
+        </div>
+        <div v-else class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</div>
+        <div class="stat-label">{{ c.label }}</div>
+        <div class="stat-sub dim">{{ c.sub }}</div>
+      </t-card>
+    </div>
 
     <!-- 未恢复告警明细：数据已在手，此前统计卡只给计数；行可点进主机详情 -->
     <t-card v-if="!firstLoad && alertsList.length" :bordered="false" class="alert-panel" style="margin-top: 12px">
@@ -346,7 +342,6 @@ const statCards = computed<StatCard[]>(() => {
     { label: '主机总数', value: agents.value.length, color: 'var(--td-brand-color)', sub: `已接入 ${agents.value.length - pending} 台` },
     { label: '在线', value: online, color: '#2BA471', sub: online + offline > 0 ? `占比 ${Math.round((online / (online + offline)) * 100)}%` : '-' },
     { label: '离线', value: offline, color: '#D9494B', sub: `累计离线 ${o.offline_total || 0} 次` },
-    { label: '待接入', value: pending, color: '#E37318', sub: pending ? '等待 agent 连接' : '无待接入' },
     { label: '未恢复告警', value: alertsOpen.value, color: alertsOpen.value > 0 ? '#D9494B' : '#2BA471', sub: alertsOpen.value > 0 ? '需关注' : '一切正常' },
     { label: '可用率', value: `${avail}%`, ring: avail, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入' },
   ];
@@ -740,6 +735,15 @@ onUnmounted(() => {
     opacity: 1;
     transform: none;
   }
+}
+.stat-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+.stat-row .stat-card {
+  flex: 1;
+  min-width: 0;
 }
 .stat-card :global(.t-card__body) {
   padding: 14px 18px;
