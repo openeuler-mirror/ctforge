@@ -35,6 +35,29 @@
                   <div class="ds-tile"><span class="ds-k">错误日志</span><b>{{ row.nvme.err_log_entries }}</b></div>
                 </div>
               </template>
+              <!-- ATA SMART 属性表 -->
+              <template v-if="row.ata_attrs?.length">
+                <div class="ds-sub">SMART 属性</div>
+                <t-table :data="row.ata_attrs" :columns="attrColumns" row-key="id" size="small" hover>
+                  <template #value="{ row: a }"><span :style="{ color: a.warn ? '#D9494B' : 'inherit' }">{{ a.value }}</span></template>
+                  <template #raw="{ row: a }">{{ a.raw_text || a.raw }}</template>
+                  <template #status="{ row: a }">
+                    <t-tag v-if="a.warn" theme="danger" variant="light" size="small">告警</t-tag>
+                    <t-tag v-else theme="success" variant="light" size="small">正常</t-tag>
+                  </template>
+                </t-table>
+              </template>
+              <!-- 基础信息 -->
+              <div class="ds-kvs">
+                <div class="ds-kv"><span>序列号</span><b class="mono">{{ row.serial || '-' }}</b></div>
+                <div class="ds-kv"><span>固件</span><b>{{ row.firmware || '-' }}</b></div>
+                <div class="ds-kv"><span>挂载点</span><b>{{ row.mount_on || '-' }}</b></div>
+                <div class="ds-kv" v-if="row.ata_threshold">
+                  <span>阈值自检</span>
+                  <b>
+                    <t-tag v-if="row.ata_threshold === 'passed'" theme="success" variant="light" size="small">通过</t-tag>
+                    <t-tag v-else theme="danger" variant="light" size="small">已超出</t-tag>
+                  </b>
                 </div>
               </div>
             </div>
@@ -145,18 +168,3 @@ async function fetchDisks(): Promise<void> {
 
 watch(() => props.agentId, () => { void fetchDisks(); }, { immediate: true });
 </script>
-
-<style scoped>
-.ds-expand { padding: 8px 4px; }
-.ds-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.ds-sub { font-size: 12px; font-weight: 600; color: var(--td-text-color-secondary); margin: 10px 0 6px; }
-.ds-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
-.ds-tile { border: 1px solid var(--td-component-border); border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
-.ds-tile .ds-k { font-size: 11px; color: var(--td-text-color-placeholder); }
-.ds-tile b { font-size: 14px; }
-.ds-kvs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 24px; margin-top: 8px; }
-.ds-kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12px; align-items: center; gap: 8px; border-bottom: 1px dashed var(--td-component-border); }
-.ds-kv span { color: var(--td-text-color-secondary); flex-shrink: 0; }
-.ds-kv b { color: var(--td-text-color-primary); text-align: right; word-break: break-all; }
-.mono { font-family: 'SF Mono', Consolas, monospace; font-size: 12px; }
-</style>
