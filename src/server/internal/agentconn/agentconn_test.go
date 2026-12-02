@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net"
 	"testing"
+	"time"
 
 	"ctforge/server/internal/proto"
 	"ctforge/server/internal/store"
@@ -294,4 +295,113 @@ func TestHandshakeAgentIDFallbackMachineID(t *testing.T) {
 	if a, ok := st.GetAgent("mid-fallback"); !ok || a.MachineID != "mid-fallback" {
 		t.Fatalf("记录应按 machineid 键落库: %+v", a)
 	}
+}
+
+// TestReconnectOldConnDoesNotFlapOffline 同一 agentID 重连：
+// 新连接注册会关闭旧连接，旧连接的清理 defer 若无条件执行
+// SetOnline(false)/OnOffline，会与新版 SetOnline(true) 竞速——
+// 刚重连的主机被旧清理打回离线，并误记一条假离线事件
+// （OfflineCount 虚增、history 挂账直到下次重连才闭合）。
+// 旧连接被顶替后必须静默退场：不动在线状态、不发离线回调。
+func TestReconnectOldConnDoesNotFlapOffline(t *testing.T) {
+	st := store.New(t.TempDir())
+	srv := NewServer(st, "")
+	srv.SetIdentity("srv-recon", "test", "127.0.0.1", 9000)
+	srv.SetSettings(store.NewSettings(""))
+
+	offlineCh := make(chan string, 4)
+	srv.OnOffline = func(agentID string) {
+		offlineCh <- agentID
+	}
+	done := make(chan struct{})
+
+	// Register 路径要求预先批准（ResolveApproval 必须返回 approved，
+	// 否则服务端只回 pending_approval 不建立会话）
+	st.Register(&store.Agent{
+		AgentID: "recon-1", MachineID: "mid-recon",
+		Approval: "approved", BoundServerID: "srv-recon",
+	})
+
+	// 连接 A：注册并保持
+	clientA, serverA := net.Pipe()
+	defer clientA.Close()
+	go func() {
+		srv.Handle(serverA)
+		serverA.Close()
+		close(done)
+	}()
+	regA := &proto.Message{ID: "reg-1", Type: proto.MsgRegister,
+		Payload: proto.MustPayload(proto.RegisterPayload{AgentID: "recon-1", Hostname: "h1", IP: "10.0.0.1"})}
+	if err := proto.Encode(clientA, regA); err != nil {
+		t.Fatalf("encode register A: %v", err)
+	}
+	if ack, err := proto.Decode(clientA); err != nil || ack.Type != proto.MsgAck {
+		t.Fatalf("register A 未确认: %v %v", ack, err)
+	}
+
+	// 等 A 的会话进入读循环后再重连（确保 dispatch 侧已就绪）
+	time.Sleep(50 * time.Millisecond)
+
+	// 连接 B：同一 agentID 重连 → 服务端关闭 A
+	clientB, serverB := net.Pipe()
+	defer clientB.Close()
+	go func() {
+		srv.Handle(serverB)
+		serverB.Close()
+	}()
+	regB := &proto.Message{ID: "reg-2", Type: proto.MsgRegister,
+		Payload: proto.MustPayload(proto.RegisterPayload{AgentID: "recon-1", Hostname: "h1", IP: "10.0.0.1"})}
+	if err := proto.Encode(clientB, regB); err != nil {
+		t.Fatalf("encode register B: %v", err)
+	}
+	if ack, err := proto.Decode(clientB); err != nil || ack.Type != proto.MsgAck {
+		t.Fatalf("register B 未确认: %v %v", ack, err)
+	}
+
+	// A 被关闭后其清理 defer 执行完：等它跑完再断言
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("旧连接清理超时未完成")
+	}
+
+	// B 仍在会话中：主机必须保持在线，且旧连接退场不得触发离线副作用
+	if a, ok := st.GetAgent("recon-1"); !ok || !a.Online {
+		t.Fatalf("重连后主机应保持在线（旧连接清理误置离线）: %+v", a)
+	}
+	select {
+	case id := <-offlineCh:
+		t.Fatalf("旧连接被顶替仍触发了 OnOffline 回调（误报离线告警）: %s", id)
+	default:
+	}
+
+	// B 正常断开：这才是一次真正的离线
+	clientB.Close()
+	select {
+	case id := <-offlineCh:
+		if id != "recon-1" {
+			t.Fatalf("OnOffline 回调的 agentID 应为 recon-1，实际 %s", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("真正断开后未触发 OnOffline（离线告警丢失）")
+	}
+	waitFor(t, 2*time.Second, func() bool {
+		if a, ok := st.GetAgent("recon-1"); ok {
+			return !a.Online
+		}
+		return false
+	})
+}
+
+// waitFor 轮询等待条件成立（超时 t.Fatal）
+func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("等待条件超时")
 }
