@@ -25,7 +25,8 @@ var methods map[string]methodFunc
 
 func init() {
 	methods = map[string]methodFunc{
-		"help": methodHelp,
+		"help":   methodHelp,
+		"config": methodConfig,
 	}
 }
 
@@ -54,7 +55,8 @@ func methodHelp(args string) (int, interface{}) {
 
 // methodDocs holds one-line usage hints for the help listing.
 var methodDocs = map[string]string{
-	"help": "- list the available methods",
+	"help":   "- list the available methods",
+	"config": "[key=value] - report or change runtime settings",
 }
 
 // dispatch runs one decoded request; unknown methods answer with

@@ -40,6 +40,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 )
 
 func main() {
@@ -47,24 +48,36 @@ func main() {
 	maxLine := flag.Int("max-line", 4096, "listener line cap in bytes")
 	flag.Parse()
 
-	fmt.Fprintf(os.Stderr, "gosample: starting (listen=%q max-line=%d args=%v)\n",
-		*listen, *maxLine, flag.Args())
+	// flags are defaults; key=value load arguments override them
+	cfg.Listen = *listen
+	cfg.MaxLine = *maxLine
 
-	// kmod-style key=value arguments, as assembled by the insmod
-	// grammar; flag-style options above are the ergonomic form
+	fmt.Fprintf(os.Stderr, "gosample: starting (listen=%q max-line=%d args=%v)\n",
+		cfg.Listen, cfg.MaxLine, flag.Args())
+
+	// kmod-style key=value load arguments, as assembled by the
+	// insmod grammar; flag-style options above are the ergonomic
+	// form and act as defaults the key=value form overrides
 	for _, a := range flag.Args() {
-		fmt.Fprintf(os.Stderr, "gosample: load argument %q (key=value form lands with the config method)\n", a)
+		k, v, ok := strings.Cut(a, "=")
+		if !ok {
+			fmt.Fprintf(os.Stderr, "gosample: load argument %q ignored (want key=value)\n", a)
+			continue
+		}
+		if err := cfg.seed(k, v); err != nil {
+			fmt.Fprintf(os.Stderr, "gosample: load argument %q rejected: %v\n", a, err)
+			os.Exit(1)
+		}
+		fmt.Fprintf(os.Stderr, "gosample: config %s=%s\n", k, v)
 	}
 
 	// ready handshake: ctforged holds the insmod until this line
 	// arrives (or the load times out), so send it once the flags
-	// are parsed and the startup diagnostics are out; the methods
-	// and the listener are lazy - readiness means the stdin loop
-	// below is about to run, not that every subsystem is hot
-	writeNotify("ready", map[string]interface{}{
-		"listen":   *listen,
-		"max-line": *maxLine,
-	})
+	// and load arguments are parsed and the startup diagnostics
+	// are out; the methods and the listener are lazy - readiness
+	// means the stdin loop below is about to run, not that every
+	// subsystem is hot
+	writeNotify("ready", cfg.snapshot())
 
 	// stdin: one request per line; a type 0 envelope asks for a
 	// method, anything else is logged and skipped (the daemon
