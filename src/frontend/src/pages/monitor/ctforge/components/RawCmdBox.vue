@@ -103,7 +103,7 @@ async function run() {
     const code = (res as { code?: number })?.code;
     const msg = (res as { msg?: string })?.msg || '';
     if (typeof code === 'number' && code !== 0) {
-      MessagePlugin.error(msg || 'ctforged 返回错误');
+      MessagePlugin.error(msg || 'CTForge 返回错误');
     } else {
       MessagePlugin.success(msg || '执行成功');
       emit('changed');
