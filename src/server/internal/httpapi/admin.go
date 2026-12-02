@@ -298,6 +298,12 @@ func (s *Server) handleDeployConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.deploy != nil {
+			// 保存的 server_host 以最高优先级流入之后所有生成的安装脚本
+			// （含公开 curl|sh 端点）——在信任边界上白名单校验，空串=恢复自动检测
+			if body.ServerHost != "" && !deploy.ValidHost(body.ServerHost) {
+				fail(w, http.StatusBadRequest, 40002, "invalid server_host")
+				return
+			}
 			s.deploy.ServerHost = body.ServerHost
 			s.saveDeployConfig()
 			s.auth.AddAudit(sess.Username, "deploy_config", "server_host", clientIP(r), true, body.ServerHost)
