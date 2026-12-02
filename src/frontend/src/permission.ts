@@ -51,9 +51,11 @@ router.beforeEach(async (to, from, next) => {
     return;
   }
 
-  // 功能权限点校验：直接输 URL 访问无权限页面 → 403（菜单隐藏只是第一道防线）
-  const needPerm = (to.meta?.perm as string | undefined) ?? null;
-  if (needPerm && !hasPerm(needPerm)) {
+  // 功能权限点校验：直接输 URL 访问无权限页面 → 403（菜单隐藏只是第一道防线）。
+  // meta.perm 支持单权限点或数组（数组 = 任一命中即可通过）
+  const rawPerm: string | string[] | undefined = to.meta?.perm;
+  const needPerms = Array.isArray(rawPerm) ? rawPerm : rawPerm ? [rawPerm] : [];
+  if (needPerms.length && !needPerms.some((p) => hasPerm(p))) {
     next({ path: '/result/403', replace: true });
     NProgress.done();
     return;

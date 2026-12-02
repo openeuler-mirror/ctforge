@@ -125,10 +125,11 @@ export function filterMenuByPerms(routes: any[]): any[] {
   const walk = (list: any[]): any[] => {
     const out: any[] = [];
     for (const r of list) {
-      const need: string | undefined = r.meta?.perm;
+      const need: string | string[] | undefined = r.meta?.perm;
       const needRole: string[] | undefined = r.meta?.roles;
-      // 权限点过滤
-      if (!isSuper && need && !perms.includes(need)) continue;
+      // 权限点过滤（数组 = 任一命中即可见）
+      const needList = Array.isArray(need) ? need : need ? [need] : [];
+      if (!isSuper && needList.length && !needList.some((p) => perms.includes(p))) continue;
       // 角色过滤（meta.roles）
       if (needRole && !needRole.includes(role)) continue;
       const cp = { ...r, children: r.children ? walk(r.children) : [] };
