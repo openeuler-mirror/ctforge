@@ -236,6 +236,10 @@ func (s *Server) routes() {
 	// AI
 	s.mux.HandleFunc("/api/ai/config", s.withAuth(auth.RoleAdmin, s.handleAIConfig))
 
+	// 安全中心（全局）：态势聚合 / 全量复检
+	s.mux.HandleFunc("/api/security/posture", s.withAuth(auth.RoleViewer, s.handleSecurityPosture))
+	s.mux.HandleFunc("/api/security/baseline/refresh", s.withAuth(auth.RoleOperator, s.handleBaselineRefresh))
+
 	// 统计
 	s.mux.HandleFunc("/api/stats/overview", s.withAuth(auth.RoleViewer, s.handleStatsOverview))
 	s.mux.HandleFunc("/api/stats/agents", s.withAuth(auth.RoleViewer, s.handleStatsAgents))
