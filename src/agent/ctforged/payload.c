@@ -248,6 +248,7 @@ json_object *payload_err_json(const char *msg)
 static const struct payload_backend *const payload_backends[] = {
 	&ebpf_backend,
 	&kmod_backend,
+	&elf_backend,
 	NULL
 };
 
