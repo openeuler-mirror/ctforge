@@ -333,6 +333,16 @@ func (s *Server) handleHistoryStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	since := time.Now().Add(-time.Duration(hours) * time.Hour).UnixMilli()
+	// 聚合查询（agent_id 为空，跨全量主机）必须按可见集合隔离：
+	// 非 admin 只统计可见主机。事件列表（handleHistory）此前已按
+	// visibleAgentSet 过滤，而统计路径无任何可见性过滤——不可见主机
+	// 的上下线次数/离线时长/延迟会泄进受限用户的聚合结果。
+	if agentID == "" {
+		if set := s.visibleAgentSet(sess); set != nil {
+			ok(w, s.hist.StatsVisible("", set, since))
+			return
+		}
+	}
 	ok(w, s.hist.Stats(agentID, since))
 }
 

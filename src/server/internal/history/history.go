@@ -162,6 +162,15 @@ func (m *Manager) List(agentID string, limit int) []*Event {
 
 // Stats 统计指定时间段内上下线次数、平均离线时长、平均延迟
 func (m *Manager) Stats(agentID string, sinceMs int64) map[string]any {
+	return m.StatsVisible(agentID, nil, sinceMs)
+}
+
+// StatsVisible 同 Stats，但只统计 allowed 集合内的主机
+// （allowed=nil 表示全部——admin / 授权 scope.all / 指定单台时不需要）。
+// 聚合型查询（agentID 为空跨全量主机）必须传会话可见集合：
+// httpapi.handleHistoryStats 的空参路径按 visibleAgentSet 隔离，
+// 否则受限用户会读到不可见主机的上下线/离线时长/延迟统计。
+func (m *Manager) StatsVisible(agentID string, allowed map[string]bool, sinceMs int64) map[string]any {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var online, offline int
@@ -170,6 +179,9 @@ func (m *Manager) Stats(agentID string, sinceMs int64) map[string]any {
 	var latencyCnt int
 	for _, e := range m.events {
 		if agentID != "" && e.AgentID != agentID {
+			continue
+		}
+		if allowed != nil && !allowed[e.AgentID] {
 			continue
 		}
 		if e.At < sinceMs {
