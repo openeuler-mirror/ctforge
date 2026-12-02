@@ -74,6 +74,11 @@
 /* 登录 / 重启日志 */
 #define MSG_LOGIN_LOG       "login_log"
 #define MSG_REBOOT_LOG      "reboot_log"
+/* 认证 / 内核 / 定时任务 / 软件包日志 */
+#define MSG_AUTH_LOG        "auth_log"
+#define MSG_KERNEL_LOG      "kernel_log"
+#define MSG_CRON_LOG        "cron_log"
+#define MSG_PKG_LOG         "pkg_log"
 /* Docker 管理 */
 #define MSG_DOCKER_LIST     "docker_list"
 #define MSG_DOCKER_ACTION   "docker_action"
@@ -293,6 +298,12 @@ char *ctc_disk_smart_json(void);
 /* 登录 / 重启日志（wtmp/btmp/procfs 自研解析） */
 char *ctc_login_log_json(void);
 char *ctc_reboot_log_json(void);
+
+/* 认证 / 内核 / 定时任务 / 软件包日志（文本日志结构化解析） */
+char *ctc_auth_log_json(void);
+char *ctc_kernel_log_json(void);
+char *ctc_cron_log_json(void);
+char *ctc_pkg_log_json(void);
 
 /* 端口转发：服务端要求把本机某端口流量转发到服务端 */
 int  ctc_pf_open(int sock, const char *forward_id, const char *target_host, int target_port,
