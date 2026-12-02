@@ -195,6 +195,35 @@ static int libvirt_domain_ok(const char *name)
 	return 1;
 }
 
+/*
+ * lstrip 行首空白：virsh 表格数据行带 1-2 个前导空格（Id/Type
+ * 列右对齐缩进），不剥离则首字符判定全部失配。
+ */
+static char *lstrip(char *s)
+{
+	while (*s == ' ' || *s == '\t')
+		s++;
+	return s;
+}
+
+/*
+ * is_table_rule - virsh 表格分隔线（全 '-'，>=4 字符）。
+ * virsh 表格结构固定：表头行 → 分隔线 → 数据行。见到分隔线即
+ * 进入数据区——表头的列名行（Type/Device/... 字母开头）与数据
+ * 行同形，靠 phase 门控排除，不靠猜列名。
+ */
+static int is_table_rule(const char *s)
+{
+	size_t n = 0;
+
+	if (strlen(s) < 4 || s[0] != '-')
+		return 0;
+	for (const char *p = s; *p; p++, n++)
+		if (*p != '-')
+			return 0;
+	return n >= 4;
+}
+
 /* 拼一个 JSON 错误对象（err 已是可嵌入 JSON 的安全文本） */
 static char *libvirt_err(const char *msg)
 {
@@ -211,8 +240,11 @@ static char *libvirt_err(const char *msg)
 /*
  * ctc_libvirt_list_json - 枚举全部虚机（含已关机的）。
  *
- * 一次 `virsh list --all` 表格解析：域名规范不含空格，数据行
- * 以 >=2 连续空格分列是稳定的——[Id, Name, State...]，State 可
+ * 一次 `virsh list --all` 表格解析：virsh 表格结构固定为
+ * 表头 → 全 '-' 分隔线 → 数据行，见到分隔线即进入数据区（表头
+ * 列名行与数据行同形，靠 phase 门控排除）；数据行另有 1-2 个
+ * 前导空格缩进，先剥离再判定。域名规范不含空格，数据行以
+ * >=2 连续空格分列是稳定的——[Id, Name, State...]，State 可
  * 含一个空格（shut off / in shutdown / pmsuspended）。
  *
  * 输出：{"ok":true,"libvirt":true,"domains":[
@@ -266,6 +298,7 @@ char *ctc_libvirt_list_json(void)
 	lb_put(&res, "{\"ok\":true,\"libvirt\":true,\"domains\":[");
 
 	int ndomains = 0;
+	int in_data = 0;
 	for (char *p = out; *p; ) {
 		char *nl = strchr(p, '\n');
 		size_t len = nl ? (size_t)(nl - p) : strlen(p);
@@ -275,37 +308,44 @@ char *ctc_libvirt_list_json(void)
 			len = sizeof(line) - 1;
 		memcpy(line, p, len);
 		line[len] = 0;
-		/* 去尾部空白 */
+		/* 去尾部空白；行首 1-2 个空格是 virsh 表格缩进 */
 		while (len && (line[len - 1] == '\r' || line[len - 1] == ' '))
 			line[--len] = 0;
+		char *cols = lstrip(line);
 
-		/* 数据行特征：Id 列为数字或 '-'，且至少三列 */
-		if (len && (isdigit((unsigned char)line[0]) || line[0] == '-')) {
-			/* 三段切分：id / name / state（state 允许内嵌空格） */
-			char *c1 = strstr(line, "  ");
-			if (c1) {
-				*c1 = 0;
-				char *name = c1 + 2;
-				while (*name == ' ')
-					name++;
-				char *c2 = strstr(name, "  ");
-				if (c2 && *name) {
-					*c2 = 0;
-					char *state = c2 + 2;
-					while (*state == ' ')
-						state++;
-					if (*state) {
-						char *ename = ljesc(name);
-						char *estate = ljesc(state);
-						lb_put(&res,
-						       "%s{\"name\":\"%s\",\"id\":\"%s\",\"state\":\"%s\"}",
-						       ndomains ? "," : "",
-						       ename ? ename : "",
-						       line,
-						       estate ? estate : "");
-						free(ename);
-						free(estate);
-						ndomains++;
+		if (!in_data) {
+			/* 表头之后是全 '-' 分隔线；数据区从分隔线之后开始 */
+			if (is_table_rule(cols))
+				in_data = 1;
+		} else if (*cols) {
+			/* 数据行：Id 列为数字或 '-'（关机域） */
+			if (isdigit((unsigned char)cols[0]) || cols[0] == '-') {
+				/* 三段切分：id / name / state（state 允许内嵌空格） */
+				char *c1 = strstr(cols, "  ");
+				if (c1) {
+					*c1 = 0;
+					char *name = c1 + 2;
+					while (*name == ' ')
+						name++;
+					char *c2 = strstr(name, "  ");
+					if (c2 && *name) {
+						*c2 = 0;
+						char *state = c2 + 2;
+						while (*state == ' ')
+							state++;
+						if (*state) {
+							char *ename = ljesc(name);
+							char *estate = ljesc(state);
+							lb_put(&res,
+							       "%s{\"name\":\"%s\",\"id\":\"%s\",\"state\":\"%s\"}",
+							       ndomains ? "," : "",
+							       ename ? ename : "",
+							       cols,
+							       estate ? estate : "");
+							free(ename);
+							free(estate);
+							ndomains++;
+						}
 					}
 				}
 			}
@@ -373,9 +413,11 @@ static int dominfo_bool(const char *out, const char *key)
  * 三次 virsh 调用合并：dominfo（身份/状态/资源/开机自启）、
  * domblklist --details（磁盘卷）、domiflist（网卡）。
  *
- * 磁盘 Source 列是路径、可能含空格，因此前三列按空白切、
- * 剩余整段作为 source；网卡四列均不含空格，按空白切分。
- * 任一次调用失败视为整体失败（错误输出片段透传）。
+ * 表格均按「表头 → 分隔线 → 数据行」结构门控解析，数据行先
+ * 剥离行首缩进。磁盘 Source 列是路径、可能含空格，因此前三列
+ * 按空白切、剩余整段作为 source；网卡实际为 5 列（Interface 列
+ * 常为 '-' 在前），取 Type/Source/Model/MAC 并以 MAC 含 ':' 作
+ * 轻校验。任一次调用失败视为整体失败（错误输出片段透传）。
  */
 char *ctc_libvirt_info_json(const char *domain)
 {
@@ -480,8 +522,10 @@ char *ctc_libvirt_info_json(const char *domain)
 	       dominfo_bool(info_out, "Autostart") ? "true" : "false",
 	       dominfo_bool(info_out, "Persistent") ? "true" : "false");
 
-	/* 磁盘：Type Device Target Source(路径,可含空格→剩余整段) */
+	/* 磁盘：Type Device Target Source(路径,可含空格→剩余整段)。
+	 * 数据区从分隔线之后开始；行首缩进剥离。 */
 	int ndisk = 0;
+	int in_data = 0;
 	if (blk_out) {
 		for (char *p = blk_out; *p; ) {
 			char *nl = strchr(p, '\n');
@@ -494,10 +538,14 @@ char *ctc_libvirt_info_json(const char *domain)
 			line[len] = 0;
 			while (len && (line[len - 1] == '\r' || line[len - 1] == ' '))
 				line[--len] = 0;
+			char *cols = lstrip(line);
 
-			/* 数据行：以字母开头且至少 4 个字段 */
-			if (len && isalpha((unsigned char)line[0])) {
-				char *sp1 = strchr(line, ' ');
+			if (!in_data) {
+				if (is_table_rule(cols))
+					in_data = 1;
+			} else if (*cols && isalpha((unsigned char)cols[0])) {
+				/* 前三列按空白切，source 为剩余整段（路径可含空格） */
+				char *sp1 = strchr(cols, ' ');
 				if (sp1) {
 					*sp1 = 0;
 					char *dev = sp1 + 1;
@@ -516,7 +564,7 @@ char *ctc_libvirt_info_json(const char *domain)
 							while (*src == ' ')
 								src++;
 							if (*src && *dev && *tgt) {
-								char *etype = ljesc(line);
+								char *etype = ljesc(cols);
 								char *edev = ljesc(dev);
 								char *etgt = ljesc(tgt);
 								char *esrc = ljesc(src);
@@ -541,9 +589,11 @@ char *ctc_libvirt_info_json(const char *domain)
 		}
 	}
 
-	/* 网卡：Type Source Model MAC（四列均无空格） */
+	/* 网卡：Interface Type Source Model MAC（5 列，Interface 常
+	 * 为 '-'）。数据区门控 + 行首缩进剥离；MAC 列含 ':' 作轻校验。 */
 	lb_put(&b, "],\"ifaces\":[");
 	int nif = 0;
+	in_data = 0;
 	if (if_out) {
 		for (char *p = if_out; *p; ) {
 			char *nl = strchr(p, '\n');
@@ -556,14 +606,15 @@ char *ctc_libvirt_info_json(const char *domain)
 			line[len] = 0;
 			while (len && (line[len - 1] == '\r' || line[len - 1] == ' '))
 				line[--len] = 0;
+			char *cols = lstrip(line);
 
-			/* 数据行特征：MAC 地址列以十六进制对开头难以稳定判定，
-			 * 改判行内含 "  " 且首列为字母（network/bridge/direct） */
-			if (len && isalpha((unsigned char)line[0]) &&
-			    strstr(line, "  ")) {
+			if (!in_data) {
+				if (is_table_rule(cols))
+					in_data = 1;
+			} else if (*cols) {
 				char *fields[8];
 				int nf = 0;
-				char *q = line;
+				char *q = cols;
 				while (*q && nf < 8) {
 					while (*q == ' ')
 						q++;
@@ -575,11 +626,12 @@ char *ctc_libvirt_info_json(const char *domain)
 					if (*q)
 						*q++ = 0;
 				}
-				if (nf >= 4) {
-					char *et = ljesc(fields[0]);
-					char *esrc = ljesc(fields[1]);
-					char *emdl = ljesc(fields[2]);
-					char *emac = ljesc(fields[3]);
+				/* Interface / Type / Source / Model / MAC */
+				if (nf >= 5 && strchr(fields[4], ':')) {
+					char *et = ljesc(fields[1]);
+					char *esrc = ljesc(fields[2]);
+					char *emdl = ljesc(fields[3]);
+					char *emac = ljesc(fields[4]);
 					lb_put(&b,
 					       "%s{\"type\":\"%s\",\"source\":\"%s\",\"model\":\"%s\",\"mac\":\"%s\"}",
 					       nif ? "," : "",
