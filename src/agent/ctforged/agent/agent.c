@@ -518,10 +518,15 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
     } else if (!strcmp(t, MSG_CTF_LSMOD)) {
         result = ctc_ctforge_exec("lsmod", "");
     } else if (!strcmp(t, MSG_CTF_INSMOD)) {
-        char modname[256] = "";
+        char modname[256] = "", params[256] = "";
         if (msg->payload &&
             ctc_json_get_string(msg->payload, "module", modname, sizeof(modname))) {
-            result = ctc_ctforge_exec("insmod", modname);
+            /* optional load arguments: kmod module-params, elf child argv */
+            ctc_json_get_string(msg->payload, "params", params, sizeof(params));
+            char combined[512];
+            snprintf(combined, sizeof(combined), "%s%s%s", modname,
+                     params[0] ? " " : "", params);
+            result = ctc_ctforge_exec("insmod", combined);
         } else {
             result = strdup("{\"error\":\"module name required\"}");
         }
