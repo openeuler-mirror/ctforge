@@ -156,7 +156,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'hardware', label: '硬件信息', desc: 'CPU/内存/平台/磁盘/网卡', icon: 'cpu' },
       { value: 'disks', label: '磁盘监控', desc: '磁盘清单与 SMART 健康状态', icon: 'hard-drive' },
       { value: 'network', label: '网络监控', desc: '速率、接口、TCP 状态、TOP 远端', icon: 'internet' },
-      { value: 'cmdb', label: 'CMDB 信息', desc: '所属部门/组织/架构/项目登记', icon: 'server' },
+      { value: 'cmdb', label: '资产信息(CMDB)', desc: '所属部门/组织/架构/项目登记', icon: 'server' },
     ],
   },
   {
