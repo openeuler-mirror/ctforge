@@ -58,6 +58,10 @@
         <SyslogPanel v-else-if="view === 'syslog'" :agent-id="query.agent" />
         <LoginLogPanel v-else-if="view === 'login-log'" :agent-id="query.agent" />
         <RebootPanel v-else-if="view === 'reboot-log'" :agent-id="query.agent" />
+        <AuthLogPanel v-else-if="view === 'auth-log'" :agent-id="query.agent" />
+        <KernelLogPanel v-else-if="view === 'kernel-log'" :agent-id="query.agent" />
+        <CronLogPanel v-else-if="view === 'cron-log'" :agent-id="query.agent" />
+        <PkgLogPanel v-else-if="view === 'pkg-log'" :agent-id="query.agent" />
         <ServicesPanel v-else-if="view === 'services'" :agent-id="query.agent" />
         <PackagesPanel v-else-if="view === 'packages'" :agent-id="query.agent" />
         <DockerPanel v-else-if="view === 'docker'" :agent-id="query.agent" />
@@ -109,7 +113,11 @@ import PackagesPanel from './PackagesPanel.vue';
 import PortFwdPanel from './PortFwdPanel.vue';
 import ServicesPanel from './ServicesPanel.vue';
 import SysUsersPanel from './SysUsersPanel.vue';
+import AuthLogPanel from './AuthLogPanel.vue';
+import CronLogPanel from './CronLogPanel.vue';
+import KernelLogPanel from './KernelLogPanel.vue';
 import LoginLogPanel from './LoginLogPanel.vue';
+import PkgLogPanel from './PkgLogPanel.vue';
 import RebootPanel from './RebootPanel.vue';
 import SyslogPanel from './SyslogPanel.vue';
 // 终端/文件管理体量大，按需加载
