@@ -71,6 +71,9 @@
 #define MSG_HARDWARE        "hardware"
 #define MSG_DISK_IO         "disk_io"
 #define MSG_DISK_SMART      "disk_smart"
+/* 登录 / 重启日志 */
+#define MSG_LOGIN_LOG       "login_log"
+#define MSG_REBOOT_LOG      "reboot_log"
 /* Docker 管理 */
 #define MSG_DOCKER_LIST     "docker_list"
 #define MSG_DOCKER_ACTION   "docker_action"
@@ -286,6 +289,10 @@ int ctc_uninstall_request(ctc_config *cfg);
 char *ctc_hardware_json(void);
 char *ctc_disk_io_json(void);
 char *ctc_disk_smart_json(void);
+
+/* 登录 / 重启日志（wtmp/btmp/procfs 自研解析） */
+char *ctc_login_log_json(void);
+char *ctc_reboot_log_json(void);
 
 /* 端口转发：服务端要求把本机某端口流量转发到服务端 */
 int  ctc_pf_open(int sock, const char *forward_id, const char *target_host, int target_port,
