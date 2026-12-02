@@ -10,7 +10,7 @@
       @expand="onExpanded"
     >
       <template #logo>
-        <span v-if="showLogo" :class="`${prefix}-side-nav-logo-wrapper`" @click="goHome">
+        <span v-if="showLogo" :class="[`${prefix}-side-nav-logo-wrapper`, { 'logo-wrapper-collapsed': collapsed }]" @click="goHome">
           <img class="side-nav-brand-logo" :src="logoUrl" alt="CTForge" />
           <span v-if="!collapsed" class="side-nav-brand-name">CTForge</span>
         </span>
@@ -175,6 +175,12 @@ const goHome = () => {
 };
 </script>
 <style lang="less" scoped>
+/* 折叠态（窄窗口自动收起，仅图标）：恢复居中，避免图标贴边 */
+.logo-wrapper-collapsed {
+  justify-content: center;
+  padding-left: 0;
+}
+
 .side-nav-brand-logo {
   width: 26px;
   height: 26px;
