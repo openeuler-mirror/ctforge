@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * The listener, end to end and in-process: dial the listener,
+ * push a line, and assert the event notification that should
+ * reach the daemon reader. The stdout sink is intercepted so
+ * the test reads what the daemon would read.
+ */
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"net"
+	"testing"
+)
+
+func TestListenerEndToEnd(t *testing.T) {
+	// intercept the notification stream with a pipe: reads block
+	// until a line is written, so the assertions cannot race the
+	// handler goroutines
+	pr, pw := io.Pipe()
+	stdoutMu.Lock()
+	old := stdoutW
+	stdoutW = pw
+	stdoutMu.Unlock()
+	defer func() {
+		stdoutMu.Lock()
+		stdoutW = old
+		stdoutMu.Unlock()
+		pr.Close()
+	}()
+
+	// bind on a free loopback port
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	setListener(ln)
+
+	// run the accept loop exactly as startListener does, minus
+	// the process-global effects (stderr line, listen event)
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go handleConn(conn)
+		}
+	}()
+
+	// one peer, one line
+	c, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if _, err := c.Write([]byte("hello gosample\n")); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	c.Close()
+
+	// the conn and data events must land as complete JSON lines
+	sc := bufio.NewScanner(pr)
+	events := map[string]bool{}
+	for len(events) < 2 && sc.Scan() {
+		var n notification
+		if err := json.Unmarshal(sc.Bytes(), &n); err != nil {
+			t.Fatalf("bad notification line %q: %v", sc.Text(), err)
+		}
+		if n.Method != "event" {
+			t.Fatalf("unexpected notification %q", n.Method)
+		}
+		params, ok := n.Params.(map[string]interface{})
+		if !ok {
+			t.Fatalf("event without params object: %q", sc.Text())
+		}
+		switch params["kind"] {
+		case "conn", "data":
+			events[params["kind"].(string)] = true
+			if params["kind"] == "data" && params["line"] != "hello gosample" {
+				t.Fatalf("data event lost the line: %v", params)
+			}
+		default:
+			t.Fatalf("unexpected event kind %v", params["kind"])
+		}
+	}
+	if !events["conn"] || !events["data"] {
+		t.Fatalf("missing events: %v", events)
+	}
+
+	// stats observed the same line
+	s := stats.linesSeen.Load()
+	if s == 0 {
+		t.Fatal("listener line was not counted")
+	}
+
+	// teardown closes the listener cleanly
+	listenerStopping.Store(true)
+	ln.Close()
+}
