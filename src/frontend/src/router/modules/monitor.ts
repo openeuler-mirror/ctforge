@@ -1,7 +1,6 @@
 import {
   CheckCircleIcon,
   MailIcon,
-  SecuredIcon,
   ChartBarIcon,
   CloudIcon,
   DashboardIcon,
@@ -252,10 +251,14 @@ export default [
     },
     children: [
       {
+        // 安全审计已并入主机详情功能视图；仅保留旧链接跳转
         path: 'audit',
         name: 'SecurityAudit',
-        component: () => import('@/pages/monitor/security/index.vue'),
-        meta: { title: { zh_CN: '安全审计', en_US: 'Audit'}, perm: 'agent.security', icon: shallowRef(SecuredIcon) },
+        redirect: (to) => ({
+          path: '/monitor/detail',
+          query: { ...to.query, view: 'security' },
+        }),
+        meta: { title: { zh_CN: '安全审计', en_US: 'Audit' }, hidden: true },
       },
       {
         path: 'alerts',
