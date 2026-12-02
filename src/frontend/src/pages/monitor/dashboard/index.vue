@@ -157,16 +157,22 @@
           <span class="top-host">{{ row.remark || row.hostname }}</span>
         </template>
         <template #cpu="{ row }">
-          <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.cpu_percent || 0))" :color="pctColor(row.last_metrics?.cpu_percent)" size="small" :label="false" style="width: 90px" />
-          <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.cpu_percent ?? 0).toFixed(1) }}</span>
+          <div class="top-usage">
+            <t-progress class="top-usage-bar" :percentage="Math.min(100, Math.round(row.last_metrics?.cpu_percent || 0))" :color="pctColor(row.last_metrics?.cpu_percent)" size="small" :label="false" />
+            <span class="mono top-usage-val">{{ (row.last_metrics?.cpu_percent ?? 0).toFixed(1) }}</span>
+          </div>
         </template>
         <template #mem="{ row }">
-          <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.mem_percent || 0))" :color="pctColor(row.last_metrics?.mem_percent)" size="small" :label="false" style="width: 90px" />
-          <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.mem_percent ?? 0).toFixed(1) }}</span>
+          <div class="top-usage">
+            <t-progress class="top-usage-bar" :percentage="Math.min(100, Math.round(row.last_metrics?.mem_percent || 0))" :color="pctColor(row.last_metrics?.mem_percent)" size="small" :label="false" />
+            <span class="mono top-usage-val">{{ (row.last_metrics?.mem_percent ?? 0).toFixed(1) }}</span>
+          </div>
         </template>
         <template #disk="{ row }">
-          <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.disk_percent || 0))" :color="pctColor(row.last_metrics?.disk_percent)" size="small" :label="false" style="width: 90px" />
-          <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.disk_percent ?? 0).toFixed(1) }}</span>
+          <div class="top-usage">
+            <t-progress class="top-usage-bar" :percentage="Math.min(100, Math.round(row.last_metrics?.disk_percent || 0))" :color="pctColor(row.last_metrics?.disk_percent)" size="small" :label="false" />
+            <span class="mono top-usage-val">{{ (row.last_metrics?.disk_percent ?? 0).toFixed(1) }}</span>
+          </div>
         </template>
       </t-table>
     </t-card>
@@ -426,10 +432,11 @@ const topAgents = computed(() => {
     .slice(0, 5);
 });
 const topColumns: PrimaryTableCol[] = [
-  { colKey: 'host', title: '主机', width: 150, ellipsis: true },
-  { colKey: 'cpu', title: 'CPU %', width: 170 },
-  { colKey: 'mem', title: '内存 %', width: 170 },
-  { colKey: 'disk', title: '磁盘 %', width: 170 },
+  { colKey: 'host', title: '主机', width: 180, ellipsis: true },
+  // 占用三列不定宽：均分剩余宽度，进度条随之撑满
+  { colKey: 'cpu', title: 'CPU %' },
+  { colKey: 'mem', title: '内存 %' },
+  { colKey: 'disk', title: '磁盘 %' },
 ];
 function goDetail(row: any) {
   router.push(`/monitor/detail/${encodeURIComponent(row.agent_id)}`);
@@ -746,6 +753,21 @@ onUnmounted(() => {
 }
 .top-card {
   margin-top: 12px;
+}
+/* 占用展示：进度条左到右撑满单元格，数值定宽右对齐保证各行条尾对齐 */
+.top-usage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.top-usage-bar {
+  flex: 1;
+  min-width: 0;
+}
+.top-usage-val {
+  width: 42px;
+  text-align: right;
+  white-space: nowrap;
 }
 .mono {
   font-family: 'SF Mono', Consolas, monospace;
