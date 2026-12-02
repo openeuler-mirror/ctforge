@@ -1,6 +1,31 @@
 <template>
   <t-loading :loading="loading">
     <t-alert v-if="error" theme="error" :message="error" style="margin-bottom: 12px" />
+    <template v-if="disks.length">
+      <t-card :bordered="false">
+        <template #title><t-icon name="hard-drive" style="margin-right:4px" /> 磁盘（{{ disks.length }}）</template>
+        <t-table :data="disks" :columns="diskColumns" row-key="device" size="small" hover>
+          <template #health="{ row }">
+            <t-tag :theme="healthTheme(row.health)" variant="light" size="small">{{ healthText(row.health) }}</t-tag>
+          </template>
+          <template #size="{ row }">{{ formatSize(row.size_bytes) }}</template>
+          <template #kind="{ row }">{{ row.ata_identify?.is_ssd ? 'SSD' : row.rotational ? 'HDD' : 'SSD' }}</template>
+          <template #transport="{ row }">{{ transportText(row.transport) }}</template>
+          <template #serial="{ row }"><span class="mono">{{ row.serial || '-' }}</span></template>
+          <template #expanded-row="{ row }">
+            <div class="ds-expand" @click.stop>
+              <!-- 健康结论与采集失败原因 -->
+              <div v-if="row.reasons?.length" class="ds-reasons">
+                <t-tag v-for="(r, i) in row.reasons" :key="i" size="small" variant="outline" class="ds-reason">{{ r }}</t-tag>
+              </div>
+              <t-alert v-if="row.error" theme="warning" :message="`SMART 采集失败：${row.error}`" style="margin-bottom: 8px" />
+                </div>
+              </div>
+            </div>
+          </template>
+        </t-table>
+      </t-card>
+    </template>
     <t-empty v-else-if="!loading" :description="offline ? '主机离线，磁盘 SMART 需在线实时采集' : '暂无磁盘信息'" />
   </t-loading>
 </template>
@@ -52,8 +77,10 @@ function healthText(h: string): string {
   return map[h] || h;
 }
 
-function healthTheme(h: string): string {
-  const map: Record<string, string> = { ok: 'success', warn: 'warning', fail: 'danger' };
+function healthTheme(h: string): 'success' | 'warning' | 'danger' | 'default' {
+  const map: Record<string, 'success' | 'warning' | 'danger' | 'default'> = {
+    ok: 'success', warn: 'warning', fail: 'danger',
+  };
   return map[h] || 'default';
 }
 
