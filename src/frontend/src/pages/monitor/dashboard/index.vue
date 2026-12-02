@@ -4,7 +4,7 @@
     <t-card :bordered="false">
       <template #title>
         <t-space :size="10" align="center">
-          <span>全局看板</span>
+          <span>仪表盘</span>
           <t-tag variant="light" size="small" theme="primary">可见范围内 {{ agents.length }} 台</t-tag>
         </t-space>
       </template>
@@ -44,7 +44,7 @@
     <!-- 刷新失败横幅：保留旧快照，可就地重试 -->
     <t-alert v-if="refreshFailed && !firstLoad" class="refresh-alert" theme="error">
       <template #message>
-        看板刷新失败，当前展示的可能是历史数据
+        仪表盘刷新失败，当前展示的可能是历史数据
         <span v-if="refreshError" class="refresh-err">{{ refreshError }}</span>
         <t-link theme="primary" hover="color" class="refresh-retry" @click="fetchAll">立即重试</t-link>
       </template>
@@ -267,7 +267,7 @@ async function fetchAll() {
     renderCharts();
   } catch (e: any) {
     refreshFailed.value = true;
-    refreshError.value = e?.message || '加载看板失败';
+    refreshError.value = e?.message || '加载仪表盘失败';
   } finally {
     loading.value = false;
     firstLoad.value = false;
@@ -278,7 +278,7 @@ async function fetchAll() {
 const emptySteps = [
   { title: '安装 agent', desc: '在目标主机安装 ctforge agent，装完自动发现上报' },
   { title: '管理员分配', desc: '在「资产管理」把主机分配给您（责任人）或归属您的部门' },
-  { title: '回到看板', desc: '主机首次心跳上线后，这里就能看到全部数据' },
+  { title: '回到仪表盘', desc: '主机首次心跳上线后，这里就能看到全部数据' },
 ];
 
 // ---------- 健康总览 ----------

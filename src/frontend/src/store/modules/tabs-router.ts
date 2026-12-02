@@ -7,7 +7,7 @@ const homeRoute: Array<TRouterInfo> = [
   {
     path: '/monitor/dashboard',
     routeIdx: 0,
-    title: { zh_CN: '全局看板', en_US: 'Dashboard' },
+    title: { zh_CN: '仪表盘', en_US: 'Dashboard' },
     name: 'Dashboard',
     isHome: true,
   },
