@@ -43,6 +43,7 @@ extern int  ctc_uninstall_request(ctc_config *cfg);
 extern int  ctc_do_uninstall(void);
 /* discover.c */
 extern int  ctc_discover_start(const ctc_config *cfg);
+extern int  ctc_disk_smart_start(void);
 extern void ctc_discover_stop(void);
 
 /* 客户端与 server 的会话循环：注册 -> 心跳/指标 -> 派发命令
@@ -561,6 +562,10 @@ int ctc_conn_run(ctc_config *cfg) {
     /* 启动局域网发现广播 */
     if (ctc_discover_start(cfg) == 0 && cfg->discover_enable)
         fprintf(stderr, "[ctc-agent] LAN discovery broadcast on udp:%d\n", cfg->discover_port);
+
+    /* SMART 快照后台刷新（独立线程周期采集，面板请求直接回缓存） */
+    if (ctc_disk_smart_start() == 0)
+        fprintf(stderr, "[ctc-agent] disk smart snapshot refresher started\n");
 
     fprintf(stderr, "[ctc-agent] no local binding state, will scan for servers\n");
 
