@@ -34,6 +34,8 @@ type cmdbRow struct {
 	Env        string `json:"env,omitempty"`
 	Department string `json:"department,omitempty"`
 	Location   string `json:"location,omitempty"`
+	Project    string `json:"project,omitempty"`
+	ArchTier   string `json:"arch_tier,omitempty"`
 	Desc       string `json:"description,omitempty"`
 	UpdatedAt  int64  `json:"updated_at,omitempty"`
 	UpdatedBy  string `json:"updated_by,omitempty"`
@@ -72,6 +74,8 @@ func (s *Server) handleCMDB(w http.ResponseWriter, r *http.Request) {
 			row.Env = a.Asset.Env
 			row.Department = a.Asset.Department
 			row.Location = a.Asset.Location
+			row.Project = a.Asset.Project
+			row.ArchTier = a.Asset.ArchTier
 			row.Desc = a.Asset.Description
 			row.UpdatedAt = a.Asset.UpdatedAt
 			row.UpdatedBy = a.Asset.UpdatedBy
@@ -105,6 +109,8 @@ func (s *Server) handleCMDBByAgent(w http.ResponseWriter, r *http.Request) {
 		Env         *string `json:"env"`
 		Department  *string `json:"department"`
 		Location    *string `json:"location"`
+		Project     *string `json:"project"`
+		ArchTier    *string `json:"arch_tier"`
 		Description *string `json:"description"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -160,6 +166,12 @@ func (s *Server) handleCMDBByAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Location != nil {
 		asset.Location = strings.TrimSpace(*req.Location)
+	}
+	if req.Project != nil {
+		asset.Project = strings.TrimSpace(*req.Project)
+	}
+	if req.ArchTier != nil {
+		asset.ArchTier = strings.TrimSpace(*req.ArchTier)
 	}
 	if req.Description != nil {
 		asset.Description = strings.TrimSpace(*req.Description)
