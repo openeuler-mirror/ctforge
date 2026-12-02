@@ -714,19 +714,20 @@ func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		offlineTotal += a.OfflineCount
-		if a.LastMetric != nil {
-			cpuSum += a.LastMetric.CPUPercent
-			cpuN++
-			memSum += a.LastMetric.MemPercent
-			memN++
-		}
-		if diskSum >= 0 && a.LastMetric != nil {
-			diskSum += a.LastMetric.DiskPercent
-			diskN++
-		}
-		if a.LatencyMs > 0 {
-			latSum += a.LatencyMs
-			latN++
+		// 平均资源只取在线主机：离线主机残留的是下线前的陈旧快照
+		if a.Online {
+			if a.LastMetric != nil {
+				cpuSum += a.LastMetric.CPUPercent
+				cpuN++
+				memSum += a.LastMetric.MemPercent
+				memN++
+				diskSum += a.LastMetric.DiskPercent
+				diskN++
+			}
+			if a.LatencyMs > 0 {
+				latSum += a.LatencyMs
+				latN++
+			}
 		}
 	}
 	avg := func(sum float64, n int) float64 {
