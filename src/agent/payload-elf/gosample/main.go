@@ -56,6 +56,16 @@ func main() {
 		fmt.Fprintf(os.Stderr, "gosample: load argument %q (key=value form lands with the config method)\n", a)
 	}
 
+	// ready handshake: ctforged holds the insmod until this line
+	// arrives (or the load times out), so send it once the flags
+	// are parsed and the startup diagnostics are out; the methods
+	// and the listener are lazy - readiness means the stdin loop
+	// below is about to run, not that every subsystem is hot
+	writeNotify("ready", map[string]interface{}{
+		"listen":   *listen,
+		"max-line": *maxLine,
+	})
+
 	// stdin: one request per line; a type 0 envelope asks for a
 	// method, anything else is logged and skipped (the daemon
 	// only ever sends type 0)
