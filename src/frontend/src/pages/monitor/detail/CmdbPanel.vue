@@ -1,7 +1,7 @@
 <template>
   <div class="cmdb-panel">
     <!-- 展示卡：四项登记信息 + 维护元数据 -->
-    <t-card :bordered="false" title="CMDB 信息">
+    <t-card :bordered="false" title="资产信息(CMDB)">
       <template #actions>
         <t-space :size="8">
           <t-tag v-if="asset?.updated_at" variant="outline" size="small">
@@ -39,14 +39,14 @@
 
       <t-alert v-if="!asset" theme="info" style="margin-top: 12px">
         <template #icon><t-icon name="info-circle" /></template>
-        本主机尚未登记 CMDB 信息；登记后可在系统管理 → CMDB 资产中统一查阅。
+        本主机尚未登记资产信息；登记后可在系统管理 → CMDB 资产中统一查阅。
       </t-alert>
     </t-card>
 
     <!-- 编辑对话框：四字段登记 -->
     <t-dialog
       v-model:visible="editVisible"
-      header="登记 CMDB 信息"
+      header="登记资产信息(CMDB)"
       width="520px"
       :confirm-btn="{ content: '保存', loading: saving }"
       :on-confirm="doSave"
@@ -76,7 +76,7 @@
 </template>
 
 <script setup lang="ts">
-// 主机详情 CMDB 信息面板：登记本机的组织归属（部门/架构/组织/项目）。
+// 主机详情资产信息(CMDB)面板：登记本机的组织归属（部门/架构/组织/项目）。
 // 数据源为主机元数据内嵌的 asset（getAgent 返回），保存走系统 CMDB
 // 的 PUT 通道（system.cmdb 权限），保存成功后通知父页刷新元数据。
 import { computed, onMounted, reactive, ref } from 'vue';
@@ -132,7 +132,7 @@ async function doSave(): Promise<void> {
       arch_tier: editForm.arch_tier.trim(),
       project: editForm.project.trim(),
     });
-    MessagePlugin.success('CMDB 信息已保存');
+    MessagePlugin.success('资产信息已保存');
     editVisible.value = false;
     emit('refresh');
   } catch (e: unknown) {
