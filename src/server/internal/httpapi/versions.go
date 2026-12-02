@@ -345,6 +345,28 @@ func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *au
 
 	// 归一化版本号（去 v 前缀做存储名），同版本重发布覆盖旧文件
 	safe := strings.TrimPrefix(version, "v")
+	// 各 arch 先落唯一临时名，全部校验通过后在锁内统一 rename：
+	// ① 任一 arch 校验失败（空文件/非 ELF/超限）时只清理本请求的临时文件，
+	//   不留无清单背书的孤儿成品（此前先处理完的 arch 已 rename，留在盘上）
+	// ② 同版本并发重发布各写各的 .part——此前写同一文件会交叉写坏内容，
+	//   盘上字节与清单 SHA256 不一致，agent 升级校验必然失败
+	type stagedFile struct {
+		arch  string
+		part  string
+		final string
+		rf    *ReleaseFile
+	}
+	var pending []stagedFile
+	cleanupParts := func() {
+		for _, p := range pending {
+			_ = os.Remove(p.part)
+		}
+	}
+	// failClean 循环内失败出口：清掉本请求已 staged 的临时文件再应答
+	failClean := func(status int, code int, msg string) {
+		cleanupParts()
+		fail(w, status, code, msg)
+	}
 	for _, arch := range []string{"amd64", "arm64"} {
 		fh := fileFromForm(r, "file_"+arch)
 		if fh == nil {
@@ -352,65 +374,73 @@ func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *au
 		}
 		in, err := fh.Open()
 		if err != nil {
-			fail(w, http.StatusBadRequest, 40022, "读取上传文件失败: "+err.Error())
+			failClean(http.StatusBadRequest, 40022, "读取上传文件失败: "+err.Error())
 			return
 		}
 		name := fmt.Sprintf("agent-%s-%s", safe, arch)
 		path := filepath.Join(dir, name)
-		out, err := os.OpenFile(path+".part", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		tmp, err := os.CreateTemp(dir, name+".part-*")
 		if err != nil {
 			in.Close()
-			fail(w, http.StatusInternalServerError, 50011, err.Error())
+			failClean(http.StatusInternalServerError, 50011, err.Error())
 			return
 		}
 		h := sha256.New()
-		n, err := io.Copy(io.MultiWriter(out, h), io.LimitReader(in, maxReleaseSize+1))
-		out.Close()
+		n, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(in, maxReleaseSize+1))
+		tmp.Close()
 		in.Close()
 		if err != nil {
-			_ = os.Remove(path + ".part")
-			fail(w, http.StatusInternalServerError, 50012, "落盘失败: "+err.Error())
+			_ = os.Remove(tmp.Name())
+			failClean(http.StatusInternalServerError, 50012, "落盘失败: "+err.Error())
 			return
 		}
 		if n == 0 {
-			_ = os.Remove(path + ".part")
-			fail(w, http.StatusBadRequest, 40023, "上传文件为空")
+			_ = os.Remove(tmp.Name())
+			failClean(http.StatusBadRequest, 40023, "上传文件为空")
 			return
 		}
 		if n > maxReleaseSize {
-			_ = os.Remove(path + ".part")
-			fail(w, http.StatusBadRequest, 40024, "文件超过大小上限 128MB")
+			_ = os.Remove(tmp.Name())
+			failClean(http.StatusBadRequest, 40024, "文件超过大小上限 128MB")
 			return
 		}
 		// ELF 魔数校验（与 agent 升级侧口径一致）：
 		// 只读头部 4 字节——此前整读 .part（上限 128MB）仅为比对魔数，白耗一整块内存
-		hf, err := os.Open(path + ".part")
+		hf, err := os.Open(tmp.Name())
 		if err != nil {
-			_ = os.Remove(path + ".part")
-			fail(w, http.StatusInternalServerError, 50011, err.Error())
+			_ = os.Remove(tmp.Name())
+			failClean(http.StatusInternalServerError, 50011, err.Error())
 			return
 		}
 		var head [4]byte
 		_, herr := io.ReadFull(hf, head[:])
 		hf.Close()
 		if herr != nil || head[0] != 0x7f || head[1] != 'E' || head[2] != 'L' || head[3] != 'F' {
-			_ = os.Remove(path + ".part")
-			fail(w, http.StatusBadRequest, 40025, "上传文件不是有效的 ELF 二进制")
+			_ = os.Remove(tmp.Name())
+			failClean(http.StatusBadRequest, 40025, "上传文件不是有效的 ELF 二进制")
 			return
 		}
-		if err := os.Rename(path+".part", path); err != nil {
-			fail(w, http.StatusInternalServerError, 50013, err.Error())
-			return
-		}
-		rel.Files[arch] = &ReleaseFile{Name: name, SHA256: hex.EncodeToString(h.Sum(nil)), Size: n}
+		pending = append(pending, stagedFile{arch: arch, part: tmp.Name(), final: path,
+			rf: &ReleaseFile{Name: name, SHA256: hex.EncodeToString(h.Sum(nil)), Size: n}})
 	}
 
-	if len(rel.Files) == 0 {
+	if len(pending) == 0 {
+		cleanupParts()
 		fail(w, http.StatusBadRequest, 40026, "至少需要上传一个架构的二进制（file_amd64 / file_arm64）")
 		return
 	}
 
 	relMu.Lock()
+	// 锁内统一 rename 并更新清单：文件终态与清单同一临界区落定，
+	// 谁最后更新清单谁最后落文件——磁盘内容与记录的 SHA256 永远一致
+	for _, p := range pending {
+		if err := os.Rename(p.part, p.final); err != nil {
+			relMu.Unlock()
+			cleanupParts()
+			fail(w, http.StatusInternalServerError, 50013, err.Error())
+			return
+		}
+	}
 	// 同版本重发布：合并文件（允许先发 amd64 后补 arm64）
 	if old := releaseFind(version); old != nil {
 		for arch, f := range old.Files {
@@ -421,6 +451,9 @@ func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *au
 		relMani.Versions = append(filteredVersions(version), rel)
 	} else {
 		relMani.Versions = append(relMani.Versions, rel)
+	}
+	for _, p := range pending {
+		rel.Files[p.arch] = p.rf
 	}
 	relMani.Latest = version // 发布即生效
 	err := s.releasesSave()

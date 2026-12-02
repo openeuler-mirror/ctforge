@@ -1,0 +1,135 @@
+package httpapi
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"ctforge/server/internal/auth"
+)
+
+func newReleaseTestServer(t *testing.T) (*Server, *auth.Session) {
+	t.Helper()
+	authMgr, err := auth.NewManager(t.TempDir() + "/auth.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	s := &Server{dataDir: t.TempDir(), auth: authMgr}
+	return s, &auth.Session{Username: "admin", Role: auth.RoleAdmin}
+}
+
+// elfBody 构造带 ELF 魔数的测试载荷
+func elfBody(tag string, size int) []byte {
+	b := make([]byte, size)
+	copy(b, "\x7fELF")
+	copy(b[4:], tag)
+	return b
+}
+
+// publishRequest 构造发布请求的 multipart 体（files: 表单字段名 → 内容）
+func publishRequest(t *testing.T, version string, files map[string][]byte) *http.Request {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("version", version)
+	_ = mw.WriteField("notes", "test")
+	for field, content := range files {
+		w, err := mw.CreateFormFile(field, "bin")
+		if err != nil {
+			t.Fatalf("CreateFormFile(%s): %v", field, err)
+		}
+		if _, err := w.Write(content); err != nil {
+			t.Fatalf("write form file(%s): %v", field, err)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatalf("close multipart: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/agent-releases", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	return req
+}
+
+// TestReleasePublishFailureLeavesNoFiles 发布部分失败不得留孤儿文件。
+// 此前逐 arch 处理：先处理完的 arch 已 rename 成品，后一个 arch 校验
+// 失败（空文件/非 ELF）直接 400——先完成的成品留在盘上无清单背书，
+// 直到同版本重发布才会被覆盖。失败路径必须清理本请求的全部文件。
+func TestReleasePublishFailureLeavesNoFiles(t *testing.T) {
+	s, sess := newReleaseTestServer(t)
+	rec := httptest.NewRecorder()
+	s.releasePublish(rec, publishRequest(t, "0.2.9", map[string][]byte{
+		"file_amd64": elfBody("amd", 4096),
+		"file_arm64": nil, // 空文件：触发 40023
+	}), sess)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("部分无效的上传应 400，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	entries, err := os.ReadDir(s.releasesDir())
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 0 {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("失败发布应清理全部临时文件（成品与 .part 均不得残留），残留: %v", names)
+	}
+}
+
+// TestReleasePublishConcurrentSameVersionConsistent 同版本并发重发布：
+// 磁盘文件内容必须与清单记录的 SHA256 一致。此前 8 个请求写同一个
+// .part（O_TRUNC 交叉写）——盘上字节是多个上传的混合物，而清单 SHA
+// 只属于其中一个，agent 升级校验必然失败。修复后各请求写唯一临时名，
+// 锁内统一 rename + 更新清单，终态永远自洽。
+func TestReleasePublishConcurrentSameVersionConsistent(t *testing.T) {
+	s, sess := newReleaseTestServer(t)
+	const N = 8
+	const size = 64 * 1024
+	var wg sync.WaitGroup
+	for i := 0; i < N; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			content := elfBody(fmt.Sprintf("content-%02d", i), size)
+			rec := httptest.NewRecorder()
+			s.releasePublish(rec, publishRequest(t, "0.3.0",
+				map[string][]byte{"file_amd64": content}), sess)
+			if rec.Code != http.StatusOK {
+				t.Errorf("并发发布应全部 200，goroutine %d: %d %s", i, rec.Code, rec.Body.String())
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	relMu.Lock()
+	rel := releaseFind("0.3.0")
+	relMu.Unlock()
+	if rel == nil {
+		t.Fatal("发布记录缺失")
+	}
+	f := rel.Files["amd64"]
+	if f == nil {
+		t.Fatal("amd64 文件记录缺失")
+	}
+	data, err := os.ReadFile(filepath.Join(s.releasesDir(), f.Name))
+	if err != nil {
+		t.Fatalf("读盘上文件: %v", err)
+	}
+	if len(data) != size {
+		t.Fatalf("文件长度应完整 %d 字节，实际 %d（交叉写坏）", size, len(data))
+	}
+	sum := sha256.Sum256(data)
+	if hex.EncodeToString(sum[:]) != f.SHA256 {
+		t.Fatalf("磁盘内容与清单 SHA256 不一致：manifest=%s disk=%s（并发写坏同一 .part）",
+			f.SHA256, hex.EncodeToString(sum[:]))
+	}
+}
