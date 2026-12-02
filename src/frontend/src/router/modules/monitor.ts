@@ -36,7 +36,7 @@ export default [
         path: 'dashboard',
         name: 'Dashboard',
         component: () => import('@/pages/monitor/dashboard/index.vue'),
-        meta: { title: { zh_CN: '全局看板', en_US: 'Dashboard' }, perm: 'agent.view', icon: shallowRef(DashboardIcon) },
+        meta: { title: { zh_CN: '仪表盘', en_US: 'Dashboard' }, perm: 'agent.view', icon: shallowRef(DashboardIcon) },
       },
       {
         path: 'agents',
