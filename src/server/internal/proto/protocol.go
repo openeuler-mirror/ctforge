@@ -97,6 +97,11 @@ const (
 	MsgDockerCreate  = "docker_create"
 	MsgDockerCompose = "docker_compose"
 
+	// 虚拟机管理（libvirt）
+	MsgLibvirtList   = "libvirt_list"
+	MsgLibvirtInfo   = "libvirt_info"
+	MsgLibvirtAction = "libvirt_action"
+
 	// CTForge eBPF 框架桥接消息
 	MsgCtfLsmod  = "ctf_lsmod"
 	MsgCtfInsmod = "ctf_insmod"
