@@ -129,19 +129,37 @@ const shownEvents = computed(() =>
 );
 
 // JSONL 行 → 表格行（倒序：最新在前）
+// 三类记录：eBPF v1（ev）、elf 子进程事件（elf：kind/remote/line）、legacy（msg）
 function toRows(recs: CtforgeEventRecord[]): EvtRow[] {
   return recs
-    .map((r, i) => ({
-      idx: i,
-      ts: r.ts || '',
-      module: r.module || '',
-      typeLabel:
-        r.ev && r.ev.type ? EVENT_TYPE_LABEL[r.ev.type] || `type ${r.ev.type}` : '-',
-      action: (r.ev && r.ev.action) || '',
-      pid: (r.ev && r.ev.pid !== undefined ? r.ev.pid : '-') as number | string,
-      uid: (r.ev && r.ev.uid !== undefined ? r.ev.uid : '-') as number | string,
-      ctx: (r.ev && r.ev.ctx) || r.msg || '',
-    }))
+    .map((r, i) => {
+      let typeLabel = '-';
+      let action = '';
+      let ctx = r.msg || '';
+      if (r.ev) {
+        if (r.ev.type) typeLabel = EVENT_TYPE_LABEL[r.ev.type] || `type ${r.ev.type}`;
+        action = r.ev.action || '';
+        ctx = r.ev.ctx || ctx;
+      } else if (r.elf) {
+        const kind = String(r.elf.kind || 'event');
+        typeLabel = `elf: ${kind}`;
+        if (r.elf.action) action = String(r.elf.action);
+        const parts = Object.entries(r.elf)
+          .filter(([k]) => k !== 'kind')
+          .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`);
+        if (parts.length) ctx = parts.join(' ');
+      }
+      return {
+        idx: i,
+        ts: r.ts || '',
+        module: r.module || '',
+        typeLabel,
+        action,
+        pid: (r.ev && r.ev.pid !== undefined ? r.ev.pid : '-') as number | string,
+        uid: (r.ev && r.ev.uid !== undefined ? r.ev.uid : '-') as number | string,
+        ctx,
+      };
+    })
     .reverse();
 }
 
