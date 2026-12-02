@@ -582,10 +582,11 @@ static atomic_int elf_taskid_seq;
  * reqmsg), publishes the taskid under the rpc lock, writes the
  * line and waits for the reader to complete the slot.
  *
- * Returns 0 and hands the reply data object to *reply_out (owned
- * by the caller) when the child answered; -1 with *err_out set
- * when the call failed (timeout, an exited child, a write
- * error). An unsolicited reply to a different taskid is dropped
+ * Returns the child reply code (0 = ok) and hands the reply data
+ * object to *reply_out (owned by the caller, freed or consumed on
+ * both legs; NULL when the child omitted data). On failure legs
+ * (write error, timeout, an exited child) returns -1 with *err_out
+ * set. An unsolicited reply to a different taskid is dropped
  * by the reader.
  */
 static int elf_rpc(struct module_info *mi, const char *method,
@@ -663,10 +664,15 @@ static int elf_rpc(struct module_info *mi, const char *method,
 		*err_out = "child exited";
 		goto out;
 	}
-	/* the reader completed the slot */
+	/* the reader completed the slot: hand out the reply object
+	 * whatever the code - the caller distinguishes success by
+	 * the return value and frees the object on both legs
+	 */
 	*reply_out = ctx->wait_reply;
 	ctx->wait_reply = NULL;
 	ret = (int)ctx->wait_code;
+	if (ret != 0)
+		*err_out = "child returned an error";
 	pthread_mutex_unlock(&ctx->rpc_lock);
 
 out:
@@ -764,21 +770,95 @@ err_ctx:
 
 static int elf_unload(struct module_info *mi)
 {
-	(void)mi;
-	pr_err("elf payload backend not implemented yet");
-	return -1;
+	/* no graceful shutdown request yet: the escalation chain
+	 * lands with the unload hardening commit; teardown already
+	 * guarantees the child is dead and reaped before the module
+	 * is unregistered
+	 */
+	if (!mi->elf) {
+		pr_err("elf: module %s has no child context", mi->module_name);
+		return -1;
+	}
+	elf_teardown(mi, mi->elf);
+	mi->elf = NULL;
+	return 0;
 }
 
+/*
+ * elf_dispatch - run a subcommand against the child.
+ *
+ * argv[0] is the module name, argv[1] the subcommand; the rest is
+ * re-joined into the argument string (the dispatch splitter
+ * caps the whole command at 10 tokens upstream). A call without
+ * a subcommand asks the child for its "help" method, mirroring
+ * the eBPF backend.
+ */
 static json_object *elf_dispatch(struct module_info *mi, int argc,
 				 char **argv)
 {
-	char msg[128];
+	json_object *reply = NULL, *res;
+	const char *method = (argc > 1) ? argv[1] : "help";
+	char args[512];
+	size_t off = 0;
+	const char *err;
+	int ret;
 
-	(void)argc;
-	(void)argv;
-	snprintf(msg, sizeof(msg), "elf payload '%s' backend not implemented yet",
-		 mi->module_name);
-	return payload_err_json(msg);
+	if (!mi->elf) {
+		return payload_err_json("module has no child process");
+	}
+
+	args[0] = '\0';
+	for (int i = 2; i < argc; i++) {
+		size_t len = strlen(argv[i]);
+
+		if (off && off < sizeof(args) - 1)
+			args[off++] = ' ';
+		if (off + len >= sizeof(args)) {
+			return payload_err_json("subcommand arguments too long");
+		}
+		memcpy(args + off, argv[i], len);
+		off += len;
+	}
+	args[off] = '\0';
+
+	ret = elf_rpc(mi, method, args, &reply, &err);
+	if (ret != 0) {
+		char msg[192];
+		json_object *detail = NULL;
+
+		/* surface a child-provided error detail when present,
+		 * else the leg description (write error, timeout,
+		 * child exit); the reply object is consumed either way
+		 */
+		if (reply &&
+		    (json_object_object_get_ex(reply, "error", &detail) ||
+		     json_object_object_get_ex(reply, "msg", &detail)) &&
+		    json_object_is_type(detail, json_type_string))
+			snprintf(msg, sizeof(msg), "elf call '%s' failed: %s",
+				 method, json_object_get_string(detail));
+		else
+			snprintf(msg, sizeof(msg), "elf call '%s' failed: %s",
+				 method, err);
+		if (reply)
+			json_object_put(reply);
+		return payload_err_json(msg);
+	}
+
+	/* wrap the child reply in the ctforge envelope: code 0 with
+	 * the payload object (an empty object when the child omitted
+	 * data), so the generic caller peels it the same way as the
+	 * other backends
+	 */
+	res = json_object_new_object();
+	if (!res) {
+		if (reply)
+			json_object_put(reply);
+		return payload_err_json("out of memory");
+	}
+	json_object_object_add(res, "code", json_object_new_int(0));
+	json_object_object_add(res, "data",
+			       reply ? reply : json_object_new_object());
+	return res;
 }
 
 const struct payload_backend elf_backend = {
