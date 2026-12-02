@@ -88,7 +88,7 @@ async function resolve(item: AlertItem) {
 }
 
 function goAlerts() {
-  router.push('/monitor/alerts');
+  router.push('/alerts/events');
 }
 
 function onOpen(v: boolean) {

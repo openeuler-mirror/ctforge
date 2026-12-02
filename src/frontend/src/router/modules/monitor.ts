@@ -1,4 +1,5 @@
 import {
+  AlarmIcon,
   CheckCircleIcon,
   MailIcon,
   CloudIcon,
@@ -57,11 +58,15 @@ export default [
         meta: { title: { zh_CN: '网络拓扑', en_US: 'Topology'}, perm: 'system.topology', icon: shallowRef(CloudIcon) },
       },
       {
-        // 菜单重组：自审计与管理迁入（可观测域归位）
+        // 告警中心已独立成组（/alerts，全局事件域 + system.alert 权限
+        // 与主机监控的 agent.view 不同域）；旧链接重定向兼容（?query 透传）
         path: 'alerts',
-        name: 'Alerts',
-        component: () => import('@/pages/system/alerts/index.vue'),
-        meta: { title: { zh_CN: '告警中心', en_US: 'Alerts'}, perm: 'system.alert', icon: shallowRef(MailIcon) },
+        name: 'MonitorAlertsMoved',
+        redirect: (to) => ({
+          path: '/alerts/events',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '告警中心', en_US: 'Alerts' }, hidden: true },
       },
       {
         // 主机总览已并入主机详情页签；旧链接重定向兼容（?agent= 透传 + ?tab= 直达页签）
@@ -123,6 +128,43 @@ export default [
     ],
   },
   {
+    // 告警中心（独立组）：告警事件 + 通知配置——告警域闭环
+    // （事件处置 → 规则/渠道触达）。告警中心原在主机监控（可观测域归位的
+    // 权宜），但它是 system.alert 全局权限 + 全事件域（离线/资源阈值/
+    // SSH 爆破/流量/安全事件），非主机监控子集；通知配置原在系统管理，
+    // 与告警事件同域。两页迁入本组，旧链接均留重定向桩
+    path: '/alerts',
+    component: LAYOUT,
+    redirect: () => {
+      // 有 system.alert 落告警事件；仅有通知权限则落通知配置
+      return hasPerm('system.alert') ? '/alerts/events' : '/alerts/notify';
+    },
+    name: 'alert-center',
+    meta: {
+      title: { zh_CN: '告警中心', en_US: 'Alert Center' },
+      icon: shallowRef(AlarmIcon),
+      orderNo: 2,
+    },
+    children: [
+      {
+        // 告警事件（原 /monitor/alerts 告警中心页）：全事件域列表，
+        // 筛选/标记解决，行点击进主机详情
+        path: 'events',
+        name: 'AlertEvents',
+        component: () => import('@/pages/system/alerts/index.vue'),
+        meta: { title: { zh_CN: '告警事件', en_US: 'Alert Events' }, perm: 'system.alert', icon: shallowRef(MailIcon) },
+      },
+      {
+        // 通知配置（原 /system/notify）：通知渠道（邮件/Webhook）+
+        // 告警规则 + AI 配置
+        path: 'notify',
+        name: 'NotifyConfig',
+        component: () => import('@/pages/system/notify/index.vue'),
+        meta: { title: { zh_CN: '通知配置', en_US: 'Notify' }, perm: 'system.notify', icon: shallowRef(NotificationIcon) },
+      },
+    ],
+  },
+  {
     // 运维中心：定时任务/批准管理（菜单重组自审计与管理迁入）；
     // 其余运维能力已并入主机详情功能视图，仅保留旧链接
     // （/ops/xxx?agent=）到详情页对应视图的跳转
@@ -133,7 +175,7 @@ export default [
     meta: {
       title: { zh_CN: '运维中心', en_US: 'Operations' },
       icon: shallowRef(ControlPlatformIcon),
-      orderNo: 2,
+      orderNo: 3,
     },
     children: [
       {
@@ -282,8 +324,8 @@ export default [
   },
   {
     // 安全中心：全局安全页（安全态势/合规基线/入侵检测）+ 登录/操作审计。
-    // 原「审计与管理」其余菜单已按域迁出——告警/拓扑 → 主机监控，
-    // 定时任务/批准管理 → 运维中心，平台配置类 → 系统管理；
+    // 原「审计与管理」其余菜单已按域迁出——告警 → 告警中心组（/alerts），
+    // 拓扑 → 主机监控，定时任务/批准管理 → 运维中心，平台配置类 → 系统管理；
     // 旧链接全部保留重定向兼容
     path: '/security',
     component: LAYOUT,
@@ -295,7 +337,7 @@ export default [
     meta: {
       title: { zh_CN: '安全中心', en_US: 'Security Center' },
       icon: shallowRef(LockOnIcon),
-      orderNo: 3,
+      orderNo: 4,
     },
     children: [
       {
@@ -354,11 +396,12 @@ export default [
         meta: { title: { zh_CN: '安全审计', en_US: 'Audit' }, hidden: true },
       },
       {
-        // 告警中心已迁至主机监控（/monitor/alerts）；旧链接重定向兼容（?query 透传）
+        // 告警中心已独立成组（现 /alerts/events）；本桩为原「审计与管理」
+        // 时代的老链接（?query 透传，含两级跳转链 /monitor/alerts 桩）
         path: 'alerts',
         name: 'AlertsMoved',
         redirect: (to) => ({
-          path: '/monitor/alerts',
+          path: '/alerts/events',
           query: { ...to.query },
         }),
         meta: { title: { zh_CN: '告警中心', en_US: 'Alerts' }, hidden: true },
@@ -445,11 +488,12 @@ export default [
         meta: { title: { zh_CN: '版本管理', en_US: 'Versions' }, hidden: true },
       },
       {
-        // 通知配置已迁至系统管理（/system/notify）；旧链接重定向兼容（?query 透传）
+        // 通知配置已迁至告警中心（现 /alerts/notify）；本桩为原「审计与管理」
+        // 时代的老链接（?query 透传）
         path: 'notify',
         name: 'NotifyConfigMoved',
         redirect: (to) => ({
-          path: '/system/notify',
+          path: '/alerts/notify',
           query: { ...to.query },
         }),
         meta: { title: { zh_CN: '通知配置', en_US: 'Notify' }, hidden: true },
@@ -477,7 +521,7 @@ export default [
     meta: {
       title: { zh_CN: 'AI 安全', en_US: 'AI Security' },
       icon: shallowRef(RobotIcon),
-      orderNo: 4,
+      orderNo: 5,
     },
     children: [
       {
@@ -499,7 +543,7 @@ export default [
     meta: {
       title: { zh_CN: 'AI 运营', en_US: 'AI Ops' },
       icon: shallowRef(AssignmentIcon),
-      orderNo: 5,
+      orderNo: 6,
     },
     children: [
       {
@@ -519,7 +563,7 @@ export default [
     meta: {
       title: { zh_CN: '系统管理', en_US: 'System' },
       icon: shallowRef(Setting1Icon),
-      orderNo: 6,
+      orderNo: 7,
     },
     children: [
       {
@@ -553,13 +597,14 @@ export default [
         },
       },
       {
+        // 通知配置已迁至告警中心（/alerts/notify）；旧链接重定向兼容（?query 透传）
         path: 'notify',
-        name: 'NotifyConfig',
-        component: () => import('@/pages/system/notify/index.vue'),
-        meta: {
-          title: { zh_CN: '通知配置', en_US: 'Notify'}, perm: 'system.notify',
-          icon: shallowRef(NotificationIcon),
-        },
+        name: 'SystemNotifyMoved',
+        redirect: (to) => ({
+          path: '/alerts/notify',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '通知配置', en_US: 'Notify' }, hidden: true },
       },
       {
         path: 'settings',
