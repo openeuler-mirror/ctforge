@@ -323,6 +323,34 @@ export const querySysLog = (id: string, q: SysLogQuery = {}) => {
   return http.get<never, { entries: SysLogEntry[]; total: number }>(`/agents/${id}/sys-log?${p.toString()}`);
 };
 
+// ---------- 登录 / 重启日志 ----------
+export interface LoginLogEntry {
+  time: number;
+  user?: string;
+  terminal?: string;
+  host?: string;
+  status: string; // success / failed
+}
+
+export interface RebootBoot {
+  boot_time: number;
+  shutdown_time?: number;
+  duration_sec?: number;
+  state: string; // running / clean / crash
+  kernel?: string;
+}
+
+export interface RebootCurrent {
+  boot_time: number;
+  uptime_sec: number;
+}
+
+export const getLoginLog = (id: string) =>
+  http.get<never, { entries: LoginLogEntry[]; total: number }>(`/agents/${id}/login-log`);
+
+export const getRebootLog = (id: string) =>
+  http.get<never, { boots: RebootBoot[]; current?: RebootCurrent | null; total: number }>(`/agents/${id}/reboot-log`);
+
 // ---------- 网络监控 ----------
 export interface NetIface {
   name: string;
