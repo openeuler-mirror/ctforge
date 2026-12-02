@@ -1,7 +1,6 @@
 import {
   CheckCircleIcon,
   MailIcon,
-  ChartBarIcon,
   CloudIcon,
   DashboardIcon,
   FileIcon,
@@ -275,10 +274,15 @@ export default [
         },
       },
       {
+        // 统计视图已由全局仪表盘取代（总览卡/告警/平均资源/Top5 全覆盖）；
+        // 旧链接重定向兼容（?query 透传）
         path: 'stats',
         name: 'Stats',
-        component: () => import('@/pages/system/stats/index.vue'),
-        meta: { title: { zh_CN: '统计视图', en_US: 'Stats'}, perm: 'system.stats', icon: shallowRef(ChartBarIcon) },
+        redirect: (to) => ({
+          path: '/monitor/dashboard',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '统计视图', en_US: 'Stats' }, hidden: true },
       },
       {
         path: 'topology',
