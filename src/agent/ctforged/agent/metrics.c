@@ -7,7 +7,10 @@
 #include <inttypes.h>
 #include <sys/statvfs.h>
 
-/* /proc/stat 采样差值计算 CPU 使用率 */
+/* /proc/stat 采样差值计算 CPU 使用率（steal 不计入分子分母：
+ * 宿主机繁忙时 vCPU 被偷走的时间若算作本机使用率，会让 guest 在
+ * 宿主高负载时恒报 100%；steal 单独累计供扩展使用） */
+static uint64_t g_steal_last;
 static int read_cpu(uint64_t *idle_all, uint64_t *total) {
     FILE *f = fopen("/proc/stat", "r");
     if (!f) return -1;
@@ -22,7 +25,9 @@ static int read_cpu(uint64_t *idle_all, uint64_t *total) {
                &user, &nice, &system, &idle, &iowait, &irq, &softirq, &steal) < 4)
         return -1;
     *idle_all = idle + iowait;
-    *total = user + nice + system + idle + iowait + irq + softirq + steal;
+    /* steal 从总量中剔除：guest 真实可用时间为除掉 steal 的部分 */
+    *total = user + nice + system + idle + iowait + irq + softirq;
+    g_steal_last = steal;
     return 0;
 }
 
