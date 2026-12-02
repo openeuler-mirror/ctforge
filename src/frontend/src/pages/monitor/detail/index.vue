@@ -52,6 +52,7 @@
         <OverviewPanel v-if="view === 'overview'" :agent-id="query.agent" :meta="agent" />
         <MonitorPanel v-else-if="view === 'monitor'" :agent-id="query.agent" />
         <HardwarePanel v-else-if="view === 'hardware'" :agent-id="query.agent" :meta="agent" />
+        <DiskSmartPanel v-else-if="view === 'disks'" :agent-id="query.agent" :meta="agent" />
         <NetworkPanel v-else-if="view === 'network'" :agent-id="query.agent" />
         <LogsPanel v-else-if="view === 'logs'" :agent-id="query.agent" />
         <SyslogPanel v-else-if="view === 'syslog'" :agent-id="query.agent" />
@@ -93,6 +94,7 @@ import { getAgent, type Agent } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
 import AgentManagePanel from './AgentManagePanel.vue';
 import ConfigPanel from './ConfigPanel.vue';
+import DiskSmartPanel from './DiskSmartPanel.vue';
 import DockerPanel from './DockerPanel.vue';
 import ExecPanel from './ExecPanel.vue';
 import HardwarePanel from './HardwarePanel.vue';
