@@ -87,6 +87,16 @@ func (s *Server) handleCtforge(w http.ResponseWriter, r *http.Request, id string
 		fail(w, http.StatusBadRequest, 40001, "module name required")
 		return
 	}
+	// insmod 参数（kmod module-params / elf 子进程 argv）：空格
+	// 分隔的 key=value 词法，长度封顶（agent 侧同样封顶）
+	if sub == "insmod" {
+		p := strings.TrimSpace(req.Params)
+		if len(p) > 256 {
+			fail(w, http.StatusBadRequest, 40004, "insmod params too long")
+			return
+		}
+		req.Params = p
+	}
 	// ttl 参数：首词限定 list/apply/cancel，长度封顶
 	if sub == "ttl" {
 		p := strings.TrimSpace(req.Params)
@@ -117,7 +127,14 @@ func (s *Server) handleCtforge(w http.ResponseWriter, r *http.Request, id string
 	// 构建 agent 消息 payload
 	var payload any
 	switch sub {
-	case "insmod", "rmmod":
+	case "insmod":
+		// params 可选：空则不带字段，agent 侧按裸加载处理
+		if req.Params != "" {
+			payload = map[string]string{"module": req.Module, "params": req.Params}
+		} else {
+			payload = map[string]string{"module": req.Module}
+		}
+	case "rmmod":
 		payload = map[string]string{"module": req.Module}
 	case "mod":
 		payload = map[string]string{"module": req.Module, "subcmd": req.Subcmd}
@@ -144,7 +161,14 @@ func (s *Server) handleCtforge(w http.ResponseWriter, r *http.Request, id string
 
 	// 变更类操作记审计（操作人/目标主机/参数）
 	switch sub {
-	case "insmod", "rmmod":
+	case "insmod":
+		detail := req.Module
+		if req.Params != "" {
+			detail += " " + req.Params
+		}
+		s.auth.AddAudit(sess.Username, "ctforge_"+sub, id, clientIP(r), true,
+			detail)
+	case "rmmod":
 		s.auth.AddAudit(sess.Username, "ctforge_"+sub, id, clientIP(r), true,
 			req.Module)
 	case "mod":
