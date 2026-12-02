@@ -10,10 +10,21 @@
       @expand="onExpanded"
     >
       <template #logo>
-        <span v-if="showLogo" :class="[`${prefix}-side-nav-logo-wrapper`, { 'logo-wrapper-collapsed': collapsed }]" @click="goHome">
-          <img class="side-nav-brand-logo" :src="logoUrl" alt="CTForge" />
-          <span v-if="!collapsed" class="side-nav-brand-name">CTForge</span>
-        </span>
+        <t-popup placement="right-top" trigger="hover" :show-arrow="true">
+          <template #content>
+            <div class="logo-pop">
+              <img class="logo-pop-img" :src="logoUrl" alt="CTForge" />
+              <div class="logo-pop-text">
+                <div class="logo-pop-name">CTForge</div>
+                <div class="logo-pop-sub">天翼云操作系统研发中心 · 安全组 · 开源项目</div>
+              </div>
+            </div>
+          </template>
+          <span v-if="showLogo" :class="[`${prefix}-side-nav-logo-wrapper`, { 'logo-wrapper-collapsed': collapsed }]" @click="goHome">
+            <img class="side-nav-brand-logo" :src="logoUrl" alt="CTForge" />
+            <span v-if="!collapsed" class="side-nav-brand-name">CTForge</span>
+          </span>
+        </t-popup>
       </template>
       <menu-content :nav-data="menu" />
       <template #operations>
@@ -186,6 +197,37 @@ const goHome = () => {
   width: 26px;
   height: 26px;
   flex-shrink: 0;
+}
+
+/* logo 悬停弹层：放大图标 + 项目名（与折叠菜单 tooltip 同为右侧弹出） */
+.logo-pop {
+  display: flex;
+  align-items: center;
+}
+
+.logo-pop-img {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+}
+
+.logo-pop-text {
+  margin-left: 12px;
+}
+
+.logo-pop-name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--td-text-color-primary);
+}
+
+.logo-pop-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--td-text-color-secondary);
+  white-space: nowrap;
 }
 
 .side-nav-brand-name {
