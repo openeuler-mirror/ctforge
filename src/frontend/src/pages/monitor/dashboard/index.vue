@@ -470,16 +470,35 @@ function renderCharts() {
       (el as any).__ec = inst;
       chartInstances.push(inst);
     }
+    // 主题适配：环心文字与分段留白取自当前配色（明暗模式各自成立）
+    const total = data[key].reduce((s, d) => s + d.value, 0);
+    const primary = getComputedStyle(el).color || '#333';
+    const secondary = getComputedStyle(document.documentElement)
+      .getPropertyValue('--td-text-color-placeholder').trim() || '#999';
+    const cardEl = el.closest('.t-card') as HTMLElement | null;
+    const cardBg = cardEl ? getComputedStyle(cardEl).backgroundColor : '';
+    const seg = cardBg && cardBg !== 'rgba(0, 0, 0, 0)'
+      ? { borderColor: cardBg, borderWidth: 2, borderRadius: 4 }
+      : { borderRadius: 4 };
     inst.setOption({
       tooltip: { trigger: 'item', formatter: '{b}: {c} 台（{d}%）' },
       legend: { bottom: 0, type: 'scroll', icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 11 } },
       color: PALETTE,
+      title: {
+        text: String(total),
+        subtext: '台',
+        left: 'center',
+        top: '38%',
+        textStyle: { fontSize: 20, fontWeight: 650, color: primary },
+        subtextStyle: { fontSize: 11, color: secondary },
+      },
       series: [{
         type: 'pie',
-        radius: ['42%', '68%'],
+        radius: ['46%', '66%'],
         center: ['50%', '44%'],
         label: { show: false },
         emphasis: { label: { show: true, formatter: '{b}\n{c} 台', fontSize: 12 } },
+        itemStyle: seg,
         data: data[key],
       }],
     });
