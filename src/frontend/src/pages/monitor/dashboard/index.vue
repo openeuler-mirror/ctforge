@@ -110,7 +110,7 @@
             <span class="res-title">{{ r.label }}</span>
             <span class="res-val" :style="{ color: r.color }">{{ r.text }}</span>
           </div>
-          <t-progress :percentage="r.pct" :color="r.color" :label="false" :stroke-width="8" style="margin-top: 14px" />
+          <t-progress v-if="r.pct != null" :percentage="r.pct" :color="r.color" :label="false" :stroke-width="8" style="margin-top: 14px" />
           <div class="dim res-sub">{{ r.sub }}</div>
         </t-card>
       </t-col>
@@ -386,7 +386,8 @@ const resourceCards = computed(() => {
     const isPct = !unit;
     return {
       label,
-      pct: isPct ? Math.min(100, Math.round(v)) : 0,
+      // 延迟不是百分比：无进度条可画（null），只给数值
+      pct: isPct ? Math.min(100, Math.round(v)) : null,
       text: isPct ? `${v.toFixed(1)}%` : `${v.toFixed(0)}${unit}`,
       color: isPct ? pctColor(v) : 'var(--td-brand-color)',
       sub: `在线主机 ${online.length} 台·平均值`,
@@ -730,6 +731,10 @@ onUnmounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+}
+/* 延迟卡无进度条，靠行拉伸保持四卡等高 */
+.res-card {
+  height: 100%;
 }
 .res-title {
   font-size: 13px;
