@@ -126,61 +126,32 @@
         </t-space>
       </template>
 
-      <!-- 行内展开：解锁被折叠的信息（标识/系统/运行）+ 常见快捷操作 -->
+      <!-- 行内展开：统一描述列表（标识/系统/资产/运行），键值对阅读替代旧堆叠 -->
       <template #expanded-row="{ row }">
         <div class="expand-panel" @click.stop>
-          <div class="expand-row">
-            <div class="expand-label">标识</div>
-            <div class="expand-content">
-              <span class="expand-item">
-                <span class="expand-k">MachineID</span>
-                <span class="mono expand-mid" :title="row.machineid">{{ row.machineid || '-' }}</span>
-                <t-link v-if="row.machineid" theme="primary" hover="color" size="small" @click.stop="copyText(row.machineid, 'MachineID')">复制</t-link>
-              </span>
-              <span v-if="row.agent_id && row.agent_id !== row.machineid" class="expand-item"><span class="expand-k">AgentID</span><span class="mono expand-mid">{{ row.agent_id }}</span></span>
-              <span class="expand-item"><span class="expand-k">架构</span>{{ row.arch || '-' }}</span>
-              <span class="expand-item"><span class="expand-k">版本</span>{{ row.version || '-' }}</span>
-            </div>
-          </div>
-          <div class="expand-row">
-            <div class="expand-label">系统</div>
-            <div class="expand-content">
-              <span class="expand-item">{{ osTooltip(row) || '-' }}</span>
-            </div>
-          </div>
-          <div class="expand-row">
-            <div class="expand-label">资产</div>
-            <div class="expand-content">
-              <span class="expand-item">
-                <span class="expand-k">责任人</span>
-                <t-tag
-                  :theme="assetOwner(row) === 'admin' ? 'warning' : 'primary'"
-                  variant="light"
-                  size="small"
-                >{{ assetOwner(row) }}</t-tag>
-              </span>
-              <span class="expand-item">
-                <span class="expand-k">归属部门</span>{{ assetOrg(row) || '-' }}
-              </span>
-              <span class="expand-item">
-                <span class="expand-k">环境</span>{{ row.asset?.env || '-' }}
-              </span>
-              <span v-if="isAdmin" class="expand-item dim" style="margin-left: auto">资产归属在「资产管理」页维护</span>
-            </div>
-          </div>
-          <div class="expand-row">
-            <div class="expand-label">运行</div>
-            <div class="expand-content">
-              <span class="expand-item"><span class="expand-k">延迟</span>{{ row.online && row.latency_ms != null ? row.latency_ms.toFixed(0) + 'ms' : '-' }}</span>
-              <span class="expand-item"><span class="expand-k">网络</span>{{ netSummary(row) }}</span>
-              <span class="expand-item"><span class="expand-k">心跳</span>{{ hbTitle(row) }}</span>
-              <span class="expand-item"><span class="expand-k">最后在线</span>{{ formatTime(row.last_seen) }}</span>
-            </div>
-          </div>
-          <div v-if="row.discovered && !row.online" class="expand-row">
-            <div class="expand-label">操作</div>
-            <div class="expand-content"><span class="discover-hint">等待 agent 连接后可操作</span></div>
-          </div>
+          <t-descriptions :column="3" layout="horizontal" size="small" class="expand-desc">
+            <t-descriptions-item label="MachineID">
+              <span class="mono expand-mid" :title="row.machineid">{{ row.machineid || '-' }}</span>
+              <t-link v-if="row.machineid" theme="primary" hover="color" size="small" style="margin-left: 6px" @click.stop="copyText(row.machineid, 'MachineID')">复制</t-link>
+            </t-descriptions-item>
+            <t-descriptions-item v-if="row.agent_id && row.agent_id !== row.machineid" label="AgentID">
+              <span class="mono expand-mid">{{ row.agent_id }}</span>
+            </t-descriptions-item>
+            <t-descriptions-item label="架构">{{ row.arch || '-' }}</t-descriptions-item>
+            <t-descriptions-item label="Agent 版本">{{ row.version || '-' }}</t-descriptions-item>
+            <t-descriptions-item label="操作系统" :span="2">{{ osTooltip(row) || '-' }}</t-descriptions-item>
+            <t-descriptions-item label="责任人">
+              <t-tag :theme="assetOwner(row) === 'admin' ? 'warning' : 'primary'" variant="light" size="small">{{ assetOwner(row) }}</t-tag>
+            </t-descriptions-item>
+            <t-descriptions-item label="归属部门">{{ assetOrg(row) || '-' }}</t-descriptions-item>
+            <t-descriptions-item label="环境">{{ row.asset?.env || '-' }}</t-descriptions-item>
+            <t-descriptions-item label="延迟">{{ row.online && row.latency_ms != null ? row.latency_ms.toFixed(0) + 'ms' : '-' }}</t-descriptions-item>
+            <t-descriptions-item label="网络">{{ netSummary(row) }}</t-descriptions-item>
+            <t-descriptions-item label="心跳">{{ hbTitle(row) }}</t-descriptions-item>
+            <t-descriptions-item label="最后在线">{{ formatTime(row.last_seen) }}</t-descriptions-item>
+          </t-descriptions>
+          <div v-if="isAdmin" class="dim expand-hint">资产归属在「资产管理」页维护</div>
+          <div v-if="row.discovered && !row.online" class="discover-hint">等待 agent 连接后可操作</div>
         </div>
       </template>
       <!-- 空态区分：过滤无结果 vs 尚无主机 -->
@@ -356,7 +327,7 @@ function hbTitle(row: any) {
   if (!hist.length) return '无心跳记录';
   const last = hist[hist.length - 1];
   const ago = Math.round((Date.now() - last) / 1000);
-  return `最近心跳 ${ago}s 前，共 ${hist.length} 条记录`;
+  return `${ago}s 前 · 共 ${hist.length} 条`;
 }
 
 function formatRate(bps?: number) {
@@ -548,44 +519,18 @@ onUnmounted(() => window.clearInterval(timer));
 .hb-cell.pending { background: #dcdcdc; }
 /* ---- 行内展开面板（解锁折叠信息 + 快捷操作） ---- */
 .expand-panel {
-  padding: 6px 8px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding: 4px 12px 8px;
 }
-.expand-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+/* 描述列表撑满展开行，长值（MachineID/OS）不换行以 ellipsis 收尾 */
+.expand-desc {
+  width: 100%;
 }
-.expand-label {
-  flex: none;
-  width: 40px;
-  text-align: right;
-  font-size: 12px;
-  color: var(--td-text-color-placeholder);
-  padding-top: 4px;
-  line-height: 20px;
-}
-.expand-content {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 20px;
-  font-size: 13px;
-  min-width: 0;
-  line-height: 24px;
-}
-.expand-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.expand-k {
-  font-size: 12px;
-  color: var(--td-text-color-secondary);
+.expand-desc :deep(.t-descriptions__item-label) {
   white-space: nowrap;
+}
+.expand-hint {
+  margin-top: 6px;
+  font-size: 12px;
 }
 .expand-mid {
   font-size: 12px;
