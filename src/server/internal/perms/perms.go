@@ -238,6 +238,48 @@ func (g *Grant) CanAccess(agentID string, agentGroups []string) bool {
 	return false
 }
 
+// cloneGrant 深拷贝授权：Permissions 与 Scope 的切片不与内部状态共享。
+// Check/Effective* 在锁外读这些切片，而 DeleteGroup 会就地过滤
+// Scope.Groups（gr.Scope.Groups[:0] 原地写）——浅拷贝即数据竞争，
+// 与 rules/persist 的导出隔离修复同族。
+func cloneGrant(g *Grant) *Grant {
+	if g == nil {
+		return nil
+	}
+	cp := *g
+	cp.Permissions = append([]string(nil), g.Permissions...)
+	cp.Scope.Groups = append([]string(nil), g.Scope.Groups...)
+	cp.Scope.Agents = append([]string(nil), g.Scope.Agents...)
+	return &cp
+}
+
+func cloneGroup(g *Group) *Group {
+	if g == nil {
+		return nil
+	}
+	cp := *g
+	cp.Agents = append([]string(nil), g.Agents...)
+	return &cp
+}
+
+func cloneUserGroup(g *UserGroup) *UserGroup {
+	if g == nil {
+		return nil
+	}
+	cp := *g
+	cp.Members = append([]string(nil), g.Members...)
+	return &cp
+}
+
+func cloneOrg(o *OrgUnit) *OrgUnit {
+	if o == nil {
+		return nil
+	}
+	cp := *o
+	cp.Members = append([]string(nil), o.Members...)
+	return &cp
+}
+
 // ---- 管理器 ----
 
 type Manager struct {
@@ -346,8 +388,7 @@ func (m *Manager) ListGroups() []*Group {
 	defer m.mu.RUnlock()
 	out := make([]*Group, 0, len(m.groups))
 	for _, g := range m.groups {
-		cp := *g
-		out = append(out, &cp)
+		out = append(out, cloneGroup(g))
 	}
 	return out
 }
@@ -398,8 +439,7 @@ func (m *Manager) ListUserGroups() []*UserGroup {
 	defer m.mu.RUnlock()
 	out := make([]*UserGroup, 0, len(m.userGroups))
 	for _, g := range m.userGroups {
-		cp := *g
-		out = append(out, &cp)
+		out = append(out, cloneUserGroup(g))
 	}
 	return out
 }
@@ -408,8 +448,7 @@ func (m *Manager) GetUserGroup(id string) *UserGroup {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if g, ok := m.userGroups[id]; ok {
-		cp := *g
-		return &cp
+		return cloneUserGroup(g)
 	}
 	return nil
 }
@@ -469,8 +508,7 @@ func (m *Manager) ListOrgs() []*OrgUnit {
 	defer m.mu.RUnlock()
 	out := make([]*OrgUnit, 0, len(m.orgs))
 	for _, o := range m.orgs {
-		cp := *o
-		out = append(out, &cp)
+		out = append(out, cloneOrg(o))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt < out[j].CreatedAt })
 	return out
@@ -481,8 +519,7 @@ func (m *Manager) GetOrg(id string) *OrgUnit {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if o, ok := m.orgs[id]; ok {
-		cp := *o
-		return &cp
+		return cloneOrg(o)
 	}
 	return nil
 }
@@ -608,8 +645,7 @@ func (m *Manager) ListGroupGrants() []*Grant {
 	defer m.mu.RUnlock()
 	out := make([]*Grant, 0, len(m.groupGrants))
 	for _, g := range m.groupGrants {
-		cp := *g
-		out = append(out, &cp)
+		out = append(out, cloneGrant(g))
 	}
 	return out
 }
@@ -618,8 +654,7 @@ func (m *Manager) GetGroupGrant(groupID string) *Grant {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if g, ok := m.groupGrants[groupID]; ok {
-		cp := *g
-		return &cp
+		return cloneGrant(g)
 	}
 	return nil
 }
@@ -672,8 +707,7 @@ func (m *Manager) GetGrant(username string) *Grant {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if g, ok := m.grants[username]; ok {
-		cp := *g
-		return &cp
+		return cloneGrant(g)
 	}
 	return nil
 }
@@ -683,8 +717,7 @@ func (m *Manager) ListGrants() []*Grant {
 	defer m.mu.RUnlock()
 	out := make([]*Grant, 0, len(m.grants))
 	for _, g := range m.grants {
-		cp := *g
-		out = append(out, &cp)
+		out = append(out, cloneGrant(g))
 	}
 	return out
 }
@@ -725,11 +758,7 @@ func (m *Manager) Check(username, perm, agentID string) bool {
 		return g.CanAccess(agentID, m.GroupsOfAgent(agentID))
 	}
 	m.mu.RLock()
-	gr := m.grants[username]
-	cp := Grant{}
-	if gr != nil {
-		cp = *gr
-	}
+	gr := cloneGrant(m.grants[username])
 	// 用户所属组 → 组授权副本
 	ugIDs := []string{}
 	for id, g := range m.userGroups {
@@ -740,20 +769,19 @@ func (m *Manager) Check(username, perm, agentID string) bool {
 			}
 		}
 	}
-	ggs := make([]Grant, 0, len(ugIDs))
+	ggs := make([]*Grant, 0, len(ugIDs))
 	for _, id := range ugIDs {
 		if gg, ok := m.groupGrants[id]; ok {
-			c := *gg
-			ggs = append(ggs, c)
+			ggs = append(ggs, cloneGrant(gg))
 		}
 	}
 	m.mu.RUnlock()
 
-	if gr != nil && check(&cp) {
+	if gr != nil && check(gr) {
 		return true
 	}
-	for i := range ggs {
-		if check(&ggs[i]) {
+	for _, gg := range ggs {
+		if check(gg) {
 			return true
 		}
 	}
@@ -787,13 +815,13 @@ func (m *Manager) HasAnyGrant(username string) bool {
 func (m *Manager) EffectivePerms(username string) []string {
 	now := time.Now()
 	m.mu.RLock()
-	gr := m.grants[username]
+	gr := cloneGrant(m.grants[username])
 	ggs := []*Grant{}
 	for id, g := range m.userGroups {
 		for _, u := range g.Members {
 			if u == username {
 				if gg, ok := m.groupGrants[id]; ok {
-					ggs = append(ggs, gg)
+					ggs = append(ggs, cloneGrant(gg))
 				}
 				break
 			}
@@ -826,13 +854,13 @@ func (m *Manager) EffectivePerms(username string) []string {
 func (m *Manager) EffectiveScopeAll(username string) bool {
 	now := time.Now()
 	m.mu.RLock()
-	gr := m.grants[username]
+	gr := cloneGrant(m.grants[username])
 	ggs := []*Grant{}
 	for id, g := range m.userGroups {
 		for _, u := range g.Members {
 			if u == username {
 				if gg, ok := m.groupGrants[id]; ok {
-					ggs = append(ggs, gg)
+					ggs = append(ggs, cloneGrant(gg))
 				}
 				break
 			}
@@ -855,7 +883,7 @@ func (m *Manager) EffectiveScopeAll(username string) bool {
 func (m *Manager) AllowedAgents(username string, allAgents []string) map[string]bool {
 	now := time.Now()
 	m.mu.RLock()
-	gr := m.grants[username]
+	gr := cloneGrant(m.grants[username])
 	ugIDs := []string{}
 	for id, g := range m.userGroups {
 		for _, u := range g.Members {
@@ -868,20 +896,14 @@ func (m *Manager) AllowedAgents(username string, allAgents []string) map[string]
 	ggs := make([]*Grant, 0, len(ugIDs))
 	for _, id := range ugIDs {
 		if gg, ok := m.groupGrants[id]; ok {
-			c := *gg
-			ggs = append(ggs, &c)
+			ggs = append(ggs, cloneGrant(gg))
 		}
-	}
-	var cp *Grant
-	if gr != nil {
-		c := *gr
-		cp = &c
 	}
 	m.mu.RUnlock()
 
 	var grants []*Grant
-	if cp != nil && cp.Valid(now) {
-		grants = append(grants, cp)
+	if gr != nil && gr.Valid(now) {
+		grants = append(grants, gr)
 	}
 	for _, gg := range ggs {
 		if gg.Valid(now) {
