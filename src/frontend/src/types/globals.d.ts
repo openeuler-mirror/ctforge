@@ -1,5 +1,8 @@
 // 通用声明
 
+// 前端构建日期（vite define 注入，形如 2026-12-02）
+declare const __APP_BUILD_DATE__: string;
+
 // Vue
 declare module '*.vue' {
   import type { DefineComponent } from 'vue';

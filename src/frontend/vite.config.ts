@@ -9,11 +9,18 @@ import svgLoader from 'vite-svg-loader';
 
 const CWD = process.cwd();
 
+// 前端版本号 = 构建日期（北京时间；Docker 构建容器为 UTC，故 +8h 取整）。
+// 仅前端源码变化触发重建时更新，与产物严格对应。
+const BUILD_DATE = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+
 // https://vitejs.dev/config/
 export default ({ mode }: ConfigEnv): UserConfig => {
   const { VITE_BASE_URL, VITE_API_URL_PREFIX } = loadEnv(mode, CWD);
   return {
     base: VITE_BASE_URL,
+    define: {
+      __APP_BUILD_DATE__: JSON.stringify(BUILD_DATE),
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
