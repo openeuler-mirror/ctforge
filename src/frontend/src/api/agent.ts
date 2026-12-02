@@ -351,6 +351,48 @@ export const getLoginLog = (id: string) =>
 export const getRebootLog = (id: string) =>
   http.get<never, { boots: RebootBoot[]; current?: RebootCurrent | null; total: number }>(`/agents/${id}/reboot-log`);
 
+// ---------- 认证 / 内核 / 定时任务 / 软件包日志 ----------
+export interface AuthLogEntry {
+  time: number;
+  kind: string; // sudo / su / ssh_ok / ssh_fail / ssh_invalid / session_open / session_close
+  user?: string;
+  host?: string;
+  detail?: string;
+}
+
+export interface KernelLogEntry {
+  time: number;
+  level: number;
+  level_name: string; // emerg..debug
+  message: string;
+}
+
+export interface CronLogEntry {
+  time: number;
+  user?: string;
+  command?: string;
+}
+
+export interface PkgLogEntry {
+  time: number;
+  action: string; // install / upgrade / remove / purge
+  package: string;
+  version?: string;
+  old_version?: string;
+}
+
+export const getAuthLog = (id: string) =>
+  http.get<never, { entries: AuthLogEntry[]; total: number }>(`/agents/${id}/auth-log`);
+
+export const getKernelLog = (id: string) =>
+  http.get<never, { entries: KernelLogEntry[]; total: number }>(`/agents/${id}/kernel-log`);
+
+export const getCronLog = (id: string) =>
+  http.get<never, { entries: CronLogEntry[]; total: number }>(`/agents/${id}/cron-log`);
+
+export const getPkgLog = (id: string) =>
+  http.get<never, { entries: PkgLogEntry[]; total: number }>(`/agents/${id}/pkg-log`);
+
 // ---------- 网络监控 ----------
 export interface NetIface {
   name: string;
