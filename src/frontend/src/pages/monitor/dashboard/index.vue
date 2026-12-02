@@ -140,66 +140,36 @@
       </t-card>
     </div>
 
-    <!-- Row4：Top 资源 + 最近动态 -->
-    <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
-      <t-col :span="6">
-        <t-card :bordered="false" :title="`资源占用 Top 5（按${topSortLabel}）`">
-          <template #actions>
-            <t-space :size="12" align="center">
-              <t-radio-group v-model="topSort" size="small">
-                <t-radio-button value="cpu">CPU</t-radio-button>
-                <t-radio-button value="mem">内存</t-radio-button>
-                <t-radio-button value="disk">磁盘</t-radio-button>
-              </t-radio-group>
-              <t-link theme="primary" hover="color" @click="$router.push('/monitor/agents')">主机列表</t-link>
-            </t-space>
-          </template>
-          <t-table :data="topAgents" :columns="topColumns" row-key="agent_id" size="small" hover @row-click="goDetail">
-            <template #host="{ row }">
-              <span class="top-host">{{ row.remark || row.hostname }}</span>
-            </template>
-            <template #cpu="{ row }">
-              <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.cpu_percent || 0))" :color="pctColor(row.last_metrics?.cpu_percent)" size="small" :label="false" style="width: 90px" />
-              <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.cpu_percent ?? 0).toFixed(1) }}</span>
-            </template>
-            <template #mem="{ row }">
-              <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.mem_percent || 0))" :color="pctColor(row.last_metrics?.mem_percent)" size="small" :label="false" style="width: 90px" />
-              <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.mem_percent ?? 0).toFixed(1) }}</span>
-            </template>
-            <template #disk="{ row }">
-              <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.disk_percent || 0))" :color="pctColor(row.last_metrics?.disk_percent)" size="small" :label="false" style="width: 90px" />
-              <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.disk_percent ?? 0).toFixed(1) }}</span>
-            </template>
-          </t-table>
-        </t-card>
-      </t-col>
-      <t-col :span="6">
-        <t-card :bordered="false" title="最近上下线动态">
-          <template #actions>
-            <t-tag v-if="history.length" variant="outline" size="small">累计离线 {{ ov.offline_total || 0 }} 次</t-tag>
-          </template>
-          <t-timeline v-if="history.length" class="hist-timeline">
-            <t-timeline-item
-              v-for="(h, i) in history.slice(0, 10)"
-              :key="i"
-              :dot-color="h.kind === 'online' ? 'var(--td-success-color)' : 'var(--td-error-color)'"
-            >
-              <div class="hist-line">
-                <t-tag :theme="h.kind === 'online' ? 'success' : 'danger'" variant="light" size="small" style="width: 44px; text-align: center">
-                  {{ h.kind === 'online' ? '上线' : '离线' }}
-                </t-tag>
-                <span class="hist-host">{{ h.hostname }}</span>
-                <t-tooltip :content="dayjs(h.at).format('YYYY-MM-DD HH:mm:ss')" placement="top">
-                  <span class="dim hist-at">{{ dayjs(h.at).fromNow() }}</span>
-                </t-tooltip>
-                <span v-if="h.kind === 'offline' && h.duration_s" class="dim hist-dur">· 在线 {{ fmtDuration(h.duration_s) }}</span>
-              </div>
-            </t-timeline-item>
-          </t-timeline>
-          <t-empty v-else description="暂无上下线记录" />
-        </t-card>
-      </t-col>
-    </t-row>
+    <!-- Row4：资源占用 Top 5（整行卡） -->
+    <t-card v-if="!firstLoad && agents.length" :bordered="false" class="top-card" :title="`资源占用 Top 5（按${topSortLabel}）`">
+      <template #actions>
+        <t-space :size="12" align="center">
+          <t-radio-group v-model="topSort" size="small">
+            <t-radio-button value="cpu">CPU</t-radio-button>
+            <t-radio-button value="mem">内存</t-radio-button>
+            <t-radio-button value="disk">磁盘</t-radio-button>
+          </t-radio-group>
+          <t-link theme="primary" hover="color" @click="$router.push('/monitor/agents')">主机列表</t-link>
+        </t-space>
+      </template>
+      <t-table :data="topAgents" :columns="topColumns" row-key="agent_id" size="small" hover @row-click="goDetail">
+        <template #host="{ row }">
+          <span class="top-host">{{ row.remark || row.hostname }}</span>
+        </template>
+        <template #cpu="{ row }">
+          <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.cpu_percent || 0))" :color="pctColor(row.last_metrics?.cpu_percent)" size="small" :label="false" style="width: 90px" />
+          <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.cpu_percent ?? 0).toFixed(1) }}</span>
+        </template>
+        <template #mem="{ row }">
+          <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.mem_percent || 0))" :color="pctColor(row.last_metrics?.mem_percent)" size="small" :label="false" style="width: 90px" />
+          <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.mem_percent ?? 0).toFixed(1) }}</span>
+        </template>
+        <template #disk="{ row }">
+          <t-progress :percentage="Math.min(100, Math.round(row.last_metrics?.disk_percent || 0))" :color="pctColor(row.last_metrics?.disk_percent)" size="small" :label="false" style="width: 90px" />
+          <span class="mono" style="margin-left: 6px">{{ (row.last_metrics?.disk_percent ?? 0).toFixed(1) }}</span>
+        </template>
+      </t-table>
+    </t-card>
   </div>
 </template>
 
@@ -212,14 +182,13 @@ import relativeTime from 'dayjs/plugin/relativeTime';
 import 'dayjs/locale/zh-cn';
 
 import {
-  listAgents, listAlerts, listHistory, listOrgs, getStatsOverview,
-  type Agent, type AlertItem, type HistEvent, type OrgUnit,
+  listAgents, listAlerts, listOrgs, getStatsOverview,
+  type Agent, type AlertItem, type OrgUnit,
 } from '@/api/agent';
 
 const router = useRouter();
 const agents = ref<Agent[]>([]);
 const ov = ref<Record<string, number>>({});
-const history = ref<HistEvent[]>([]);
 const alertsOpen = ref(0);
 const alertsList = ref<AlertItem[]>([]); // 未恢复告警明细（此前只用了计数）
 const orgs = ref<OrgUnit[]>([]);
@@ -251,16 +220,14 @@ function alertTheme(level?: string): 'danger' | 'warning' {
 async function fetchAll() {
   loading.value = true;
   try {
-    const [as, o, hi, al, os] = await Promise.all([
+    const [as, o, al, os] = await Promise.all([
       listAgents(),
       getStatsOverview().catch(() => ({} as Record<string, number>)),
-      listHistory('', 30).catch(() => [] as HistEvent[]),
       listAlerts().catch(() => [] as any[]),
       listOrgs().catch(() => [] as OrgUnit[]),
     ]);
     agents.value = as || [];
     ov.value = o || {};
-    history.value = hi || [];
     alertsList.value = (al as AlertItem[]) || [];
     alertsOpen.value = alertsList.value.length;
     orgs.value = os || [];
@@ -473,11 +440,6 @@ function fmtTime(at: number): string {
   const d = new Date(at);
   const two = (n: number) => String(n).padStart(2, '0');
   return `${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
-}
-function fmtDuration(s: number): string {
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.round(s / 60)}m`;
-  return `${(s / 3600).toFixed(1)}h`;
 }
 
 let tickTimer: number | undefined;
@@ -782,25 +744,8 @@ onUnmounted(() => {
   cursor: pointer;
   color: var(--td-brand-color);
 }
-.hist-timeline {
-  margin-top: 4px;
-}
-.hist-line {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 2px 0;
-  line-height: 20px;
-}
-.hist-host {
-  font-size: 13px;
-  min-width: 90px;
-}
-.hist-at {
-  cursor: default;
-}
-.hist-dur {
-  white-space: nowrap;
+.top-card {
+  margin-top: 12px;
 }
 .mono {
   font-family: 'SF Mono', Consolas, monospace;
