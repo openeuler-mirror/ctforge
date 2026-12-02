@@ -111,3 +111,41 @@ func TestUpdateUnreachableCronZeroesNextRun(t *testing.T) {
 		t.Fatalf("不可达 cron 更新后 NextRunAt 未清零: %d", cur.NextRunAt)
 	}
 }
+
+// TestCronDomDowOrSemantics 标准 Vixie cron 语义：日与周同时受限时命中取 OR。
+// "0 12 13 * 5" 应为"每月 13 号或每周五的 12:00"；旧实现做纯 AND——
+// 只在 13 号恰逢周五才触发，从标准 crontab 迁移来的任务会静默漏跑。
+func TestCronDomDowOrSemantics(t *testing.T) {
+	from := time.Date(2026, 12, 3, 10, 0, 0, 0, time.Local) // 周四
+
+	// 双受限：OR → 最近命中是次日（周五）12:00；
+	// 旧 AND 语义会扫到 2027-08-13（下一个"恰逢周五的 13 号"）
+	got, err := NextRun("0 12 13 * 5", from)
+	if err != nil {
+		t.Fatalf("NextRun: %v", err)
+	}
+	want := time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	if !got.Equal(want) {
+		t.Fatalf("日/周双受限应取 OR：期望 %s（13 号或周五的最近者），实际 %s（旧 AND 语义？）", want, got)
+	}
+
+	// 对照：仅日受限 → 下一个 13 号（单受限语义不变）
+	got, err = NextRun("0 12 13 * *", from)
+	if err != nil {
+		t.Fatalf("NextRun: %v", err)
+	}
+	want = time.Date(2026, 12, 13, 12, 0, 0, 0, time.Local)
+	if !got.Equal(want) {
+		t.Fatalf("仅日受限语义被改变：期望 %s，实际 %s", want, got)
+	}
+
+	// 对照：仅周受限 → 最近周五（单受限语义不变）
+	got, err = NextRun("0 12 * * 5", from)
+	if err != nil {
+		t.Fatalf("NextRun: %v", err)
+	}
+	want = time.Date(2026, 12, 4, 12, 0, 0, 0, time.Local)
+	if !got.Equal(want) {
+		t.Fatalf("仅周受限语义被改变：期望 %s，实际 %s", want, got)
+	}
+}
