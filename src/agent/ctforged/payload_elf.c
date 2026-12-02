@@ -483,6 +483,88 @@ static void elf_teardown(struct module_info *mi, struct payload_elf_proc *ctx)
 /* the load handshake gives the child this long to report ready */
 #define ELF_READY_TIMEOUT_SEC 10
 
+/* ---- request writing ---- */
+
+/*
+ * The daemon writes to child pipes from the rpc path: once a
+ * child dies those writes turn into EPIPE, and with SIGPIPE at
+ * its default disposition a single dead child would kill the
+ * whole daemon. Ignore it process-wide (standard daemon
+ * practice); write() still reports EPIPE to the caller.
+ */
+static void elf_ignore_sigpipe_once(void)
+{
+	static int done;
+
+	if (!done) {
+		signal(SIGPIPE, SIG_IGN);
+		done = 1;
+	}
+}
+
+/* escape a raw string into a JSON string value (quotes, backslash
+ * and control characters); returns malloc'ed text or NULL
+ */
+static char *elf_json_escape(const char *src)
+{
+	size_t n = strlen(src), off = 0;
+	char *dst = malloc(2 * n + 1);
+
+	if (!dst)
+		return NULL;
+	for (size_t i = 0; i < n; i++) {
+		unsigned char c = (unsigned char)src[i];
+
+		switch (c) {
+		case '"':
+			dst[off++] = '\\';
+			dst[off++] = '"';
+			break;
+		case '\\':
+			dst[off++] = '\\';
+			dst[off++] = '\\';
+			break;
+		case '\n':
+			dst[off++] = '\\';
+			dst[off++] = 'n';
+			break;
+		case '\r':
+			dst[off++] = '\\';
+			dst[off++] = 'r';
+			break;
+		case '\t':
+			dst[off++] = '\\';
+			dst[off++] = 't';
+			break;
+		default:
+			if (c < 0x20)
+				off += snprintf(dst + off, 7, "\\u%04x", c);
+			else
+				dst[off++] = (char)c;
+		}
+	}
+	dst[off] = '\0';
+	return dst;
+}
+
+/* write the whole buffer, retrying short writes and EINTR */
+static int elf_write_all(int fd, const char *buf, size_t len)
+{
+	size_t off = 0;
+
+	while (off < len) {
+		ssize_t n = write(fd, buf + off, len - off);
+
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		off += (size_t)n;
+	}
+	return 0;
+}
+
 static int elf_load(struct ctforged_params *s, const char *params)
 {
 	struct module_info *mi = s->modinfo;
@@ -501,6 +583,11 @@ static int elf_load(struct ctforged_params *s, const char *params)
 	ctx = elf_ctx_create();
 	if (!ctx)
 		return -1;
+
+	/* dead-child writes must surface as EPIPE, not as a signal
+	 * that kills the daemon
+	 */
+	elf_ignore_sigpipe_once();
 
 	if (elf_spawn(mi, ctx, params) < 0)
 		goto err_ctx;
