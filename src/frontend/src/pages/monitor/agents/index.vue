@@ -79,17 +79,17 @@
         <t-tooltip :content="`连接来源 ${row.source_ip || '—'}（agent 自报 ${row.ip || '—'}）`">
           <span
             v-if="row.ip"
-            class="copy-cell mono"
+            class="copy-cell"
             title="点击复制"
             @click.stop="copyText(row.ip, 'IP')"
           >{{ row.ip }}<t-icon name="copy" size="12px" class="copy-icon" /></span>
-          <span v-else class="mono">-</span>
+          <span v-else class="dim">-</span>
         </t-tooltip>
       </template>
       <template #machineid="{ row }">
         <span
           v-if="row.machineid"
-          class="mono machineid copy-cell"
+          class="machineid copy-cell"
           :title="row.machineid"
           @click.stop="copyMachineid(row)"
         >{{ shortMachineid(row) }}<t-icon name="copy" size="12px" class="copy-icon" /></span>
@@ -132,11 +132,11 @@
         <div class="expand-panel" @click.stop>
           <t-descriptions :column="3" layout="horizontal" size="small" class="expand-desc">
             <t-descriptions-item label="MachineID">
-              <span class="mono expand-mid" :title="row.machineid">{{ row.machineid || '-' }}</span>
+              <span class="expand-mid" :title="row.machineid">{{ row.machineid || '-' }}</span>
               <t-link v-if="row.machineid" theme="primary" hover="color" size="small" style="margin-left: 6px" @click.stop="copyText(row.machineid, 'MachineID')">复制</t-link>
             </t-descriptions-item>
             <t-descriptions-item v-if="row.agent_id && row.agent_id !== row.machineid" label="AgentID">
-              <span class="mono expand-mid">{{ row.agent_id }}</span>
+              <span class="expand-mid">{{ row.agent_id }}</span>
             </t-descriptions-item>
             <t-descriptions-item label="架构">{{ row.arch || '-' }}</t-descriptions-item>
             <t-descriptions-item label="Agent 版本">{{ row.version || '-' }}</t-descriptions-item>
@@ -542,21 +542,13 @@ onUnmounted(() => window.clearInterval(timer));
   margin-top: 6px;
   font-size: 12px;
 }
+/* 展开面板中的 ID 值：字号/颜色随描述列表默认值（不再缩小变灰），
+   仅保留 break-all——长十六进制串无断点，防溢出 */
 .expand-mid {
-  font-size: 12px;
-  color: var(--td-text-color-secondary);
   word-break: break-all;
 }
-.machineid {
-  font-family: 'JetBrains Mono', Menlo, Consolas, monospace;
-  font-size: 12px;
-  color: var(--td-text-color-secondary);
-  cursor: pointer;
-  user-select: none;
-}
-.machineid:hover {
-  color: var(--td-brand-color);
-}
+/* machineid 单元格无专属样式：与 IP 等单元格同字体/字号/颜色，
+   类名仅作行定位钩子保留；复制交互由 copy-cell 承担 */
 /* 可复制单元格：hover 才亮出复制图标，避免常态噪音 */
 .copy-cell {
   cursor: pointer;
