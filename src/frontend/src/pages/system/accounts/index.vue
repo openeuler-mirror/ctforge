@@ -789,6 +789,7 @@ const permTextMap: Record<string, string> = {
   'agent.cmd.exec': '执行命令', 'agent.service': '服务管理', 'agent.pkg': '软件包管理',
   'agent.sysuser': '系统账户', 'agent.syslog': '系统日志', 'agent.security': '安全审计',
   'agent.portfwd': '端口转发', 'agent.upgrade': '远程升级', 'agent.uninstall': '远程卸载',
+  'agent.docker': 'Docker 容器', 'agent.libvirt': '虚拟机管理', 'system.cmdb': '资产信息(CMDB)',
   'system.deploy': '部署客户端', 'system.approval': '批准客户端', 'system.task': '定时任务',
   'system.alert': '告警管理', 'system.notify': '通知配置', 'system.accounts': '账户管理',
   'system.audit': '审计日志', 'system.stats': '统计', 'system.topology': '拓扑', 'system.ai': 'AI 分析',
