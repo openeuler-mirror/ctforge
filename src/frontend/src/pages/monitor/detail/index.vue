@@ -146,7 +146,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
     title: '日志',
     items: [
       { value: 'logs', label: '日志分析', desc: '关键字/级别过滤与统计', icon: 'file-paste', perm: 'agent.logs' },
-      { value: 'syslog', label: '系统日志', desc: 'syslog/journal 查询', icon: 'computer', perm: 'agent.syslog' },
+      { value: 'syslog', label: '系统日志', desc: 'syslog/journal 查询', icon: 'root-list', perm: 'agent.syslog' },
     ],
   },
   {
@@ -168,7 +168,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
     title: '安全',
     items: [
       { value: 'intrusion', label: '入侵检测', desc: 'ctforged 模块加载/卸载、实时事件流', icon: 'layers', perm: 'agent.view' },
-      { value: 'hardening', label: '主机加固', desc: '基线检查/一键加固、实时扫描', icon: 'shield', perm: 'agent.cmd.exec' },
+      { value: 'hardening', label: '主机加固', desc: '基线检查/一键加固、实时扫描', icon: 'secured', perm: 'agent.cmd.exec' },
       { value: 'scan', label: '自定义扫描', desc: '勾选探测项、按需扫描与报告下载', icon: 'search', perm: 'agent.cmd.exec' },
     ],
   },
