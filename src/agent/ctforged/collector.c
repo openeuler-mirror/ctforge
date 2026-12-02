@@ -46,7 +46,10 @@ static atomic_int collector_running;
 static pthread_t collector_thread_id;
 static FILE *events_fp;
 static char events_date[16]; /* YYYYMMDD */
-static int events_pending; /* set on write, cleared per poll cycle */
+/* set on write, cleared per poll cycle; atomic now that two
+ * threads write events (collector thread, elf child readers)
+ */
+static atomic_int events_pending;
 
 static void events_file_ensure(void)
 {
@@ -133,23 +136,24 @@ static void events_write_line(const char *ts, const char *module,
 		fprintf(events_fp,
 			"{\"ts\":\"%s\",\"module\":\"%s\",%s}\n",
 			ts, esc_mod, payload);
-		events_pending = 1;
+		atomic_store(&events_pending, 1);
 	}
 	pthread_mutex_unlock(&events_io_lock);
 }
 
 /* Flush the events stdio buffer once per poll cycle instead of per
  * event (one write syscall per 100ms regardless of the event rate)
- * and sync the file at most once per LOG_FSYNC_SEC. The only event
- * writer is the collector thread itself, so events_pending needs no
- * lock; events_io_lock still guards events_fp against stop/close.
+ * and sync the file at most once per LOG_FSYNC_SEC. The test-and-
+ * clear is an atomic exchange: a racing writer (an elf child
+ * reader) that sets the flag after the exchange is flushed by the
+ * next cycle instead of being lost to the clear.
  */
 static void events_cycle_flush(void)
 {
 	static time_t last_fsync;
 	time_t now;
 
-	if (!events_pending)
+	if (!atomic_exchange(&events_pending, 0))
 		return;
 
 	pthread_mutex_lock(&events_io_lock);
@@ -163,7 +167,32 @@ static void events_cycle_flush(void)
 		}
 	}
 	pthread_mutex_unlock(&events_io_lock);
-	events_pending = 0;
+}
+
+/*
+ * collector_log_external - append one events record for a
+ * producer outside the eBPF ring buffers: an elf payload child
+ * streams type 2 event notifications, and the daemon writes each
+ * one into the same daily JSONL file the collector maintains.
+ *
+ * @json_fragment must already be a valid JSON "key":value piece
+ * (e.g. "elf":{...}); it is spliced in verbatim, not escaped -
+ * the fragment is serialized JSON from the child, the same way
+ * the v1 path splices its own composed "ev" object.
+ */
+void collector_log_external(const char *module_name,
+			    const char *json_fragment)
+{
+	time_t now = time(NULL);
+	struct tm tm_buf;
+	char ts[32];
+
+	if (!module_name || !json_fragment)
+		return;
+
+	localtime_r(&now, &tm_buf);
+	strftime(ts, sizeof(ts), "%Y-%m-%dT%H:%M:%S", &tm_buf);
+	events_write_line(ts, module_name, json_fragment);
 }
 
 /* v1 structured record: typed fields + escaped ctx string */

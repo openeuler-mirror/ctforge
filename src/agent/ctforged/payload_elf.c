@@ -281,9 +281,10 @@ static void elf_line_buf_flush(struct elf_line_buf *lb,
  * type 1 lines are replies: when the taskid matches the pending
  * request, the reply code and data object are moved into the
  * waiter's slot and the cond fires. type 2 lines are child
- * notifications: "ready" completes the load handshake; anything
- * else is passed over for now (routing runtime events to the
- * events file lands with the collector hook).
+ * notifications: "ready" completes the load handshake and
+ * "event" params are routed into the daily events JSONL (as an
+ * "elf" record next to the collector's "ev" records); anything
+ * else is logged and dropped.
  */
 static void elf_handle_line(struct elf_reader *r, const char *line)
 {
@@ -321,17 +322,51 @@ static void elf_handle_line(struct elf_reader *r, const char *line)
 		}
 		pthread_mutex_unlock(&ctx->rpc_lock);
 	} else if (type == 2) {
+		json_object *params_obj = NULL;
+		const char *method = NULL;
+
 		if (json_object_object_get_ex(obj, "method", &method_obj) &&
-		    json_object_is_type(method_obj, json_type_string) &&
-		    strcmp(json_object_get_string(method_obj), "ready") == 0) {
+		    json_object_is_type(method_obj, json_type_string))
+			method = json_object_get_string(method_obj);
+		if (!method)
+			goto out;
+
+		if (strcmp(method, "ready") == 0) {
 			pthread_mutex_lock(&ctx->rpc_lock);
 			ctx->ready = 1;
 			pthread_cond_broadcast(&ctx->rpc_done);
 			pthread_mutex_unlock(&ctx->rpc_lock);
+		} else if (strcmp(method, "event") == 0 &&
+			   json_object_object_get_ex(obj, "params",
+						     &params_obj) &&
+			   json_object_is_type(params_obj,
+					       json_type_object)) {
+			/* route the child event into the daily events
+			 * JSONL under the module name, as an "elf"
+			 * record: the server eventlog API passes
+			 * unknown fields through verbatim, so the
+			 * frontend event stream needs no changes
+			 */
+			const char *params_str =
+				json_object_to_json_string_ext(
+					params_obj, JSON_C_TO_STRING_PLAIN);
+			char *frag;
+
+			if (params_str &&
+			    asprintf(&frag, "\"elf\":%s", params_str) >= 0) {
+				collector_log_external(r->mi->module_name,
+						       frag);
+				free(frag);
+			}
+		} else {
+			/* unknown notification: a newer child speaking
+			 * a method this daemon does not know must not
+			 * have it silently dropped into the events
+			 * file either
+			 */
+			pr_dbg("elf[%s]: unknown notification '%s'",
+			       r->mi->module_name, method);
 		}
-		/* runtime event notifications are routed to the events
-		 * file once the collector hook lands
-		 */
 	}
 
 out:
