@@ -52,6 +52,7 @@
         <OverviewPanel v-if="view === 'overview'" :agent-id="query.agent" :meta="agent" />
         <MonitorPanel v-else-if="view === 'monitor'" :agent-id="query.agent" />
         <HardwarePanel v-else-if="view === 'hardware'" :agent-id="query.agent" :meta="agent" />
+        <CmdbPanel v-else-if="view === 'cmdb'" :agent-id="query.agent" :meta="agent" @refresh="fetchAgent" />
         <DiskSmartPanel v-else-if="view === 'disks'" :agent-id="query.agent" :meta="agent" />
         <NetworkPanel v-else-if="view === 'network'" :agent-id="query.agent" />
         <LogsPanel v-else-if="view === 'logs'" :agent-id="query.agent" />
@@ -100,6 +101,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { getAgent, type Agent } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
 import AgentManagePanel from './AgentManagePanel.vue';
+import CmdbPanel from './CmdbPanel.vue';
 import ConfigPanel from './ConfigPanel.vue';
 import DiskSmartPanel from './DiskSmartPanel.vue';
 import DockerPanel from './DockerPanel.vue';
@@ -154,6 +156,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'hardware', label: '硬件信息', desc: 'CPU/内存/平台/磁盘/网卡', icon: 'cpu' },
       { value: 'disks', label: '磁盘监控', desc: '磁盘清单与 SMART 健康状态', icon: 'hard-drive' },
       { value: 'network', label: '网络监控', desc: '速率、接口、TCP 状态、TOP 远端', icon: 'internet' },
+      { value: 'cmdb', label: 'CMDB 信息', desc: '所属部门/组织/架构/项目登记', icon: 'server' },
     ],
   },
   {
