@@ -71,9 +71,11 @@
           </t-card>
         </t-col>
       </t-row>
-      <t-card :bordered="false" style="margin-top: 12px">
-        <t-skeleton :row-col="[{ width: '100%', height: '224px' }]" animation="gradient" />
-      </t-card>
+      <div class="dist-row">
+        <t-card v-for="i in 4" :key="`sk-dist-${i}`" :bordered="false" class="dist-card">
+          <t-skeleton :row-col="[{ width: '42%', size: 'small' }, { width: '100%', height: '6px' }, { width: '70%', height: '6px' }]" animation="gradient" />
+        </t-card>
+      </div>
     </div>
 
     <!-- Row1：统计卡片（5 张等宽；12 栅格无法整除，改用 flex） -->
@@ -114,14 +116,29 @@
       </t-card>
     </div>
 
-    <!-- Row3：分布环形图 -->
-    <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
-      <t-col v-for="d in distCharts" :key="d.key" :span="3">
-        <t-card :bordered="false" :title="d.title">
-          <div :ref="(el: any) => (chartEls[d.key] = el)" class="dist-chart"></div>
-        </t-card>
-      </t-col>
-    </t-row>
+    <!-- Row3：分布卡（类目条形；环形图在单类目场景只是一圈色环，条形对退化数据依然直观） -->
+    <div v-if="!firstLoad && agents.length" class="dist-row">
+      <t-card v-for="d in distCards" :key="d.key" :bordered="false" class="dist-card">
+        <template #title>{{ d.title }}</template>
+        <template #actions>
+          <span class="dim">{{ d.total }} 台</span>
+        </template>
+        <div class="dist-list">
+          <div v-for="(item, i) in d.items" :key="item.name" class="dist-item">
+            <div class="dist-line">
+              <span class="dist-dot" :style="{ background: distColor(i) }"></span>
+              <span class="dist-name" :title="item.name">{{ item.name }}</span>
+              <span class="dim dist-pct">{{ item.pct }}%</span>
+              <span class="dist-count">{{ item.value }}</span>
+            </div>
+            <div class="dist-bar-track">
+              <div class="dist-bar" :style="{ width: `${item.pct}%`, background: distColor(i) }"></div>
+            </div>
+          </div>
+          <div v-if="!d.items.length" class="dim dist-empty">暂无数据</div>
+        </div>
+      </t-card>
+    </div>
 
     <!-- Row4：Top 资源 + 最近动态 -->
     <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
@@ -187,10 +204,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, reactive, nextTick, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, reactive, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
-import * as echarts from 'echarts';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
 import 'dayjs/locale/zh-cn';
@@ -252,9 +268,7 @@ async function fetchAll() {
     lastRefreshAt.value = Date.now();
     refreshFailed.value = false;
     animateStats();
-    firstLoad.value = false; // 先解除首屏骨架，图表行进入 DOM 后再初始化（否则首轮空图，需等下一轮刷新）
-    await nextTick();
-    renderCharts();
+    firstLoad.value = false; // 先解除首屏骨架，行进入 DOM 后即随 computed 渲染
   } catch (e: any) {
     refreshFailed.value = true;
     refreshError.value = e?.message || '加载仪表盘失败';
@@ -399,17 +413,15 @@ const resourceCards = computed(() => {
   ];
 });
 
-// ---------- 分布图 ----------
-const distCharts = [
-  { key: 'os', title: '系统分布' },
-  { key: 'ver', title: 'Agent 版本分布' },
-  { key: 'env', title: '环境分布（CMDB）' },
-  { key: 'owner', title: '责任人分布（CMDB）' },
+// ---------- 分布卡（类目条形） ----------
+const distDefs = [
+  { key: 'os', title: '系统分布', pick: (a: Agent) => a.os_version || a.os },
+  { key: 'ver', title: 'Agent 版本分布', pick: (a: Agent) => `v${a.version}` },
+  { key: 'env', title: '环境分布（CMDB）', pick: (a: Agent) => a.asset?.env },
+  { key: 'owner', title: '责任人分布（CMDB）', pick: (a: Agent) => a.asset?.owner || 'admin' },
 ];
-// 函数 ref 收集图表容器（v-for 字符串 ref 会填充数组，故用函数式）
-const chartEls: Record<string, HTMLElement | undefined> = {};
 
-function distData(pick: (a: Agent) => string | undefined): { name: string; value: number }[] {
+function distCount(pick: (a: Agent) => string | undefined): { name: string; value: number }[] {
   const m = new Map<string, number>();
   for (const a of agents.value) {
     const k = pick(a) || '未标注';
@@ -418,67 +430,22 @@ function distData(pick: (a: Agent) => string | undefined): { name: string; value
   return Array.from(m, ([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
 }
 
-const chartInstances: echarts.ECharts[] = [];
-// 容器尺寸变化（侧栏收起、窗口缩放）时同步重排图表
-let chartObserver: ResizeObserver | undefined;
-function observeCharts() {
-  if (typeof ResizeObserver === 'undefined') return;
-  chartObserver?.disconnect();
-  chartObserver = new ResizeObserver(() => {
-    chartInstances.forEach((c) => c.resize());
-  });
-  Object.values(chartEls).forEach((el) => el && chartObserver!.observe(el));
-}
-function renderCharts() {
-  const data: Record<string, { name: string; value: number }[]> = {
-    os: distData((a) => a.os_version || a.os),
-    ver: distData((a) => `v${a.version}`),
-    env: distData((a) => a.asset?.env),
-    owner: distData((a) => a.asset?.owner || 'admin'),
+const distCards = computed(() => distDefs.map((d) => {
+  const all = distCount(d.pick);
+  const total = all.reduce((s, x) => s + x.value, 0);
+  // 类目过多时收敛为 Top 5 + 其他
+  const items = all.slice(0, 5);
+  const rest = all.slice(5).reduce((s, x) => s + x.value, 0);
+  if (rest > 0) items.push({ name: '其他', value: rest });
+  return {
+    ...d,
+    total,
+    items: items.map((x) => ({ ...x, pct: total ? Math.round((x.value / total) * 100) : 0 })),
   };
-  for (const key of Object.keys(data)) {
-    const el = chartEls[key];
-    if (!el) continue;
-    let inst: echarts.ECharts | undefined = (el as any).__ec;
-    if (!inst) {
-      inst = echarts.init(el);
-      (el as any).__ec = inst;
-      chartInstances.push(inst);
-    }
-    // 主题适配：环心文字与分段留白取自当前配色（明暗模式各自成立）
-    const total = data[key].reduce((s, d) => s + d.value, 0);
-    const primary = getComputedStyle(el).color || '#333';
-    const secondary = getComputedStyle(document.documentElement)
-      .getPropertyValue('--td-text-color-placeholder').trim() || '#999';
-    const cardEl = el.closest('.t-card') as HTMLElement | null;
-    const cardBg = cardEl ? getComputedStyle(cardEl).backgroundColor : '';
-    const seg = cardBg && cardBg !== 'rgba(0, 0, 0, 0)'
-      ? { borderColor: cardBg, borderWidth: 2, borderRadius: 4 }
-      : { borderRadius: 4 };
-    inst.setOption({
-      tooltip: { trigger: 'item', formatter: '{b}: {c} 台（{d}%）' },
-      legend: { bottom: 0, type: 'scroll', icon: 'circle', itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 11 } },
-      color: PALETTE,
-      title: {
-        text: String(total),
-        subtext: '台',
-        left: 'center',
-        top: '38%',
-        textStyle: { fontSize: 20, fontWeight: 650, color: primary },
-        subtextStyle: { fontSize: 11, color: secondary },
-      },
-      series: [{
-        type: 'pie',
-        radius: ['46%', '66%'],
-        center: ['50%', '44%'],
-        label: { show: false },
-        emphasis: { label: { show: true, formatter: '{b}\n{c} 台', fontSize: 12 } },
-        itemStyle: seg,
-        data: data[key],
-      }],
-    });
-  }
-  observeCharts();
+}));
+
+function distColor(i: number): string {
+  return PALETTE[i % PALETTE.length];
 }
 
 // ---------- Top 资源 ----------
@@ -524,8 +491,6 @@ onUnmounted(() => {
   if (timer) window.clearInterval(timer);
   if (tickTimer) window.clearInterval(tickTimer);
   document.removeEventListener('visibilitychange', onVisible);
-  chartObserver?.disconnect();
-  chartInstances.forEach((c) => c.dispose());
 });
 </script>
 
@@ -752,8 +717,66 @@ onUnmounted(() => {
 .res-sub {
   margin-top: 6px;
 }
-.dist-chart {
-  height: 220px;
+.dist-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+.dist-row .dist-card {
+  flex: 1;
+  min-width: 0;
+}
+.dist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dist-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.dist-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dist-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+}
+.dist-pct {
+  white-space: nowrap;
+}
+.dist-count {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--td-text-color-primary);
+  min-width: 20px;
+  text-align: right;
+}
+.dist-bar-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--td-bg-color-component);
+  overflow: hidden;
+}
+.dist-bar {
+  height: 100%;
+  border-radius: 3px;
+  min-width: 2px;
+  transition: width 0.3s ease;
+}
+.dist-empty {
+  padding: 8px 0;
 }
 .top-host {
   cursor: pointer;
