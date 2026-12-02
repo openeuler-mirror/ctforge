@@ -299,6 +299,14 @@ export default [
         meta: { title: { zh_CN: '安全态势', en_US: 'Security Posture' }, perm: 'agent.security', icon: shallowRef(LockOnIcon) },
       },
       {
+        // 合规基线：检查项 × 主机 矩阵（与安全态势同源），
+        // 支持全量复检与单机明细
+        path: 'baseline',
+        name: 'SecurityBaseline',
+        component: () => import('@/pages/security/baseline/index.vue'),
+        meta: { title: { zh_CN: '合规基线', en_US: 'Compliance Baseline' }, perm: 'agent.security', icon: shallowRef(CheckCircleIcon) },
+      },
+      {
         // 登录审计：全员可见（无 perm/roles 限制）——管理员看全局，
         // 普通用户服务端强制只返回本人的登录/登出记录
         path: 'loginaudit',
