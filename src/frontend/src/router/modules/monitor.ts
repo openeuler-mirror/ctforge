@@ -12,7 +12,6 @@ import {
   UploadIcon,
   SettingIcon,
   TaskIcon,
-  UsergroupIcon,
   UserCircleIcon,
 } from 'tdesign-icons-vue-next';
 import { shallowRef } from 'vue';
@@ -306,13 +305,14 @@ export default [
         },
       },
       {
+        // RBAC 已并入账户管理（/security/accounts）：老链接按原页签重定向，?tab= 透传
         path: 'rbac',
         name: 'RbacManage',
-        component: () => import('@/pages/system/rbac/index.vue'),
-        meta: {
-          title: { zh_CN: 'RBAC 权限', en_US: 'RBAC'}, perm: 'system.group',
-          icon: shallowRef(UsergroupIcon),
-        },
+        redirect: (to) => ({
+          path: '/security/accounts',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: 'RBAC 权限', en_US: 'RBAC' }, hidden: true },
       },
       {
         path: 'cmdb',
@@ -362,12 +362,14 @@ export default [
         },
       },
       {
-        // 账户管理（system.accounts）：账户 CRUD + 修改密码/禁用/删除
+        // 账户管理（system.accounts）：账户 CRUD + 修改密码/禁用/删除。
+        // RBAC 已并入：用户组/组织架构/主机分组/授权为页签（system.group 任一即可进入，
+        // 页签按权限点显隐——账户/授权需 system.accounts，其余需 system.group）
         path: 'accounts',
         name: 'AccountManage',
         component: () => import('@/pages/system/accounts/index.vue'),
         meta: {
-          title: { zh_CN: '账户管理', en_US: 'Accounts'}, perm: 'system.accounts',
+          title: { zh_CN: '账户管理', en_US: 'Accounts'}, perm: ['system.accounts', 'system.group'],
           icon: shallowRef(UserCircleIcon),
         },
       },
