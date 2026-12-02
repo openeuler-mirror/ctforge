@@ -218,6 +218,11 @@ int payload_module_list_json(json_object **result)
 			json_object_new_string(
 				iter->backend ? iter->backend->kind_name :
 						"ebpf"));
+		/* optional per-kind live state (elf children report
+		 * their pid, uptime and exit state here)
+		 */
+		if (iter->backend && iter->backend->status)
+			iter->backend->status(iter, mod_obj);
 		json_object_array_add(result_array, mod_obj);
 	}
 	pthread_mutex_unlock(&module_list_lock);
