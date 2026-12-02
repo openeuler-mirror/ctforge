@@ -197,7 +197,8 @@ let timer: number | undefined;
 
 /** ==================== 多维度检索 ==================== */
 
-// 在线状态快捷筛选：all/online/offline/discovered
+// 在线状态快捷筛选：all/online/offline（discovered 主机极少且无常驻入口，
+// 仍以「待接入」tag 呈现在全部列表中，不设独立筛选）
 const statusFilter = ref('all');
 // 检索维度与关键字
 const searchField = ref('all');
@@ -220,15 +221,13 @@ const countBy = computed(() => ({
   all: agents.value.length,
   online: agents.value.filter((a) => a.online).length,
   offline: agents.value.filter((a) => !a.online && !a.discovered).length,
-  discovered: agents.value.filter((a) => !!a.discovered).length,
 }));
 
-/** 状态统计卡（点击即筛选）：数字概览 + 激活态描边 */
+/** 状态筛选 chips（点击即筛）：数字概览 + 激活态描边 */
 const statCards = computed(() => [
   { value: 'all', label: '全部主机', count: countBy.value.all, color: 'var(--td-brand-color)' },
   { value: 'online', label: '在线', count: countBy.value.online, color: '#2ba471' },
   { value: 'offline', label: '离线', count: countBy.value.offline, color: 'var(--td-text-color-secondary)' },
-  { value: 'discovered', label: '待接入', count: countBy.value.discovered, color: '#ed7b2f' },
 ]);
 
 /** 维度匹配（大小写不敏感，MachineID 支持 hex 片段） */
@@ -268,7 +267,6 @@ const filteredAgents = computed<Agent[]>(() => {
   const st = statusFilter.value;
   if (st === 'online') out = out.filter((a) => a.online);
   else if (st === 'offline') out = out.filter((a) => !a.online && !a.discovered);
-  else if (st === 'discovered') out = out.filter((a) => !!a.discovered);
   const kw = keyword.value.trim();
   if (kw) out = out.filter((a) => fieldMatch(a, searchField.value, kw));
   return out;
