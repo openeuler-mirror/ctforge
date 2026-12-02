@@ -20,6 +20,7 @@ import (
 	"ctforge/server/internal/proto"
 	"ctforge/server/internal/smart"
 	"ctforge/server/internal/store"
+	"golang.org/x/crypto/ssh"
 )
 
 // ==================== 权限元信息 ====================
@@ -201,13 +202,24 @@ func (s *Server) handleMySSHKeys(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, 40001, "invalid body: expect {keys: [...]}")
 			return
 		}
-		// 校验公钥格式（ssh-rsa/ssh-ed25519/ecdsa-sha2 开头）
+		// 校验公钥格式：ssh-rsa/ssh-ed25519/ecdsa-sha2-*/sk-*（FIDO2）。
+		// 用 ssh.ParseAuthorizedKey 解析——此前只查 "ssh-" 前缀：
+		// ①ecdsa-sha2-* 与 sk-* 公钥全被拒（注释却声称接受 ecdsa），
+		//   而 sshgateway 的 PublicKeyCallback 按密钥 blob 匹配、
+		//   x/crypto/ssh 全类型支持——上传侧把合法钥拒之门外；
+		// ②"ssh-rsa 任意垃圾" 反而放行，存成一把永远匹配不上的废钥
+		var pubKeyErrs []string
 		for _, k := range req.Keys {
-			fields := strings.Fields(k)
-			if len(fields) < 2 || !strings.HasPrefix(fields[0], "ssh-") {
-				fail(w, http.StatusBadRequest, 40002, "公钥格式错误（需 OpenSSH authorized_keys 格式）: "+k)
-				return
+			_, _, _, _, perr := ssh.ParseAuthorizedKey([]byte(k))
+			if perr != nil {
+				pubKeyErrs = append(pubKeyErrs, k)
 			}
+		}
+		if len(pubKeyErrs) > 0 {
+			fail(w, http.StatusBadRequest, 40002,
+				fmt.Sprintf("公钥格式错误（需 OpenSSH authorized_keys 格式，支持 ssh-ed25519/ecdsa-sha2/ssh-rsa/sk-*）: %s",
+					strings.Join(pubKeyErrs, "; ")))
+			return
 		}
 		if err := s.auth.SetSSHPublicKeys(sess.Username, req.Keys, clientIP(r)); err != nil {
 			fail(w, http.StatusInternalServerError, 50001, err.Error())
