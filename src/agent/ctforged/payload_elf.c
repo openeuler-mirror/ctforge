@@ -18,6 +18,7 @@
 #include "payload_backend.h"
 
 #include <sys/syscall.h>
+#include <poll.h>
 
 /* ---- child context ---- */
 
@@ -194,6 +195,230 @@ fail:
 	if (err_pipe[0] >= 0) { close(err_pipe[0]); close(err_pipe[1]); }
 	free(params_copy);
 	return -1;
+}
+
+/* ---- reply reader ---- */
+
+/* one reply line may carry a stats dump: generous per-line cap */
+#define ELF_LINE_MAX (128 * 1024)
+
+/* per-pipe line assembly: growable buffer, newline-terminated
+ * chunks are handed off complete
+ */
+struct elf_line_buf {
+	char *data;
+	size_t len;
+	size_t cap;
+};
+
+static int elf_line_buf_append(struct elf_line_buf *lb, const char *chunk,
+			       size_t n)
+{
+	char *p;
+	size_t cap;
+
+	if (n > ELF_LINE_MAX || lb->len + n > ELF_LINE_MAX) {
+		/* over-long line: drop what is buffered (the child
+		 * protocol never produces lines this large)
+		 */
+		lb->len = 0;
+		return -1;
+	}
+	if (lb->len + n > lb->cap) {
+		cap = lb->cap ? lb->cap * 2 : 4096;
+		while (cap < lb->len + n)
+			cap *= 2;
+		p = realloc(lb->data, cap);
+		if (!p)
+			return -1;
+		lb->data = p;
+		lb->cap = cap;
+	}
+	memcpy(lb->data + lb->len, chunk, n);
+	lb->len += n;
+	return 0;
+}
+
+/* hand every complete line in the buffer to @emit and drop it;
+ * lines are NUL-terminated in place (the newline byte is
+ * overwritten, which the buffer bookkeeping already skips)
+ */
+static void elf_line_buf_flush(struct elf_line_buf *lb,
+			       void (*emit)(struct payload_elf_proc *ctx,
+					    const char *line),
+			       struct payload_elf_proc *ctx)
+{
+	size_t start = 0, i;
+
+	for (i = 0; i < lb->len; i++) {
+		if (lb->data[i] != '\n')
+			continue;
+		/* strip a trailing CR and skip empty lines */
+		size_t end = i > start && lb->data[i - 1] == '\r' ? i - 1 : i;
+
+		lb->data[end] = '\0';
+		if (end > start)
+			emit(ctx, lb->data + start);
+		start = i + 1;
+	}
+	if (start > 0) {
+		memmove(lb->data, lb->data + start, lb->len - start);
+		lb->len -= start;
+	}
+}
+
+/*
+ * elf_handle_line - act on one decoded child line.
+ *
+ * type 1 lines are replies: when the taskid matches the pending
+ * request, the reply code and data object are moved into the
+ * waiter's slot and the cond fires. type 2 lines are child
+ * notifications: "ready" completes the load handshake; anything
+ * else is logged for now (event streaming lands separately).
+ */
+static void elf_handle_line(struct payload_elf_proc *ctx, const char *line)
+{
+	json_object *obj = json_tokener_parse(line);
+	json_object *type_obj, *taskid_obj, *code_obj, *data_obj;
+	json_object *method_obj;
+	int type;
+
+	if (!obj || !json_object_is_type(obj, json_type_object))
+		goto out;
+	if (!json_object_object_get_ex(obj, "type", &type_obj) ||
+	    !json_object_is_type(type_obj, json_type_int))
+		goto out;
+	type = json_object_get_int(type_obj);
+
+	if (type == 1) {
+		pthread_mutex_lock(&ctx->rpc_lock);
+		if (json_object_object_get_ex(obj, "taskid", &taskid_obj) &&
+		    json_object_is_type(taskid_obj, json_type_int) &&
+		    json_object_get_int(taskid_obj) == ctx->wait_taskid) {
+			json_object_object_get_ex(obj, "code", &code_obj);
+			ctx->wait_code = code_obj ?
+				json_object_get_int(code_obj) : 0;
+			if (json_object_object_get_ex(obj, "data", &data_obj) &&
+			    json_object_is_type(data_obj, json_type_object)) {
+				/* keep the data object alive past the
+				 * line object below
+				 */
+				json_object_get(data_obj);
+				ctx->wait_reply = data_obj;
+			}
+			ctx->wait_taskid = -1;
+			pthread_cond_broadcast(&ctx->rpc_done);
+		}
+		pthread_mutex_unlock(&ctx->rpc_lock);
+	} else if (type == 2) {
+		if (json_object_object_get_ex(obj, "method", &method_obj) &&
+		    json_object_is_type(method_obj, json_type_string) &&
+		    strcmp(json_object_get_string(method_obj), "ready") == 0) {
+			pthread_mutex_lock(&ctx->rpc_lock);
+			ctx->ready = 1;
+			pthread_cond_broadcast(&ctx->rpc_done);
+			pthread_mutex_unlock(&ctx->rpc_lock);
+		}
+		/* runtime event notifications are routed to the events
+		 * file once the collector hook lands
+		 */
+	}
+
+out:
+	if (obj)
+		json_object_put(obj);
+}
+
+/* stderr lines: drained to keep the pipe from blocking the child;
+ * the log mirror lands separately
+ */
+static void elf_handle_stderr_line(struct payload_elf_proc *ctx,
+				   const char *line)
+{
+	(void)ctx;
+	(void)line;
+}
+
+/*
+ * elf_reader_thread - drain the child's pipes for the module's
+ * whole lifetime.
+ *
+ * Replies and notifications on stdout, stderr on the other pipe.
+ * EOF on stdout means the child is gone (or closed its reply
+ * stream): reap it, publish the exit status and wake any waiter -
+ * pending RPCs then fail with a clear "child exited" error and the
+ * load handshake aborts.
+ */
+static void *elf_reader_thread(void *arg)
+{
+	struct module_info *mi = arg;
+	struct payload_elf_proc *ctx = mi->elf;
+	struct elf_line_buf out_lb = { 0 }, err_lb = { 0 };
+	char chunk[4096];
+	int status = 0;
+
+	for (;;) {
+		struct pollfd fds[2];
+		int ret;
+
+		fds[0].fd = ctx->stdout_fd;
+		fds[0].events = POLLIN;
+		fds[0].revents = 0;
+		fds[1].fd = ctx->stderr_fd;
+		fds[1].events = POLLIN;
+		fds[1].revents = 0;
+		ret = poll(fds, 2, 500);
+		if (ret < 0) {
+			if (errno == EINTR)
+				continue;
+			pr_err("elf[%s]: reader poll failed: %s",
+			       mi->module_name, strerror(errno));
+			break;
+		}
+		if (ret == 0)
+			continue;
+
+		if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+			ssize_t n = read(ctx->stdout_fd, chunk, sizeof(chunk));
+
+			if (n <= 0)
+				break;
+			if (elf_line_buf_append(&out_lb, chunk, (size_t)n) == 0)
+				elf_line_buf_flush(&out_lb, elf_handle_line,
+						   ctx);
+			else
+				continue;
+		}
+		if (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+			ssize_t n = read(ctx->stderr_fd, chunk, sizeof(chunk));
+
+			if (n > 0) {
+				if (elf_line_buf_append(&err_lb, chunk,
+							(size_t)n) == 0)
+					elf_line_buf_flush(
+						&err_lb, elf_handle_stderr_line,
+						ctx);
+			}
+		}
+	}
+
+	/* stdout EOF (or a fatal poll error): the child is finished
+	 * or will be shortly (unload's signal escalation guarantees
+	 * it), so a blocking waitpid is bounded; publish and wake
+	 */
+	if (waitpid(ctx->pid, &status, 0) != ctx->pid)
+		pr_dbg("elf[%s]: waitpid: %s", mi->module_name,
+		       strerror(errno));
+	pthread_mutex_lock(&ctx->rpc_lock);
+	ctx->exited = 1;
+	ctx->exit_status = status;
+	pthread_cond_broadcast(&ctx->rpc_done);
+	pthread_mutex_unlock(&ctx->rpc_lock);
+	free(out_lb.data);
+	free(err_lb.data);
+	pr_info("elf[%s]: child pid %d exited", mi->module_name,
+		(int)ctx->pid);
+	return NULL;
 }
 
 static int elf_load(struct ctforged_params *s, const char *params)
