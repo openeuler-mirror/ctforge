@@ -79,12 +79,10 @@
     <!-- Row1：统计卡片（5 张等宽；12 栅格无法整除，改用 flex） -->
     <div v-if="!firstLoad && agents.length" class="stat-row">
       <t-card v-for="c in statCards" :key="c.label" :bordered="false" class="stat-card">
-        <div v-if="c.ring != null" class="stat-ring-wrap">
-          <div class="stat-ring" :style="{ '--ring-pct': c.ring, '--ring-color': c.color }">
-            <span class="stat-ring-num" :style="{ color: c.color }">{{ displayValue(c) }}</span>
-          </div>
+        <div class="stat-top">
+          <span class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</span>
+          <span v-if="c.ring != null" class="stat-ring" :style="{ '--ring-pct': c.ring, '--ring-color': c.color }"></span>
         </div>
-        <div v-else class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</div>
         <div class="stat-label">{{ c.label }}</div>
         <div class="stat-sub dim">{{ c.sub }}</div>
       </t-card>
@@ -638,36 +636,30 @@ onUnmounted(() => {
 .refresh-select {
   width: 110px;
 }
-.stat-ring-wrap {
+.stat-top {
   display: flex;
   align-items: center;
-  height: 34px;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
 }
+/* 可用率环形量表：与大数字同排，环内不放文字（百分比以大数字呈现） */
 .stat-ring {
   --ring-pct: 0;
   --ring-color: var(--td-brand-color);
-  width: 32px;
-  height: 32px;
+  position: relative;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background: conic-gradient(var(--ring-color) calc(var(--ring-pct) * 1%), var(--td-bg-color-component) 0);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex-shrink: 0;
 }
 .stat-ring::before {
   content: '';
   position: absolute;
-  width: 24px;
-  height: 24px;
+  inset: 4px;
   border-radius: 50%;
   background: var(--td-bg-color-container);
-}
-.stat-ring-num {
-  position: relative;
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 .empty-guide {
   padding: 26px 8px 10px;
