@@ -1,14 +1,13 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
-/* 登录日志与重启日志：自研解析 utmp 二进制记录，不依赖目标机 last/lastb。
- *
- * 数据源与语义（与 last/lastb 同源）：
- *   /var/log/wtmp  正常会话记录 —— USER_PROCESS 为登录成功
- *   /var/log/btmp  失败登录尝试 —— lastb 展示的即此文件
- *   重启语义       BOOT_TIME（开机）、RUN_LVL 且 user=shutdown（关机）
- * 轮转文件同样处理：base.1 为原始格式、base.2.gz 等用 zlib 解压（-lz 已链接），
- * 按 N 降序（旧→新）依次读入，文件内记录天然时间有序。
+/* 主机日志族（登录/重启见下方第一、二节）：
+ *   认证日志   auth.log / secure 解析 sudo、su、sshd 成功失败与会话事件
+ *   内核日志   klogctl 读内核环形缓冲（无外部依赖），墙钟 = btime + 偏移
+ *   定时任务   journalctl _COMM=cron 精确定位，cron/syslog 文件兜底
+ *   软件包     dpkg.log / yum.log 安装、升级、卸载流水
+ * 文本日志支持轮转文件（base.1 原始、base.N.gz zlib 解压）。
+ * wtmp/btmp/BOOT 记录自研解析，不依赖 last/lastb。
  * 字段布局以 glibc <utmp.h> struct utmp 为准，整块读入后按记录长度游走。
  */
 #include "ctforge.h"
@@ -320,6 +319,257 @@ char *ctc_reboot_log_json(void) {
     long long up = llUptime();
     snprintf(tail, sizeof(tail), "],\"current\":{\"boot_time\":%lld,\"uptime_sec\":%lld},\"total\":%d}",
              (long long)btime, up, nb);
+    llbPut(&o, tail);
+    return o.p;
+}
+
+/* ================= 认证日志 ================= */
+
+/* popen 跑只读命令（journalctl 兜底），带 timeout 包裹 */
+static char *llRun(const char *cmd) {
+    char wrapped[2048];
+    snprintf(wrapped, sizeof(wrapped), "timeout 15 %s 2>/dev/null", cmd);
+    if (strlen(wrapped) >= sizeof(wrapped) - 1) return NULL;
+    FILE *f = popen(wrapped, "r");
+    if (!f) return NULL;
+    size_t cap = 65536, n = 0;
+    char *buf = malloc(cap);
+    if (!buf) { pclose(f); return NULL; }
+    size_t r;
+    while ((r = fread(buf + n, 1, cap - n - 1, f)) > 0) {
+        n += r;
+        if (n >= LL_FILE_CAP) break;
+        if (n + 1 >= cap) {
+            cap *= 2;
+            char *nb = realloc(buf, cap);
+            if (!nb) break;
+            buf = nb;
+        }
+    }
+    pclose(f);
+    buf[n] = 0;
+    return buf;
+}
+
+/* 文本日志集合读取：与 llReadUtmpSet 同轮转序（复用其实现思路，命名泛化） */
+
+static char *llReadTextSet(const char *base, size_t *len) {
+    return llReadUtmpSet(base, len);
+}
+
+/* 时间戳解析：
+ *   syslog   "Nov 27 10:30:01"（无年份 → 取当前年，超次日则回退一年）
+ *   short-iso "2026-11-27T10:30:00+08:00"（journalctl -o short-iso） */
+static time_t llParseTs(const char *s, int iso) {
+    struct tm tm;
+    memset(&tm, 0, sizeof(tm));
+    if (iso) {
+        if (!strptime(s, "%Y-%m-%dT%H:%M", &tm)) return 0;
+        /* 秒可能出现在 +08:00 前，也可能是毫秒形式，取分钟精度已够用 */
+        return mktime(&tm);
+    }
+    if (!strptime(s, "%b %d %H:%M:%S", &tm) && !strptime(s, "%b  %d %H:%M:%S", &tm)) return 0;
+    time_t now = time(NULL);
+    struct tm *lt = localtime(&now);
+    tm.tm_year = lt->tm_year;
+    time_t t = mktime(&tm);
+    if (t > now + 86400) {  /* 12 月底写次年日志的跨年修正 */
+        tm.tm_year--;
+        t = mktime(&tm);
+    }
+    return t;
+}
+
+/* 拆一行日志 → (时间, 消息体)。返回 NULL 表示行不可解析。
+ * 消息体已去掉时间戳/主机名前缀，含 "ident[pid]: rest"。 */
+static char *llSplitLine(char *line, time_t *out) {
+    char *p = line;
+    while (*p == ' ') p++;
+    if (!*p) return NULL;
+    if (isdigit((unsigned char)p[0]) && p[1] && isdigit((unsigned char)p[1]) &&
+        isdigit((unsigned char)p[2]) && isdigit((unsigned char)p[3]) && p[4] == '-') {
+        /* short-iso：ts host ident[pid]: msg */
+        char ts[48] = {0};
+        sscanf(p, "%47s", ts);
+        char *host = p + strlen(ts);
+        while (*host == ' ') host++;
+        char *sp = strchr(host, ' ');
+        if (!sp) return NULL;
+        *out = llParseTs(ts, 1);
+        char *body = sp + 1;
+        while (*body == ' ') body++;
+        return body;
+    }
+    /* syslog：Mon DD HH:MM:SS host ident[pid]: msg（日可能补空格） */
+    char mon[8] = {0}, day[4] = {0}, hms[16] = {0}, host[128] = {0};
+    int used = 0;
+    if (sscanf(p, "%7s %3s %15s %127s %n", mon, day, hms, host, &used) < 4) return NULL;
+    char ts[48];
+    snprintf(ts, sizeof(ts), "%s %s %s", mon, day, hms);
+    *out = llParseTs(ts, 0);
+    char *body = p + used;
+    while (*body == ' ') body++;
+    return body;
+}
+
+/* 认证事件 */
+typedef struct {
+    time_t time;
+    char kind[20];     /* sudo / su / ssh_ok / ssh_fail / ssh_invalid / session_open / session_close */
+    char user[64];
+    char host[128];
+    char detail[256];
+} llAuth;
+
+/* 从消息体提取 "user"（token 到空白/':'）与 " from IP" */
+static void llAuthUser(llAuth *e, const char *s) {
+    size_t j = 0;
+    while (s && *s && *s != ' ' && *s != ':' && j < sizeof(e->user) - 1) e->user[j++] = *s++;
+    e->user[j] = 0;
+}
+static void llAuthHost(llAuth *e, const char *s) {
+    /* s 指向 " from " 之后的 IP/host */
+    if (!s) return;
+    size_t j = 0;
+    while (*s && *s != ' ' && j < sizeof(e->host) - 1) e->host[j++] = *s++;
+    e->host[j] = 0;
+}
+
+/* 认证消息体（已含 ident 前缀）→ 事件；返回 0=不识别不收 */
+static int llAuthParse(char *body, time_t t, llAuth *e) {
+    memset(e, 0, sizeof(*e));
+    e->time = t;
+
+    if (strncmp(body, "sudo:", 5) == 0) {
+        snprintf(e->kind, sizeof(e->kind), "%s", "sudo");
+        char *rest = body + 5;
+        while (*rest == ' ') rest++;
+        llAuthUser(e, rest);
+        char *cmd = strstr(rest, "COMMAND=");
+        if (cmd) snprintf(e->detail, sizeof(e->detail), "%s", cmd + 8);
+        else snprintf(e->detail, sizeof(e->detail), "%s", rest);
+        return 1;
+    }
+    if (strncmp(body, "su:", 3) == 0 || strncmp(body, "su[", 3) == 0) {
+        snprintf(e->kind, sizeof(e->kind), "%s", "su");
+        char *rest = strstr(body, ": ");
+        snprintf(e->detail, sizeof(e->detail), "%s", rest ? rest + 2 : body);
+        /* su: (to root) user on pts/0 */
+        char *to = strstr(body, "(to ");
+        char *by = strstr(body, ") ");
+        if (to && by && by > to) {
+            size_t n = (size_t)(by - to - 4);
+            if (n < sizeof(e->user)) { memcpy(e->user, to + 4, n); e->user[n] = 0; }
+        }
+        return 1;
+    }
+    if (strncmp(body, "sshd", 4) == 0) {
+        char *rest = strstr(body, ": ");
+        if (!rest) return 0;
+        rest += 2;
+        if (strncmp(rest, "Accepted ", 9) == 0) {
+            snprintf(e->kind, sizeof(e->kind), "%s", "ssh_ok");
+            char *forp = strstr(rest, " for ");
+            if (forp) llAuthUser(e, forp + 5);
+            char *from = strstr(rest, " from ");
+            if (from) llAuthHost(e, from + 6);
+            snprintf(e->detail, sizeof(e->detail), "%s", rest);
+            return 1;
+        }
+        if (strncmp(rest, "Failed ", 7) == 0) {
+            snprintf(e->kind, sizeof(e->kind), "%s", "ssh_fail");
+            char *forp = strstr(rest, " for ");
+            char *u = forp ? forp + 5 : NULL;
+            if (u && strncmp(u, "invalid user ", 13) == 0) u += 13;
+            llAuthUser(e, u);
+            char *from = strstr(rest, " from ");
+            if (from) llAuthHost(e, from + 6);
+            snprintf(e->detail, sizeof(e->detail), "%s", rest);
+            return 1;
+        }
+        if (strncmp(rest, "Invalid user ", 13) == 0) {
+            snprintf(e->kind, sizeof(e->kind), "%s", "ssh_invalid");
+            llAuthUser(e, rest + 13);
+            char *from = strstr(rest, " from ");
+            if (from) llAuthHost(e, from + 6);
+            snprintf(e->detail, sizeof(e->detail), "%s", rest);
+            return 1;
+        }
+        if (strncmp(rest, "session opened for user ", 24) == 0) {
+            snprintf(e->kind, sizeof(e->kind), "%s", "session_open");
+            llAuthUser(e, rest + 24);
+            return 1;
+        }
+        if (strncmp(rest, "session closed for user ", 24) == 0) {
+            snprintf(e->kind, sizeof(e->kind), "%s", "session_close");
+            llAuthUser(e, rest + 24);
+            return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+/* 认证日志正文集合：auth.log / secure 文件优先，journalctl 兜底 */
+static int llAuthLoad(llAuth *ev, int cap) {
+    static const char *files[] = { "/var/log/auth.log", "/var/log/secure", NULL };
+    int ne = 0;
+    for (int i = 0; files[i] && ne < cap; i++) {
+        size_t l = 0;
+        char *data = llReadTextSet(files[i], &l);
+        if (!data) continue;
+        char *save = NULL;
+        for (char *line = strtok_r(data, "\n", &save); line && ne < cap;
+             line = strtok_r(NULL, "\n", &save)) {
+            time_t t = 0;
+            char *body = llSplitLine(line, &t);
+            if (!body) continue;
+            if (llAuthParse(body, t, &ev[ne])) ne++;
+        }
+        free(data);
+        if (ne > 0) break;   /* 已从文件拿到事件，不再兜底 */
+    }
+    if (ne == 0) {
+        /* journalctl 兜底：short-iso 输出，同样的消息体解析 */
+        char *out = llRun("journalctl --no-pager -o short-iso -n 2000 "
+                          "_COMM=sudo _COMM=su _COMM=sshd _COMM=sshd-session");
+        if (out) {
+            char *save = NULL;
+            for (char *line = strtok_r(out, "\n", &save); line && ne < cap;
+                 line = strtok_r(NULL, "\n", &save)) {
+                time_t t = 0;
+                char *body = llSplitLine(line, &t);
+                if (!body) continue;
+                if (llAuthParse(body, t, &ev[ne])) ne++;
+            }
+            free(out);
+        }
+    }
+    return ne;
+}
+
+char *ctc_auth_log_json(void) {
+    llAuth ev[300];
+    int ne = llAuthLoad(ev, 300);
+    qsort(ev, ne, sizeof(llAuth), llEvCmp);
+    if (ne > 300) ne = 300;
+
+    llBuf o;
+    llbInit(&o);
+    llbPut(&o, "{\"entries\":[");
+    for (int i = ne - 1; i >= 0; i--) {
+        llAuth *e = &ev[i];
+        char ts[32], line[1024];
+        char *ek = llEsc(e->kind), *eu = llEsc(e->user), *eh = llEsc(e->host), *ed = llEsc(e->detail);
+        snprintf(ts, sizeof(ts), "%lld", (long long)e->time);
+        snprintf(line, sizeof(line),
+                 "%s{\"time\":%s,\"kind\":\"%s\",\"user\":\"%s\",\"host\":\"%s\",\"detail\":\"%s\"}",
+                 i == ne - 1 ? "" : ",", ts, ek, eu, eh, ed);
+        llbPut(&o, line);
+        free(ek); free(eu); free(eh); free(ed);
+    }
+    char tail[64];
+    snprintf(tail, sizeof(tail), "],\"total\":%d}", ne);
     llbPut(&o, tail);
     return o.p;
 }
