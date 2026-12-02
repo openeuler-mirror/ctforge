@@ -137,3 +137,38 @@ func TestHighCpuSingleRoundNoiseSuppressed(t *testing.T) {
 		t.Fatal("回零后的单轮毛刺再次产生告警（streak 未清零？）")
 	}
 }
+
+// TestStreakResetAcrossOffline 离线必须打断资源阈值的连续命中：
+// streak 只在阈值回落时清零，离线分支从不重置——超阈 1 轮后掉线的
+// agent 重连首轮（读的还是离线前的陈旧 LastMetric）直接达标告警，
+// "连续 rounds 轮"的防毛刺语义在闪断场景完全失效。
+func TestStreakResetAcrossOffline(t *testing.T) {
+	e, st := newTestEngine(t)
+	registerOnlineAgent(t, st, "a4")
+
+	highCPU := &proto.MetricsPayload{CPUPercent: 95}
+	// 在线超阈 1 轮：streak=1，不到 2 不告警
+	st.UpdateMetrics("a4", highCPU)
+	e.check()
+	if activeAlertKinds(st, "a4")["high_cpu"] {
+		t.Fatal("首轮 CPU 超阈即告警（应连续 2 轮）")
+	}
+
+	// 掉线一轮：离线必须重置 streak
+	st.SetOnline("a4", false)
+	e.check()
+
+	// 重连，CPU 仍高（LastMetric 未刷新）：首轮不得告警——
+	// 离线打断了连续性，防毛刺保护要重新积累
+	st.SetOnline("a4", true)
+	e.check()
+	if activeAlertKinds(st, "a4")["high_cpu"] {
+		t.Fatal("离线重连后首轮 CPU 超阈不应直接告警（streak 应被离线重置）")
+	}
+
+	// 重连后第 2 轮仍超阈：正常告警（保护语义未被破坏）
+	e.check()
+	if !activeAlertKinds(st, "a4")["high_cpu"] {
+		t.Fatal("重连后连续 2 轮 CPU 超阈未产生告警（streak 重置过度？）")
+	}
+}
