@@ -61,6 +61,7 @@ COPY src/agent/payload-elf/     ./src/agent/payload-elf/
 #   libbpf.a → libctforge_common.a → ctforged（含 agent 18 模块）/ ctforgectl
 #   ctforge-signer → payload 36 模块（vmlinux.h 取自构建机 BTF，CO-RE 运行时自适应）
 #   payload install 阶段产出 *.so.xz（0400）到 /out/payload/
+#   payload-elf（gosample）→ *.elf.xz（0400）到 /out/payload/
 # ctforged/ctforgectl 为 glibc 动态链接（openEuler 无 -static 包且缺 libelf.a，
 # 静态不可行；动态 dlopen 可用，目标机依赖由部署脚本负责就位）
 # payload-kmod 需目标内核树（KDIR），不在本环境构建（如需：宿主 make -C src/agent/payload-kmod）
@@ -74,6 +75,7 @@ RUN set -eux; \
     make -C src/agent/ctforgectl; \
     make -C src/agent/payload-ebpf payload; \
     make -C src/agent/payload-ebpf install DESTDIR=/out; \
+    make -C src/agent/payload-elf install DESTDIR=/out; \
     echo "== 产物验证 =="; \
     ls -la src/agent/ctforged/ctforged src/agent/ctforgectl/ctforgectl; \
     ls /out/usr/share/ctforge/payload/ | wc -l
@@ -84,6 +86,7 @@ RUN set -eux; \
     cp src/agent/ctforged/ctforged     /out/bin/ctforged; \
     cp src/agent/ctforgectl/ctforgectl /out/bin/ctforgectl; \
     mv /out/usr/share/ctforge/payload/*.so.xz /out/payload/; \
+    mv /out/usr/share/ctforge/payload/*.elf.xz /out/payload/; \
     rm -rf /out/usr; \
     ls -la /out/bin; \
     ls /out/payload | wc -l
