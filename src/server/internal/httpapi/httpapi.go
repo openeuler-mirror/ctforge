@@ -409,6 +409,8 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 		s.handleHardware(w, r, id)
 	case "disk-io":
 		s.handleDiskIO(w, r, id)
+	case "disk-smart":
+		s.handleDiskSmart(w, r, id)
 	case "ai-analyze":
 		s.handleAIAnalyze(w, r, id)
 	case "upgrade":
