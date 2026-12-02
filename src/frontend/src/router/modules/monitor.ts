@@ -8,6 +8,7 @@ import {
   LockOnIcon,
   NotificationIcon,
   RadarIcon,
+  RobotIcon,
   RootListIcon,
   ServerIcon,
   Setting1Icon,
@@ -18,6 +19,8 @@ import {
 } from 'tdesign-icons-vue-next';
 import { shallowRef } from 'vue';
 import type { RouteRecordRaw } from 'vue-router';
+
+import { hasPerm } from '@/utils/auth';
 
 import { LAYOUT } from '@/utils/route/constant';
 
@@ -277,13 +280,16 @@ export default [
     ],
   },
   {
-    // 安全中心：登录审计/操作审计（后续将增加安全态势/入侵检测/合规基线全局页）。
+    // 安全中心：全局安全页（安全态势/合规基线/入侵检测）+ 登录/操作审计。
     // 原「审计与管理」其余菜单已按域迁出——告警/拓扑 → 主机监控，
     // 定时任务/批准管理 → 运维中心，平台配置类 → 系统管理；
     // 旧链接全部保留重定向兼容
     path: '/security',
     component: LAYOUT,
-    redirect: '/security/loginaudit',
+    redirect: () => {
+      // 有 agent.security 落安全态势；否则回退全员可见的登录审计
+      return hasPerm('agent.security') ? '/security/posture' : '/security/loginaudit';
+    },
     name: 'security',
     meta: {
       title: { zh_CN: '安全中心', en_US: 'Security Center' },
@@ -456,6 +462,28 @@ export default [
           query: { ...to.query },
         }),
         meta: { title: { zh_CN: '账户管理', en_US: 'Accounts' }, hidden: true },
+      },
+    ],
+  },
+  {
+    // AI 安全（新组）：LLM 对全局安全数据做叙事研判。
+    // 首个功能：威胁研判——近 24h 安全异常告警 + 各主机审计摘要 → 攻击
+    // 叙事/风险评级/处置建议（服务端 /api/ai/threat，system.ai 权限）
+    path: '/aisec',
+    component: LAYOUT,
+    redirect: '/aisec/threat',
+    name: 'ai-security',
+    meta: {
+      title: { zh_CN: 'AI 安全', en_US: 'AI Security' },
+      icon: shallowRef(RobotIcon),
+      orderNo: 4,
+    },
+    children: [
+      {
+        path: 'threat',
+        name: 'AIThreat',
+        component: () => import('@/pages/ai/threat/index.vue'),
+        meta: { title: { zh_CN: 'AI 威胁研判', en_US: 'AI Threat Analysis' }, perm: 'system.ai', icon: shallowRef(RobotIcon) },
       },
     ],
   },
