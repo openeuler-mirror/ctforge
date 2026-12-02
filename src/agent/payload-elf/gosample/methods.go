@@ -25,9 +25,10 @@ var methods map[string]methodFunc
 
 func init() {
 	methods = map[string]methodFunc{
-		"help":   methodHelp,
-		"config": methodConfig,
-		"stats":  methodStats,
+		"help":     methodHelp,
+		"config":   methodConfig,
+		"stats":    methodStats,
+		"shutdown": methodShutdown,
 	}
 }
 
@@ -56,13 +57,16 @@ func methodHelp(args string) (int, interface{}) {
 
 // methodDocs holds one-line usage hints for the help listing.
 var methodDocs = map[string]string{
-	"help":   "- list the available methods",
-	"config": "[key=value] - report or change runtime settings",
-	"stats":  "- listener counters and the last observed line",
+	"help":     "- list the available methods",
+	"config":   "[key=value] - report or change runtime settings",
+	"stats":    "- listener counters and the last observed line",
+	"shutdown": "- acknowledge and exit (used by rmmod)",
 }
 
 // dispatch runs one decoded request; unknown methods answer with
-// a code 1 error naming what was asked for.
+// a code 1 error naming what was asked for. A shutdown reply is
+// followed by the exit itself - the write is synchronous, so the
+// acknowledgment is on the wire before the child is gone.
 func dispatch(req *request) {
 	fn, ok := methods[req.Method]
 	if !ok {
@@ -73,4 +77,7 @@ func dispatch(req *request) {
 	}
 	code, data := fn(strings.TrimSpace(req.Reqmsg.Params))
 	writeReply(req, code, data)
+	if shutdownRequested.Load() {
+		gracefulExit()
+	}
 }
