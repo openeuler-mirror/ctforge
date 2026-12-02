@@ -149,8 +149,11 @@
     &-logo-wrapper {
       display: flex;
       align-items: center;
-      justify-content: center;
+      /* 左对齐并贴近左缘：与一级菜单项图标起始位置（16px）对齐；
+       * 原先水平居中导致 logo 离左缘过远 */
+      justify-content: flex-start;
       width: 100%;
+      padding-left: 16px;
 
       &:hover {
         cursor: pointer;
