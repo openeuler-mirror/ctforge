@@ -355,7 +355,6 @@ static void *elf_reader_thread(void *arg)
 	struct payload_elf_proc *ctx = mi->elf;
 	struct elf_line_buf out_lb = { 0 }, err_lb = { 0 };
 	char chunk[4096];
-	int status = 0;
 
 	for (;;) {
 		struct pollfd fds[2];
@@ -403,17 +402,34 @@ static void *elf_reader_thread(void *arg)
 	}
 
 	/* stdout EOF (or a fatal poll error): the child is finished
-	 * or will be shortly (unload's signal escalation guarantees
-	 * it), so a blocking waitpid is bounded; publish and wake
+	 * or will be shortly (teardown's SIGKILL guarantees it).
+	 *
+	 * Ordering protocol with elf_teardown(): publish the exit
+	 * status BEFORE reaping, using waitid(WNOWAIT) to keep the
+	 * child in the zombie state in between. A teardown that
+	 * finds exited still clear may therefore SIGKILL safely -
+	 * it can only hit a live child or our own zombie, never a
+	 * recycled pid.
 	 */
-	if (waitpid(ctx->pid, &status, 0) != ctx->pid)
-		pr_dbg("elf[%s]: waitpid: %s", mi->module_name,
-		       strerror(errno));
-	pthread_mutex_lock(&ctx->rpc_lock);
-	ctx->exited = 1;
-	ctx->exit_status = status;
-	pthread_cond_broadcast(&ctx->rpc_done);
-	pthread_mutex_unlock(&ctx->rpc_lock);
+	{
+		siginfo_t si;
+		int status = 0;
+
+		if (waitid(P_PID, (id_t)ctx->pid, &si,
+			   WEXITED | WNOWAIT) == 0) {
+			if (si.si_code == CLD_KILLED ||
+			    si.si_code == CLD_DUMPED)
+				status = -si.si_status; /* killed by signal */
+			else
+				status = si.si_status;  /* exit code */
+		}
+		pthread_mutex_lock(&ctx->rpc_lock);
+		ctx->exited = 1;
+		ctx->exit_status = status;
+		pthread_cond_broadcast(&ctx->rpc_done);
+		pthread_mutex_unlock(&ctx->rpc_lock);
+		waitpid(ctx->pid, NULL, 0);	/* actually reap */
+	}
 	free(out_lb.data);
 	free(err_lb.data);
 	pr_info("elf[%s]: child pid %d exited", mi->module_name,
@@ -421,11 +437,131 @@ static void *elf_reader_thread(void *arg)
 	return NULL;
 }
 
+/* ---- teardown ---- */
+
+/*
+ * elf_teardown - stop the reader, close the pipes and reap the
+ * child. Called from the load failure path (the reader is already
+ * running) and from unload after its graceful shutdown attempt.
+ *
+ * Ordering: the SIGKILL is issued while holding the rpc lock with
+ * exited still clear, so it can only ever hit a live child or our
+ * own zombie - the reader publishes exited before it reaps, and a
+ * recycled pid is only possible after that reaping. The pipe
+ * closes then make the reader poll hit EOF; its waitid is bounded
+ * by the kill above, which also bounds the join.
+ */
+static void elf_teardown(struct module_info *mi, struct payload_elf_proc *ctx)
+{
+	if (ctx->pid > 0) {
+		pthread_mutex_lock(&ctx->rpc_lock);
+		if (!ctx->exited)
+			kill(ctx->pid, SIGKILL);
+		pthread_mutex_unlock(&ctx->rpc_lock);
+	}
+	if (ctx->stdin_fd >= 0) {
+		close(ctx->stdin_fd);
+		ctx->stdin_fd = -1;
+	}
+	if (ctx->stdout_fd >= 0) {
+		close(ctx->stdout_fd);
+		ctx->stdout_fd = -1;
+	}
+	if (ctx->stderr_fd >= 0) {
+		close(ctx->stderr_fd);
+		ctx->stderr_fd = -1;
+	}
+	if (ctx->reader_started) {
+		pthread_join(ctx->reader, NULL);
+		ctx->reader_started = 0;
+	}
+	ctx->pid = -1;
+	elf_ctx_destroy(ctx);
+	pr_info("elf: module %s torn down", mi->module_name);
+}
+
+/* the load handshake gives the child this long to report ready */
+#define ELF_READY_TIMEOUT_SEC 10
+
 static int elf_load(struct ctforged_params *s, const char *params)
 {
-	(void)s;
-	(void)params;
-	pr_err("elf payload backend not implemented yet");
+	struct module_info *mi = s->modinfo;
+	struct payload_elf_proc *ctx;
+	struct timespec deadline;
+	int ret;
+
+	if (!params || !params[0]) {
+		/* an elf child reads its startup arguments from argv;
+		 * unlike eBPF payloads they are optional, not ignored
+		 */
+		pr_dbg("elf: module %s starting without load arguments",
+		       mi->module_name);
+	}
+
+	ctx = elf_ctx_create();
+	if (!ctx)
+		return -1;
+
+	if (elf_spawn(mi, ctx, params) < 0)
+		goto err_ctx;
+
+	ret = pthread_create(&ctx->reader, NULL, elf_reader_thread, mi);
+	if (ret != 0) {
+		pr_err("elf: start reader for %s failed: %s", mi->module_name,
+		       strerror(ret));
+		goto err_child;
+	}
+	ctx->reader_started = 1;
+	mi->elf = ctx;
+
+	/* wait for the child ready notification, its early exit, or
+	 * the timeout: anything else leaves a zombie and half-open
+	 * pipes behind
+	 */
+	clock_gettime(CLOCK_REALTIME, &deadline);
+	deadline.tv_sec += ELF_READY_TIMEOUT_SEC;
+	pthread_mutex_lock(&ctx->rpc_lock);
+	while (!ctx->ready && !ctx->exited) {
+		ret = pthread_cond_timedwait(&ctx->rpc_done, &ctx->rpc_lock,
+					     &deadline);
+		if (ret == ETIMEDOUT)
+			break;
+	}
+	ret = ctx->ready && !ctx->exited ? 0 : -1;
+	pthread_mutex_unlock(&ctx->rpc_lock);
+
+	if (ret != 0) {
+		pr_err("elf: module %s did not become ready%s", mi->module_name,
+		       ctx->exited ? " (child exited)" : " (timeout)");
+		goto err_module;
+	}
+
+	pr_info("elf: module %s ready (pid %d)", mi->module_name,
+		(int)ctx->pid);
+	return 0;
+
+err_module:
+	/* the reader owns the child from here: it reaps the pid and
+	 * completes the context teardown once the pipes close, so
+	 * the failure path only unregisters and drops the link
+	 */
+	mi->elf = NULL;
+	elf_teardown(mi, ctx);
+	return -1;
+
+err_child:
+	/* no reader: clean up the child and the fds here */
+	kill(ctx->pid, SIGKILL);
+	waitpid(ctx->pid, NULL, 0);
+	if (ctx->stdin_fd >= 0)
+		close(ctx->stdin_fd);
+	if (ctx->stdout_fd >= 0)
+		close(ctx->stdout_fd);
+	if (ctx->stderr_fd >= 0)
+		close(ctx->stderr_fd);
+	ctx->pid = -1;
+err_ctx:
+	elf_ctx_destroy(ctx);
 	return -1;
 }
 
