@@ -1,31 +1,50 @@
 <template>
   <div class="dash-root">
-    <!-- 顶部操作 -->
-    <t-card :bordered="false">
-      <template #title>
-        <t-space :size="10" align="center">
-          <span>仪表盘</span>
-          <t-tag variant="light" size="small" theme="primary">可见范围内 {{ agents.length }} 台</t-tag>
-        </t-space>
-      </template>
-      <template #actions>
-        <t-space :size="12" align="center">
-          <span v-if="loading" class="refresh-dot dim" style="font-size: 12px">刷新中…</span>
+    <!-- 顶部主视觉横幅：问候/标题/健康总览 + 刷新控制 -->
+    <div class="hero" :class="`hero-${health.level}`">
+      <div class="hero-grid"></div>
+      <div class="hero-body">
+        <div class="hero-main">
+          <div class="hero-eyebrow">CTForge · 主机运维平台</div>
+          <div class="hero-title-row">
+            <span class="hero-title">仪表盘</span>
+            <span class="hero-chip">可见范围内 {{ agents.length }} 台</span>
+          </div>
+          <div class="hero-meta">{{ greeting }} · {{ heroClock }}</div>
+          <div v-if="!firstLoad && agents.length" class="hero-health">
+            <span class="hero-dot"></span>
+            <span class="hero-text">{{ health.text }}</span>
+            <span class="hero-hsub">{{ health.sub }}</span>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <span v-if="loading" class="hero-refreshing">刷新中…</span>
           <t-tooltip v-else :content="lastRefreshAbs" placement="bottom">
-            <span class="dim" style="font-size: 12px; cursor: default">最近刷新 {{ lastRefreshRel }}</span>
+            <span class="hero-last">最近刷新 {{ lastRefreshRel }}</span>
           </t-tooltip>
-          <t-select v-model="refreshSec" size="small" class="refresh-select">
+          <t-select v-model="refreshSec" size="small" class="hero-select">
             <t-option :value="30" label="30 秒自动" />
             <t-option :value="60" label="1 分钟自动" />
             <t-option :value="300" label="5 分钟自动" />
             <t-option :value="0" label="手动刷新" />
           </t-select>
           <t-button theme="primary" :loading="loading" @click="fetchAll">刷新</t-button>
-        </t-space>
-      </template>
+        </div>
+      </div>
+    </div>
 
-      <!-- 空态：无可见主机 → 三步上手引导 -->
-      <div v-if="!firstLoad && !loading && agents.length === 0" class="empty-guide">
+    <!-- 刷新失败横幅：保留旧快照，可就地重试 -->
+    <t-alert v-if="refreshFailed && !firstLoad" class="refresh-alert" theme="error">
+      <template #message>
+        仪表盘刷新失败，当前展示的可能是历史数据
+        <span v-if="refreshError" class="refresh-err">{{ refreshError }}</span>
+        <t-link theme="primary" hover="color" class="refresh-retry" @click="fetchAll">立即重试</t-link>
+      </template>
+    </t-alert>
+
+    <!-- 空态：无可见主机 → 三步上手引导 -->
+    <t-card v-if="!firstLoad && !loading && agents.length === 0" :bordered="false" class="empty-card">
+      <div class="empty-guide">
         <div class="empty-title">还没有可见主机</div>
         <div class="dim empty-desc">按以下三步接入，或联系管理员把已有主机分配给您（责任人）或归属您的部门</div>
         <t-row :gutter="16" class="empty-steps">
@@ -40,22 +59,6 @@
         <t-button theme="primary" variant="outline" :loading="loading" @click="fetchAll">我已操作，刷新看看</t-button>
       </div>
     </t-card>
-
-    <!-- 刷新失败横幅：保留旧快照，可就地重试 -->
-    <t-alert v-if="refreshFailed && !firstLoad" class="refresh-alert" theme="error">
-      <template #message>
-        仪表盘刷新失败，当前展示的可能是历史数据
-        <span v-if="refreshError" class="refresh-err">{{ refreshError }}</span>
-        <t-link theme="primary" hover="color" class="refresh-retry" @click="fetchAll">立即重试</t-link>
-      </template>
-    </t-alert>
-
-    <!-- 健康总览横幅：一眼看清全局状态，色点 + 主句 + 概要 -->
-    <div v-if="!firstLoad && agents.length" class="health-strip" :class="`health-${health.level}`">
-      <span class="health-dot"></span>
-      <span class="health-text">{{ health.text }}</span>
-      <span class="dim health-sub">{{ health.sub }}</span>
-    </div>
 
     <!-- 首屏骨架屏：镜像真实布局，避免内容突兀弹入 -->
     <div v-if="firstLoad" class="dash-skeleton">
@@ -308,6 +311,18 @@ const health = computed(() => {
     sub: `共 ${agents.value.length} 台 · 可用率 ${avail}%`,
   };
 });
+
+// ---------- Hero 问候与时钟（随 nowTick 每 15s 走格） ----------
+const greeting = computed(() => {
+  const h = new Date(nowTick.value).getHours();
+  if (h < 5) return '凌晨好';
+  if (h < 9) return '早上好';
+  if (h < 12) return '上午好';
+  if (h < 14) return '中午好';
+  if (h < 18) return '下午好';
+  return '晚上好';
+});
+const heroClock = computed(() => dayjs(nowTick.value).format('M月D日 dddd HH:mm'));
 
 // ---------- 自动刷新：间隔可调；后台标签页暂停，回来立即补一次 ----------
 function restartTimer() {
@@ -576,43 +591,129 @@ onUnmounted(() => {
 .alert-more {
   margin-top: 8px;
 }
-.health-strip {
+/* 顶部主视觉横幅：深蓝渐变 + 网格装饰 + 状态胶囊 + 玻璃质感控件 */
+.hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--td-radius-large);
+  padding: 22px 26px 20px;
+  color: #fff;
+  background:
+    radial-gradient(1100px 420px at 90% -60%, rgba(0, 168, 255, 0.3), transparent 62%),
+    radial-gradient(900px 400px at -10% 130%, rgba(130, 100, 255, 0.22), transparent 60%),
+    linear-gradient(118deg, #101f42 0%, #12295f 34%, #0d3383 70%, #0a44b0 100%);
+}
+.hero-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 26px 26px;
+  -webkit-mask-image: linear-gradient(115deg, transparent 32%, #000 78%);
+  mask-image: linear-gradient(115deg, transparent 32%, #000 78%);
+  pointer-events: none;
+}
+.hero-body {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.hero-main {
+  flex: 1;
+  min-width: 280px;
+}
+.hero-eyebrow {
+  font-size: 12px;
+  letter-spacing: 3px;
+  color: rgba(255, 255, 255, 0.62);
+}
+.hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+.hero-title {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.hero-chip {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  white-space: nowrap;
+}
+.hero-meta {
+  margin-top: 8px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.78);
+  font-variant-numeric: tabular-nums;
+}
+.hero-health {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 12px;
-  padding: 10px 16px;
+  margin-top: 14px;
+  padding: 8px 14px;
+  width: fit-content;
   border-radius: var(--td-radius-medium);
-  background: var(--td-bg-color-container);
-  border-left: 3px solid;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
-.health-dot {
+.hero-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
+  background: var(--td-success-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--td-success-color) 35%, transparent);
 }
-.health-success { border-left-color: var(--td-success-color); }
-.health-success .health-dot { background: var(--td-success-color); }
-.health-success .health-text { color: var(--td-success-color); }
-.health-warning { border-left-color: var(--td-warning-color); }
-.health-warning .health-dot { background: var(--td-warning-color); }
-.health-warning .health-text { color: var(--td-warning-color); }
-.health-danger { border-left-color: var(--td-error-color); }
-.health-danger .health-dot { background: var(--td-error-color); }
-.health-danger .health-text { color: var(--td-error-color); }
-.health-text {
+.hero-warning .hero-dot {
+  background: var(--td-warning-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--td-warning-color) 35%, transparent);
+}
+.hero-danger .hero-dot {
+  background: var(--td-error-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--td-error-color) 35%, transparent);
+}
+.hero-text {
   font-size: 13px;
   font-weight: 600;
 }
-.refresh-dot::before {
+.hero-hsub {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+}
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hero-last,
+.hero-refreshing {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+  cursor: default;
+  white-space: nowrap;
+}
+.hero-refreshing::before {
   content: '';
   display: inline-block;
   width: 6px;
   height: 6px;
   margin-right: 6px;
   border-radius: 50%;
-  background: var(--td-brand-color);
+  background: #fff;
   vertical-align: 1px;
   animation: refresh-pulse 1.2s ease-in-out infinite;
 }
@@ -620,8 +721,28 @@ onUnmounted(() => {
   0%, 100% { opacity: 0.35; }
   50% { opacity: 1; }
 }
-.refresh-select {
+.hero-select {
   width: 110px;
+}
+.hero-actions :global(.t-input) {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+.hero-actions :global(.t-input:hover),
+.hero-actions :global(.t-input:focus) {
+  border-color: rgba(255, 255, 255, 0.55);
+}
+.hero-actions :global(.t-input__inner),
+.hero-actions :global(.t-input__placeholder) {
+  color: rgba(255, 255, 255, 0.92);
+}
+.hero-actions :global(.t-fake-arrow),
+.hero-actions :global(.t-fake-arrow::before) {
+  border-color: rgba(255, 255, 255, 0.75);
+  background-color: rgba(255, 255, 255, 0.75);
+}
+.empty-card {
+  margin-top: 12px;
 }
 .stat-ring-wrap {
   display: flex;
