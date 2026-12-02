@@ -88,7 +88,7 @@ type AssetInfo struct {
 	Department  string `json:"department,omitempty"`  // 部门/业务线（自由文本）
 	Location    string `json:"location,omitempty"`    // 位置/机房
 	Project     string `json:"project,omitempty"`     // 所属项目（自由文本）
-	Arch        string `json:"arch,omitempty"`        // 业务架构/部署层级（如 接入层/逻辑层/数据层，自由文本）
+	ArchTier    string `json:"arch_tier,omitempty"`   // 业务架构层级（接入层/逻辑层/数据层等，自由文本；区别于 agent 上报的 CPU arch）
 	Description string `json:"description,omitempty"` // 描述
 	UpdatedAt   int64  `json:"updated_at,omitempty"`
 	UpdatedBy   string `json:"updated_by,omitempty"`
