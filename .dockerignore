@@ -31,6 +31,9 @@ src/agent/ctforge-signer/*.d
 src/agent/payload-ebpf/vmlinux.h
 src/agent/payload-ebpf/build/
 src/agent/payload-ebpf/*/build/
+src/agent/payload-elf/build/
+src/agent/payload-elf/ctforge_*.elf
+src/agent/payload-elf/ctforge_*.elf.xz
 # 模块根下的宿主构建产物（.so/签名残留），容器内从头编译
 src/agent/payload-ebpf/*/ctforge_*.so
 src/agent/payload-ebpf/*/ctforge_*.so.xz
