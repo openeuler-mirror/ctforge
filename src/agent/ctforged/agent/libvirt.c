@@ -605,3 +605,88 @@ char *ctc_libvirt_info_json(const char *domain)
 	free(ecpus); free(emax); free(eused);
 	return ret;
 }
+
+/*
+ * libvirt 动作白名单：libvirt 生命周期原语。
+ *
+ *   start     开机（已开机时报错，由 virsh 原样返回）
+ *   shutdown  优雅关机（ACPI 信号，客户机可拒绝）
+ *   destroy   强制断电（数据风险由前端二次确认兜底）
+ *   reboot    优雅重启（ACPI）
+ *   reset     强制复位（等同硬重启）
+ *   pause     暂停（保留内存映像，不占 CPU）
+ *   resume    从暂停恢复
+ */
+static const char *const libvirt_actions[] = {
+	"start", "shutdown", "destroy", "reboot", "reset", "pause", "resume",
+	NULL
+};
+
+static int libvirt_action_ok(const char *action)
+{
+	for (const char *const *a = libvirt_actions; *a; a++)
+		if (strcmp(*a, action) == 0)
+			return 1;
+	return 0;
+}
+
+/*
+ * ctc_libvirt_action_json - 对虚机执行白名单生命周期动作。
+ *
+ * 动作成功返回 {"ok":true,"domain":"..","action":".."}；
+ * virsh 失败返回 {"ok":false,"error":"<virsh stderr 首行>"}——
+ * "domain xxx is already running" 一类语义错误原样透传，
+ * 前端据 ok 分支提示。
+ */
+char *ctc_libvirt_action_json(const char *domain, const char *action)
+{
+	if (!libvirt_domain_ok(domain)) {
+		char msg[128];
+		snprintf(msg, sizeof(msg), "非法域名: %s", domain ? domain : "(空)");
+		return libvirt_err(msg);
+	}
+	if (!libvirt_action_ok(action))
+		return libvirt_err("不支持的动作（白名单外）");
+
+	char cmd[512];
+	int rc = -1;
+
+	/* resume/pause 域名在首位；其余动作 "virsh <action> <domain>" */
+	snprintf(cmd, sizeof(cmd), "virsh %s %s '%s'", LIBVIRT_URI, action, domain);
+	char *out = virsh_run(cmd, &rc);
+	if (!out)
+		return libvirt_err("内部错误：无法执行 virsh");
+
+	if (rc != 0) {
+		/* 失败输出（stderr 合并流）首段非空行作为错误信息 */
+		char first[400] = "";
+		for (char *p = out; *p; ) {
+			char *nl = strchr(p, '\n');
+			size_t len = nl ? (size_t)(nl - p) : strlen(p);
+			while (len && (p[len - 1] == '\r' || p[len - 1] == ' '))
+				len--;
+			if (len) {
+				snprintf(first, sizeof(first), "%.*s", (int)len, p);
+				break;
+			}
+			if (!nl)
+				break;
+			p = nl + 1;
+		}
+		if (!first[0])
+			snprintf(first, sizeof(first), "virsh 退出码 %d", rc);
+		char *ret = libvirt_err(first);
+		free(out);
+		return ret;
+	}
+
+	char *ed = ljesc(domain), *ea = ljesc(action);
+	char *ret = NULL;
+	if (asprintf(&ret, "{\"ok\":true,\"domain\":\"%s\",\"action\":\"%s\"}",
+		     ed ? ed : "", ea ? ea : "") < 0)
+		ret = libvirt_err("内部错误：内存不足");
+	free(ed);
+	free(ea);
+	free(out);
+	return ret;
+}
