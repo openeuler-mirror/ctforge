@@ -148,16 +148,24 @@ func (s *Server) handleDownloadPayload(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/download/payload/")
 	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "..") {
-		fail(w, http.StatusBadRequest, 40010, "payload name required: /download/payload/<name>.so.xz")
+		fail(w, http.StatusBadRequest, 40010, "payload name required: /download/payload/<name>.so.xz or .elf.xz")
 		return
 	}
-	// 模块名约定：文件为 ctforge_<name>.so.xz；允许调用方省略 ctforge_ 前缀
+	// 模块名约定：文件为 ctforge_<name>.so.xz / ctforge_<name>.elf.xz；
+	// 允许调用方省略 ctforge_ 前缀
 	if !strings.HasPrefix(name, "ctforge_") {
 		name = "ctforge_" + name
 	}
-	// 仅允许字母数字下划线连字符 + 固定后缀，防路径注入
-	if !strings.HasSuffix(name, ".so.xz") || !isSafeModuleName(strings.TrimSuffix(name, ".so.xz")) {
-		fail(w, http.StatusBadRequest, 40011, "invalid payload name (expect ctforge_<name>.so.xz)")
+	// 仅允许字母数字下划线连字符 + 固定后缀（eBPF .so.xz / 可执行 .elf.xz），
+	// 防路径注入
+	suffix := ""
+	if strings.HasSuffix(name, ".so.xz") {
+		suffix = ".so.xz"
+	} else if strings.HasSuffix(name, ".elf.xz") {
+		suffix = ".elf.xz"
+	}
+	if suffix == "" || !isSafeModuleName(strings.TrimSuffix(name, suffix)) {
+		fail(w, http.StatusBadRequest, 40011, "invalid payload name (expect ctforge_<name>.so.xz or .elf.xz)")
 		return
 	}
 	path := filepath.Join(dir, name)
