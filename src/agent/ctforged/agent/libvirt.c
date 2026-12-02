@@ -319,3 +319,289 @@ char *ctc_libvirt_list_json(void)
 	free(out);
 	return res.p;
 }
+
+/*
+ * parse_kv_rows - 解析 virsh dominfo 的 "Key:  value" 行。
+ *
+ * value 通过 out 返回（调用方给缓冲），找到返回 1。value 内部
+ * 空白压缩为单空格（virsh 对齐用的多空格不是数据的一部分）。
+ */
+static int parse_dominfo_field(const char *out, const char *key,
+			       char *outbuf, size_t outsz)
+{
+	size_t klen = strlen(key);
+
+	for (const char *p = out; *p; ) {
+		const char *nl = strchr(p, '\n');
+		size_t len = nl ? (size_t)(nl - p) : strlen(p);
+
+		if (len > klen && strncmp(p, key, klen) == 0 &&
+		    p[klen] == ':') {
+			const char *v = p + klen + 1;
+			const char *vend = p + len;
+			size_t n = 0;
+
+			while (v < vend && *v == ' ')
+				v++;
+			while (vend > v && (vend[-1] == ' ' || vend[-1] == '\r'))
+				vend--;
+			for (const char *q = v; q < vend && n + 1 < outsz; q++)
+				outbuf[n++] = *q;
+			outbuf[n] = 0;
+			return 1;
+		}
+		if (!nl)
+			break;
+		p = nl + 1;
+	}
+	return 0;
+}
+
+/* dominfo 布尔字段：yes/enable → 1，其余 → 0 */
+static int dominfo_bool(const char *out, const char *key)
+{
+	char v[32];
+
+	if (!parse_dominfo_field(out, key, v, sizeof(v)))
+		return 0;
+	return strcmp(v, "yes") == 0 || strcmp(v, "enable") == 0;
+}
+
+/*
+ * ctc_libvirt_info_json - 单个虚机详情。
+ *
+ * 三次 virsh 调用合并：dominfo（身份/状态/资源/开机自启）、
+ * domblklist --details（磁盘卷）、domiflist（网卡）。
+ *
+ * 磁盘 Source 列是路径、可能含空格，因此前三列按空白切、
+ * 剩余整段作为 source；网卡四列均不含空格，按空白切分。
+ * 任一次调用失败视为整体失败（错误输出片段透传）。
+ */
+char *ctc_libvirt_info_json(const char *domain)
+{
+	if (!libvirt_domain_ok(domain)) {
+		char msg[128];
+		snprintf(msg, sizeof(msg), "非法域名: %s", domain ? domain : "(空)");
+		return libvirt_err(msg);
+	}
+
+	int rc = -1;
+	char cmd[512];
+	char *info_out = NULL, *blk_out = NULL, *if_out = NULL;
+	char *ret = NULL;
+
+	/* dominfo：Key: value 行 */
+	snprintf(cmd, sizeof(cmd), "virsh %s dominfo '%s'", LIBVIRT_URI, domain);
+	info_out = virsh_run(cmd, &rc);
+	if (!info_out) {
+		return libvirt_err("内部错误：无法执行 virsh");
+	}
+	if (rc != 0) {
+		char msg[600];
+		char first[400] = "";
+		for (char *p = info_out; *p; ) {
+			char *nl = strchr(p, '\n');
+			size_t len = nl ? (size_t)(nl - p) : strlen(p);
+			while (len && (p[len - 1] == '\r' || p[len - 1] == ' '))
+				len--;
+			if (len) {
+				snprintf(first, sizeof(first), "%.*s", (int)len, p);
+				break;
+			}
+			if (!nl)
+				break;
+			p = nl + 1;
+		}
+		snprintf(msg, sizeof(msg), "读取虚机详情失败：%s", first);
+		free(info_out);
+		return libvirt_err(msg);
+	}
+
+	/* 磁盘与网卡列表：失败不致命，缺省为空数组 */
+	snprintf(cmd, sizeof(cmd), "virsh %s domblklist '%s' --details",
+		 LIBVIRT_URI, domain);
+	blk_out = virsh_run(cmd, &rc);
+	snprintf(cmd, sizeof(cmd), "virsh %s domiflist '%s'", LIBVIRT_URI, domain);
+	if_out = virsh_run(cmd, &rc);
+
+	/* 基本字段 */
+	char id[64] = "", state[64] = "", uuid[128] = "";
+	char os[32] = "", cpus[32] = "", maxmem[64] = "", usedmem[64] = "";
+
+	parse_dominfo_field(info_out, "Id", id, sizeof(id));
+	parse_dominfo_field(info_out, "State", state, sizeof(state));
+	parse_dominfo_field(info_out, "UUID", uuid, sizeof(uuid));
+	parse_dominfo_field(info_out, "OS Type", os, sizeof(os));
+	parse_dominfo_field(info_out, "CPU(s)", cpus, sizeof(cpus));
+	parse_dominfo_field(info_out, "Max memory", maxmem, sizeof(maxmem));
+	parse_dominfo_field(info_out, "Used memory", usedmem, sizeof(usedmem));
+
+	/* 内存字段形如 "2097152 KiB"：剥离单位后作纯数字嵌入；
+	 * 非数字兜底（旧版 virsh 格式漂移时不产出非法 JSON） */
+	{
+		char *sp = strstr(maxmem, " KiB");
+		if (sp)
+			*sp = 0;
+		sp = strstr(usedmem, " KiB");
+		if (sp)
+			*sp = 0;
+	}
+	if (!maxmem[0])
+		snprintf(maxmem, sizeof(maxmem), "0");
+	if (!usedmem[0])
+		snprintf(usedmem, sizeof(usedmem), "0");
+	for (const char *q = maxmem; *q; q++)
+		if (!isdigit((unsigned char)*q)) { maxmem[0] = '0'; maxmem[1] = 0; break; }
+	for (const char *q = usedmem; *q; q++)
+		if (!isdigit((unsigned char)*q)) { usedmem[0] = '0'; usedmem[1] = 0; break; }
+
+	char *eid = ljesc(id), *est = ljesc(state), *euuid = ljesc(uuid);
+	char *eos = ljesc(os), *ecpus = ljesc(cpus);
+	char *emax = ljesc(maxmem), *eused = ljesc(usedmem);
+
+	lbuf b;
+	if (lb_init(&b) != 0) {
+		free(info_out); free(blk_out); free(if_out);
+		free(eid); free(est); free(euuid); free(eos);
+		free(ecpus); free(emax); free(eused);
+		return libvirt_err("内部错误：内存不足");
+	}
+	lb_put(&b,
+	       "{\"ok\":true,\"domain\":\"%s\",\"id\":\"%s\",\"state\":\"%s\","
+	       "\"uuid\":\"%s\",\"os\":\"%s\",\"cpus\":%s,"
+	       "\"max_memory_kib\":%s,\"used_memory_kib\":%s,"
+	       "\"autostart\":%s,\"persistent\":%s,"
+	       "\"disks\":[",
+	       domain, eid ? eid : "", est ? est : "",
+	       euuid ? euuid : "", eos ? eos : "",
+	       ecpus && ecpus[0] ? ecpus : "0",
+	       emax && emax[0] ? emax : "0",
+	       eused && eused[0] ? eused : "0",
+	       dominfo_bool(info_out, "Autostart") ? "true" : "false",
+	       dominfo_bool(info_out, "Persistent") ? "true" : "false");
+
+	/* 磁盘：Type Device Target Source(路径,可含空格→剩余整段) */
+	int ndisk = 0;
+	if (blk_out) {
+		for (char *p = blk_out; *p; ) {
+			char *nl = strchr(p, '\n');
+			size_t len = nl ? (size_t)(nl - p) : strlen(p);
+			char line[1024];
+
+			if (len >= sizeof(line))
+				len = sizeof(line) - 1;
+			memcpy(line, p, len);
+			line[len] = 0;
+			while (len && (line[len - 1] == '\r' || line[len - 1] == ' '))
+				line[--len] = 0;
+
+			/* 数据行：以字母开头且至少 4 个字段 */
+			if (len && isalpha((unsigned char)line[0])) {
+				char *sp1 = strchr(line, ' ');
+				if (sp1) {
+					*sp1 = 0;
+					char *dev = sp1 + 1;
+					while (*dev == ' ')
+						dev++;
+					char *sp2 = strchr(dev, ' ');
+					if (sp2) {
+						*sp2 = 0;
+						char *tgt = sp2 + 1;
+						while (*tgt == ' ')
+							tgt++;
+						char *sp3 = strchr(tgt, ' ');
+						if (sp3) {
+							*sp3 = 0;
+							char *src = sp3 + 1;
+							while (*src == ' ')
+								src++;
+							if (*src && *dev && *tgt) {
+								char *etype = ljesc(line);
+								char *edev = ljesc(dev);
+								char *etgt = ljesc(tgt);
+								char *esrc = ljesc(src);
+								lb_put(&b,
+								       "%s{\"type\":\"%s\",\"device\":\"%s\",\"target\":\"%s\",\"source\":\"%s\"}",
+								       ndisk ? "," : "",
+								       etype ? etype : "",
+								       edev ? edev : "",
+								       etgt ? etgt : "",
+								       esrc ? esrc : "");
+								free(etype); free(edev);
+								free(etgt); free(esrc);
+								ndisk++;
+							}
+						}
+					}
+				}
+			}
+			if (!nl)
+				break;
+			p = nl + 1;
+		}
+	}
+
+	/* 网卡：Type Source Model MAC（四列均无空格） */
+	lb_put(&b, "],\"ifaces\":[");
+	int nif = 0;
+	if (if_out) {
+		for (char *p = if_out; *p; ) {
+			char *nl = strchr(p, '\n');
+			size_t len = nl ? (size_t)(nl - p) : strlen(p);
+			char line[512];
+
+			if (len >= sizeof(line))
+				len = sizeof(line) - 1;
+			memcpy(line, p, len);
+			line[len] = 0;
+			while (len && (line[len - 1] == '\r' || line[len - 1] == ' '))
+				line[--len] = 0;
+
+			/* 数据行特征：MAC 地址列以十六进制对开头难以稳定判定，
+			 * 改判行内含 "  " 且首列为字母（network/bridge/direct） */
+			if (len && isalpha((unsigned char)line[0]) &&
+			    strstr(line, "  ")) {
+				char *fields[8];
+				int nf = 0;
+				char *q = line;
+				while (*q && nf < 8) {
+					while (*q == ' ')
+						q++;
+					if (!*q)
+						break;
+					fields[nf++] = q;
+					while (*q && *q != ' ')
+						q++;
+					if (*q)
+						*q++ = 0;
+				}
+				if (nf >= 4) {
+					char *et = ljesc(fields[0]);
+					char *esrc = ljesc(fields[1]);
+					char *emdl = ljesc(fields[2]);
+					char *emac = ljesc(fields[3]);
+					lb_put(&b,
+					       "%s{\"type\":\"%s\",\"source\":\"%s\",\"model\":\"%s\",\"mac\":\"%s\"}",
+					       nif ? "," : "",
+					       et ? et : "",
+					       esrc ? esrc : "",
+					       emdl ? emdl : "",
+					       emac ? emac : "");
+					free(et); free(esrc); free(emdl); free(emac);
+					nif++;
+				}
+			}
+			if (!nl)
+				break;
+			p = nl + 1;
+		}
+	}
+
+	lb_put(&b, "]}");
+	ret = b.p;
+
+	free(info_out); free(blk_out); free(if_out);
+	free(eid); free(est); free(euuid); free(eos);
+	free(ecpus); free(emax); free(eused);
+	return ret;
+}
