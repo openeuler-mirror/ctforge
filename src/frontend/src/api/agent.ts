@@ -626,6 +626,31 @@ export interface DiskIODev { name: string; read_kbps: number; write_kbps: number
 export const getDiskIO = (id: string) =>
   http.get<never, { timestamp: number; devices: DiskIODev[] }>(`/agents/${id}/disk-io`);
 
+// ---------- 磁盘 SMART ----------
+export interface DiskSmartAttr {
+  id: number; name: string; value: number; worst: number; thresh?: number;
+  raw: number; raw_text?: string; warn?: boolean;
+}
+export interface DiskSmartNVMe {
+  critical_warning: number; temperature_c: number; available_spare: number;
+  spare_threshold: number; percentage_used: number;
+  data_units_read: number; data_units_written: number;
+  host_read_cmds: number; host_write_cmds: number; controller_busy_min: number;
+  power_cycles: number; power_on_hours: number; unsafe_shutdowns: number;
+  media_errors: number; err_log_entries: number;
+  bytes_read?: number; bytes_written?: number;
+}
+export interface DiskSmartIdentify {
+  model?: string; serial?: string; firmware?: string; rot_rate?: number; is_ssd?: boolean;
+}
+export interface DiskSmartDisk {
+  name: string; device: string; model?: string; serial?: string; firmware?: string;
+  size_bytes: number; rotational: number; transport: string; mount_on?: string;
+  nvme?: DiskSmartNVMe; ata_identify?: DiskSmartIdentify; ata_attrs?: DiskSmartAttr[];
+  ata_threshold?: string;
+  health: string; reasons?: string[]; error?: string;
+}
+
 // ---------- 统计 / 拓扑 ----------
 export const getStatsOverview = () =>
   http.get<never, Record<string, number>>('/stats/overview');
