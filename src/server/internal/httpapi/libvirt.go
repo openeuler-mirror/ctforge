@@ -26,10 +26,11 @@ import (
 var libvirtDomainRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+\-]{0,63}$`)
 
 // libvirtActions 动作白名单：与 agent libvirt.c 完全一致。
+// 注意暂停的 CLI 动词是 suspend（pause 只是 libvirt API 侧名字）；
 // undefine/snapshot 一类破坏性原语刻意不在内。
 var libvirtActions = map[string]bool{
 	"start": true, "shutdown": true, "destroy": true,
-	"reboot": true, "reset": true, "pause": true, "resume": true,
+	"reboot": true, "reset": true, "suspend": true, "resume": true,
 }
 
 // LibvirtDomainOK 服务端域名校验（测试与 handler 共用）

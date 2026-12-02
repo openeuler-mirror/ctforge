@@ -43,7 +43,7 @@ func TestLibvirtDomainOK(t *testing.T) {
 func TestLibvirtActionWhitelist(t *testing.T) {
 	want := map[string]bool{
 		"start": true, "shutdown": true, "destroy": true,
-		"reboot": true, "reset": true, "pause": true, "resume": true,
+		"reboot": true, "reset": true, "suspend": true, "resume": true,
 	}
 	if len(libvirtActions) != len(want) {
 		t.Fatalf("白名单动词数变化: 期望 %d, 实际 %d: %v", len(want), len(libvirtActions), libvirtActions)
@@ -53,9 +53,9 @@ func TestLibvirtActionWhitelist(t *testing.T) {
 			t.Errorf("动词 %q 白名单状态不符: 期望 %v", a, allow)
 		}
 	}
-	for _, danger := range []string{"undefine", "snapshot-create", "define", "detach-disk", ""} {
+	for _, danger := range []string{"undefine", "snapshot-create", "define", "detach-disk", "pause", ""} {
 		if libvirtActions[danger] {
-			t.Errorf("破坏性动词 %q 不应在白名单内", danger)
+			t.Errorf("不在白名单的动词 %q 被放行", danger)
 		}
 	}
 }
