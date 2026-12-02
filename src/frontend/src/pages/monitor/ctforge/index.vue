@@ -384,6 +384,34 @@
         </t-tab-panel>
       </t-tabs>
     </t-drawer>
+
+    <!-- ==================== 加载模块（带参数） ==================== -->
+    <t-dialog
+      v-model:visible="insmodVisible"
+      header="加载模块"
+      width="480px"
+      :confirm-btn="{ content: '加载', loading: acting }"
+      :on-confirm="doInsmodWithParams"
+      :close-on-overlay-click="false"
+    >
+      <t-form label-align="top">
+        <t-form-item label="模块名">
+          <t-input v-model="insmodForm.module" readonly />
+        </t-form-item>
+        <t-form-item label="加载参数（可选）">
+          <t-input
+            v-model="insmodForm.params"
+            placeholder="如 listen=0.0.0.0:18081 max-line=4096（空格分隔 key=value）"
+            clearable
+            :disabled="acting"
+            @enter="doInsmodWithParams"
+          />
+        </t-form-item>
+        <div class="insmod-hint">
+          内核模块：作为 module-params 传入（如 mode=enforce）。ELF 可执行模块：作为子进程启动参数（如 gosample 的 listen/max-line）。
+        </div>
+      </t-form>
+    </t-dialog>
   </div>
 </template>
 
@@ -1000,11 +1028,24 @@ function errObjMsg(res: unknown): string | null {
 }
 
 // ---------- 操作 ----------
-async function onInsmod(name: string) {
+// 加载对话框（带参数输入）：行内「加载」入口打开对话框而非直接加载
+const insmodVisible = ref(false);
+const insmodForm = reactive({ module: '', params: '' });
+
+function onInsmod(name: string) {
+  if (!canOperate || !name) return;
+  insmodForm.module = name;
+  insmodForm.params = '';
+  insmodVisible.value = true;
+}
+
+async function doInsmodWithParams() {
+  const name = insmodForm.module;
+  const params = insmodForm.params.trim();
   if (!currentAgent.value || !name) return;
   acting.value = true;
   try {
-    const res = await ctforgeInsmod(currentAgent.value, name);
+    const res = await ctforgeInsmod(currentAgent.value, name, params || undefined);
     // insmod 返回数组：[{modname,ret,msg}]，ret!=0 视为失败
     const item = Array.isArray(res) ? res[0] : undefined;
     if (item && typeof item.ret === 'number' && item.ret !== 0) {
@@ -1012,6 +1053,7 @@ async function onInsmod(name: string) {
     } else {
       MessagePlugin.success(`模块 ${name} 加载成功`);
     }
+    insmodVisible.value = false;
     tab.value = 'modules';
     refreshModules();
   } catch (e: unknown) {
@@ -1453,5 +1495,13 @@ onBeforeUnmount(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+/* 加载对话框：参数用法提示 */
+.insmod-hint {
+  margin-top: 8px;
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
 }
 </style>
