@@ -21,6 +21,10 @@ type Engine struct {
 	mu     sync.Mutex
 	// 已告警的 agent（避免重复）
 	alerted map[string]string // agentID|kind -> level
+	// 资源类阈值连续命中轮数（agentID|kind -> n）：单轮超阈可能是
+	// 采样毛刺/瞬时抖动，需连续 rounds 轮命中才 raise。
+	// 仅 check goroutine 访问，无需加锁。
+	streak map[string]int
 }
 
 func NewEngine(st *store.Store, r *rules.Manager, s *notify.Sender) *Engine {
@@ -28,6 +32,7 @@ func NewEngine(st *store.Store, r *rules.Manager, s *notify.Sender) *Engine {
 		st: st, rules: r, sender: s,
 		stopCh:  make(chan struct{}),
 		alerted: make(map[string]string),
+		streak:  make(map[string]int),
 	}
 }
 
@@ -77,31 +82,42 @@ func (e *Engine) check() {
 		e.clear(a.AgentID, "offline")
 
 		// ---- 资源阈值检测 ----
+		// CPU/内存/磁盘：连续 2 轮（约 60s）超阈才告警——单轮命中可能只是
+		// 采样毛刺或瞬时抖动，不值得 critical 通知
 		if m := a.LastMetric; m != nil {
 			if m.CPUPercent >= 90 {
-				e.raise(a.AgentID, a.Hostname, "high_cpu", "critical",
-					fmt.Sprintf("%s CPU 使用率 %.1f%%", a.Hostname, m.CPUPercent),
-					fmt.Sprintf("CPU：%.1f%%\n负载：%.2f / %.2f / %.2f\n进程数：%d",
-						m.CPUPercent, m.Load1, m.Load5, m.Load15, m.Procs))
+				if e.hit(a.AgentID, "high_cpu", 2) {
+					e.raise(a.AgentID, a.Hostname, "high_cpu", "critical",
+						fmt.Sprintf("%s CPU 使用率 %.1f%%", a.Hostname, m.CPUPercent),
+						fmt.Sprintf("CPU：%.1f%%\n负载：%.2f / %.2f / %.2f\n进程数：%d",
+							m.CPUPercent, m.Load1, m.Load5, m.Load15, m.Procs))
+				}
 			} else {
+				e.miss(a.AgentID, "high_cpu")
 				e.clear(a.AgentID, "high_cpu")
 			}
 
 			if m.MemPercent >= 90 {
-				e.raise(a.AgentID, a.Hostname, "high_mem", "critical",
-					fmt.Sprintf("%s 内存使用率 %.1f%%", a.Hostname, m.MemPercent),
-					fmt.Sprintf("内存：%.1f%%（%d MB / %d MB）",
-						m.MemPercent, m.MemUsedKB/1024, m.MemTotalKB/1024))
+				if e.hit(a.AgentID, "high_mem", 2) {
+					e.raise(a.AgentID, a.Hostname, "high_mem", "critical",
+						fmt.Sprintf("%s 内存使用率 %.1f%%", a.Hostname, m.MemPercent),
+						fmt.Sprintf("内存：%.1f%%（%d MB / %d MB）",
+							m.MemPercent, m.MemUsedKB/1024, m.MemTotalKB/1024))
+				}
 			} else {
+				e.miss(a.AgentID, "high_mem")
 				e.clear(a.AgentID, "high_mem")
 			}
 
 			if m.DiskPercent >= 90 {
-				e.raise(a.AgentID, a.Hostname, "high_disk", "critical",
-					fmt.Sprintf("%s 磁盘使用率 %.1f%%", a.Hostname, m.DiskPercent),
-					fmt.Sprintf("磁盘：%.1f%%（%.1f GB / %.1f GB）",
-						m.DiskPercent, float64(m.DiskUsedKB)/1024/1024, float64(m.DiskTotalKB)/1024/1024))
+				if e.hit(a.AgentID, "high_disk", 2) {
+					e.raise(a.AgentID, a.Hostname, "high_disk", "critical",
+						fmt.Sprintf("%s 磁盘使用率 %.1f%%", a.Hostname, m.DiskPercent),
+						fmt.Sprintf("磁盘：%.1f%%（%.1f GB / %.1f GB）",
+							m.DiskPercent, float64(m.DiskUsedKB)/1024/1024, float64(m.DiskTotalKB)/1024/1024))
+				}
 			} else {
+				e.miss(a.AgentID, "high_disk")
 				e.clear(a.AgentID, "high_disk")
 			}
 		}
@@ -118,6 +134,19 @@ func (e *Engine) check() {
 			e.clear(a.AgentID, "net_spike")
 		}
 	}
+}
+
+// hit 资源类阈值连续命中计数：达到 rounds 轮才放行 raise。
+// 超阈调用 hit（计数+判断），回落调用 miss（清零）。
+func (e *Engine) hit(agentID, kind string, rounds int) bool {
+	key := agentID + "|" + kind
+	e.streak[key]++
+	return e.streak[key] >= rounds
+}
+
+// miss 阈值回落的连续命中清零。
+func (e *Engine) miss(agentID, kind string) {
+	delete(e.streak, agentID+"|"+kind)
 }
 
 // raise 生成告警并发送通知。
