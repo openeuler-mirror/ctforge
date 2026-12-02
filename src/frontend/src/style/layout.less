@@ -150,9 +150,11 @@
       display: flex;
       align-items: center;
       /* 左对齐并贴近左缘：与一级菜单项图标起始位置（16px）对齐；
-       * 原先水平居中导致 logo 离左缘过远 */
+       * 原先水平居中导致 logo 离左缘过远。
+       * TDesign 自带 .t-menu__logo > * { margin-left: 24px }，须显式归零 */
       justify-content: flex-start;
       width: 100%;
+      margin-left: 0;
       padding-left: 16px;
 
       &:hover {

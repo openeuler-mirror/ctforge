@@ -178,6 +178,7 @@ const goHome = () => {
 /* 折叠态（窄窗口自动收起，仅图标）：恢复居中，避免图标贴边 */
 .logo-wrapper-collapsed {
   justify-content: center;
+  margin-left: 0;
   padding-left: 0;
 }
 
