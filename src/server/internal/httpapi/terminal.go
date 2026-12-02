@@ -489,10 +489,16 @@ func (s *Server) attach(ts *TermSession, ws *websocket.Conn, suspend bool) {
 	go func() {
 		defer func() {
 			ts.mu.Lock()
-			if ts.ws == ws {
+			// 被替换（attach 已挂上新连接）的旧连接只是让位：
+			// 不得拆除会话——此前无条件走 keep=suspended 判定，
+			// 第二个连接 attach 同一 session 时，旧连接的清理 defer
+			// 会把新连接刚接上的会话 CloseTerm+remove（自杀式拆台），
+			// 两标签页/快速重连必现 "session ended"
+			replaced := ts.ws != ws
+			if !replaced {
 				ts.ws = nil
 			}
-			keep := ts.suspended && !ts.closed
+			keep := replaced || (ts.suspended && !ts.closed)
 			ts.mu.Unlock()
 			if ws != nil {
 				_ = ws.Close()
@@ -500,7 +506,7 @@ func (s *Server) attach(ts *TermSession, ws *websocket.Conn, suspend bool) {
 			if !keep {
 				cli.CloseTerm(sid)
 				termReg.remove(sid)
-			} else {
+			} else if !replaced {
 				log.Printf("[term] session %s detached (suspended, buffer=%d)", sid, len(backlog))
 			}
 		}()
@@ -528,6 +534,14 @@ func (s *Server) attach(ts *TermSession, ws *websocket.Conn, suspend bool) {
 						ts.mu.Unlock()
 					}
 					if ctrl.Type == "close" {
+						// 被替换的旧连接无权关闭会话：其缓冲中的 close 消息
+						// 不能拆掉新连接刚接管的会话（同 replaced 守卫口径）
+						ts.mu.Lock()
+						mine := ts.ws == ws
+						ts.mu.Unlock()
+						if !mine {
+							return
+						}
 						cli.CloseTerm(sid)
 						termReg.remove(sid)
 						_ = ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "closed"))
