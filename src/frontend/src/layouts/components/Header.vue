@@ -28,6 +28,9 @@
               <t-dropdown-item class="operations-dropdown-container-item" @click="() => handleLogout()">
                 <poweroff-icon />{{ t('layout.header.signOut') }}
               </t-dropdown-item>
+              <t-dropdown-item class="operations-dropdown-container-item" @click="showAbout = true">
+                <info-circle-icon />关于
+              </t-dropdown-item>
             </template>
             <t-button class="header-user-btn" theme="default" variant="text">
               <template #icon>
@@ -50,10 +53,22 @@
         <t-form-item label="确认新密码"><t-input v-model="pwdForm.new2" type="password" /></t-form-item>
       </t-form>
     </t-dialog>
+    <!-- 关于 -->
+    <t-dialog v-model:visible="showAbout" header="关于 CTForge" width="440px" :cancel-btn="null" :confirm-btn="{ content: '关闭' }" :on-confirm="() => (showAbout = false)">
+      <div class="about-panel">
+        <div class="about-version">v{{ buildDate }}</div>
+        <p>CTForge 是<strong>天翼云操作系统研发中心 · 安全组</strong>发起的开源项目。</p>
+        <p class="about-muted">
+          核心目标：面向大规模主机场景，把可观测监控、日常运维与安全检测统一到一套控制台——轻量 Agent 常驻主机，
+          负责指标采集、告警上报与运维指令执行；eBPF 内核级模块提供入侵检测能力；结合大模型做威胁研判与值班运营。
+          让主机的运维与安全在同一套数据、权限与告警体系下闭环，降低大规模主机场景的运营成本。
+        </p>
+      </div>
+    </t-dialog>
   </div>
 </template>
 <script setup lang="ts">
-import { ChevronDownIcon, PoweroffIcon, UserCircleIcon } from 'tdesign-icons-vue-next';
+import { ChevronDownIcon, InfoCircleIcon, PoweroffIcon, UserCircleIcon } from 'tdesign-icons-vue-next';
 import type { PropType } from 'vue';
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -127,6 +142,9 @@ const handleNav = (url: string) => {
 
 // ---- 修改密码 ----
 const showPwd = ref(false);
+const showAbout = ref(false);
+// 构建日期版本号（与页脚一致）：随前端产物更新
+const buildDate = __APP_BUILD_DATE__;
 const pwdSaving = ref(false);
 const pwdForm = ref({ old: '', new1: '', new2: '' });
 
@@ -298,7 +316,6 @@ const handleLogout = (silent = false) => {
   width: 100%;
   display: flex;
   align-items: center;
-
   :deep(.t-dropdown__item-text) {
     display: flex;
     align-items: center;
@@ -327,6 +344,22 @@ const handleLogout = (silent = false) => {
   .t-dropdown__item-text {
     display: flex;
     align-items: center;
+  }
+}
+
+.about-panel {
+  font-size: 14px;
+  line-height: 1.8;
+
+  .about-version {
+    color: var(--td-text-color-placeholder);
+    font-size: 12px;
+    margin-bottom: 4px;
+  }
+
+  .about-muted {
+    color: var(--td-text-color-secondary);
+    margin-top: 8px;
   }
 }
 </style>
