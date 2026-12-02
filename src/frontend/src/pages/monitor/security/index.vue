@@ -4,7 +4,6 @@
       <template #title>
         <t-space align="center">
           <span>安全审计</span>
-          <t-select v-model="currentAgent" :options="agentOptions" placeholder="选择主机" style="width: 260px" :loading="loadingAgents" @change="fetchAudit" />
         </t-space>
       </template>
       <template #actions>
@@ -84,21 +83,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
-import { listAgents, securityAudit, type SecurityAudit } from '@/api/agent';
+import { securityAudit, type SecurityAudit } from '@/api/agent';
 
+const props = defineProps<{ agentId?: string }>();
 const route = useRoute();
-const currentAgent = ref<string>((route.query.agent as string) || '');
-const agents = ref<{ label: string; value: string }[]>([]);
-const loadingAgents = ref(false);
+const currentAgent = ref<string>('');
 const loading = ref(false);
 const audit = ref<SecurityAudit | null>(null);
-
-const agentOptions = computed(() => agents.value);
 
 const portColumns: PrimaryTableCol[] = [
   { colKey: 'port', title: '端口', width: 100 },
@@ -118,23 +114,6 @@ function statusText(s: string) {
   return { pass: '通过', warn: '警告', fail: '风险' }[s] || s;
 }
 
-async function loadAgents() {
-  loadingAgents.value = true;
-  try {
-    const list = await listAgents();
-    // 默认跳过离线主机
-    agents.value = list
-      .filter((a) => a.online)
-      .map((a) => ({
-        label: `${a.hostname} (${a.ip})`,
-        value: a.agent_id,
-      }));
-    if (!currentAgent.value && agents.value.length) currentAgent.value = agents.value[0].value;
-  } finally {
-    loadingAgents.value = false;
-  }
-}
-
 async function fetchAudit() {
   if (!currentAgent.value) return;
   loading.value = true;
@@ -147,10 +126,17 @@ async function fetchAudit() {
   }
 }
 
-onMounted(async () => {
-  await loadAgents();
-  fetchAudit();
-});
+/* 主机绑定：优先 props.agentId（详情页嵌入），回退 URL ?agent=（直达） */
+watch(
+  () => props.agentId || (route.query.agent as string),
+  (v) => {
+    if (v && v !== currentAgent.value) {
+      currentAgent.value = v;
+      fetchAudit();
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <style scoped>
