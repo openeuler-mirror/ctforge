@@ -11,7 +11,7 @@
         </t-space>
       </template>
       <t-descriptions :column="3">
-        <t-descriptions-item label="ctforged（内置）">
+        <t-descriptions-item label="CTForge（内置）">
           <span class="mono">{{ info?.ctforged || '-' }}</span>
         </t-descriptions-item>
         <t-descriptions-item label="agent（内置）">
@@ -25,8 +25,8 @@
         </t-descriptions-item>
       </t-descriptions>
       <t-alert theme="info" style="margin-top: 12px">
-        合体形态：agent 无独立二进制，ctforge-agent 即合体 ctforged（内嵌 agent 线程）。发布的新版本将优先通过
-        <code>/download/agent</code> 与 <code>/download/ctforged</code> 分发；主机升级走轻量换代（替换二进制 + 重启 ctforged）。
+        合体形态：agent 无独立二进制，ctforge-agent 即合体 CTForge 守护进程（内嵌 agent 线程）。发布的新版本将优先通过
+        <code>/download/agent</code> 与 <code>/download/ctforged</code> 分发；主机升级走轻量换代（替换二进制 + 重启 CTForge）。
       </t-alert>
     </t-card>
 
@@ -297,7 +297,7 @@ const upgradeOne = async (a: Agent): Promise<boolean> => {
 };
 
 const onUpgradeOne = async (row: Agent) => {
-  if (!confirm(`确认升级 ${row.name}（${row.ip}）到 ${effectiveVersion.value}？升级期间 ctforged 将重启约 10 秒。`)) return;
+  if (!confirm(`确认升级 ${row.name}（${row.ip}）到 ${effectiveVersion.value}？升级期间 CTForge 将重启约 10 秒。`)) return;
   upgradingId.value = row.agent_id;
   try {
     await upgradeOne(row);
@@ -313,7 +313,7 @@ const onBatchUpgrade = async () => {
     MessagePlugin.warning('所选主机均不在线');
     return;
   }
-  if (!confirm(`确认升级 ${targets.length} 台主机到 ${effectiveVersion.value}？每台升级后 ctforged 重启约 10 秒。`)) return;
+  if (!confirm(`确认升级 ${targets.length} 台主机到 ${effectiveVersion.value}？每台升级后 CTForge 重启约 10 秒。`)) return;
   batchUpgrading.value = true;
   let okCount = 0;
   try {
