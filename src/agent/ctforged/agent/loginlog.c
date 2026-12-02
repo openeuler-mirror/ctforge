@@ -212,3 +212,114 @@ char *ctc_login_log_json(void) {
     llbPut(&o, tail);
     return o.p;
 }
+
+/* ---- 重启日志：wtmp BOOT_TIME / shutdown 配对 ---- */
+
+#define LL_BOOT_MAX 128
+
+typedef struct {
+    time_t boot;        /* 开机时刻 */
+    time_t shutdown;    /* 关机时刻，0=未记录 */
+    long long dur;      /* 时长秒，0=未知 */
+    char   state[16];   /* running / clean / crash */
+    char   kernel[96];  /* 开机记录 ut_host 常为内核版本 */
+} llBoot;
+
+/* /proc/stat 的 btime：本机当前开机的绝对时刻 */
+static time_t llBootTime(void) {
+    FILE *f = fopen("/proc/stat", "r");
+    if (!f) return 0;
+    char line[512];
+    time_t bt = 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "btime ", 6) == 0) { bt = (time_t)strtoll(line + 6, NULL, 10); break; }
+    }
+    fclose(f);
+    return bt;
+}
+
+/* /proc/uptime 首个字段：已运行秒数 */
+static long long llUptime(void) {
+    FILE *f = fopen("/proc/uptime", "r");
+    if (!f) return 0;
+    double up = 0;
+    if (fscanf(f, "%lf", &up) != 1) up = 0;
+    fclose(f);
+    return (long long)up;
+}
+
+char *ctc_reboot_log_json(void) {
+    size_t wl = 0;
+    char *w = llReadUtmpSet("/var/log/wtmp", &wl);
+    time_t btime = llBootTime();
+
+    llBoot boots[LL_BOOT_MAX];
+    int nb = 0;
+    int open = -1;   /* 尚未配到关机记录的下标 */
+
+    if (w) {
+        size_t cnt = wl / sizeof(struct utmp);
+        for (size_t i = 0; i < cnt && nb < LL_BOOT_MAX; i++) {
+            const struct utmp *u = (const struct utmp *)(w + i * sizeof(struct utmp));
+            if (u->ut_tv.tv_sec <= 0) continue;
+            if (u->ut_type == BOOT_TIME) {
+                /* 上一个 boot 未等到关机记录 → 异常掉电 */
+                if (open >= 0) snprintf(boots[open].state, sizeof(boots[open].state), "crash");
+                llBoot *bt = &boots[nb++];
+                memset(bt, 0, sizeof(*bt));
+                bt->boot = (time_t)u->ut_tv.tv_sec;
+                snprintf(bt->state, sizeof(bt->state), "%s", "clean"); /* 先按正常，无后续关机记录再修正 */
+                llField(bt->kernel, sizeof(bt->kernel), u->ut_host, sizeof(u->ut_host));
+                open = nb - 1;
+            } else if (u->ut_type == RUN_LVL && open >= 0) {
+                /* shutdown 记录：user=shutdown（util-linux logwtmp 与 systemd 同口径） */
+                char user[16];
+                llField(user, sizeof(user), u->ut_user, sizeof(u->ut_user));
+                if (strcmp(user, "shutdown") == 0 && boots[open].shutdown == 0) {
+                    boots[open].shutdown = (time_t)u->ut_tv.tv_sec;
+                    boots[open].dur = (long long)(boots[open].shutdown - boots[open].boot);
+                    if (boots[open].dur < 0) boots[open].dur = 0;
+                    open = -1;
+                }
+            }
+        }
+        free(w);
+    }
+    if (open >= 0) {
+        /* 最后一个 boot：与 btime 吻合即运行中，否则视为异常中断 */
+        if (btime && llabs((long long)(boots[open].boot - btime)) <= 5)
+            snprintf(boots[open].state, sizeof(boots[open].state), "%s", "running");
+        else
+            snprintf(boots[open].state, sizeof(boots[open].state), "%s", "crash");
+    }
+    /* wtmp 丢失当前 boot 记录的兜底：用 btime 补一条运行中 */
+    if (btime && (nb == 0 || llabs((long long)(boots[nb - 1].boot - btime)) > 5) && nb < LL_BOOT_MAX) {
+        llBoot *bt = &boots[nb++];
+        memset(bt, 0, sizeof(*bt));
+        bt->boot = btime;
+        snprintf(bt->state, sizeof(bt->state), "%s", "running");
+    }
+
+    llBuf o;
+    llbInit(&o);
+    llbPut(&o, "{\"boots\":[");
+    for (int i = nb - 1; i >= 0; i--) {   /* 最近在前 */
+        llBoot *bt = &boots[i];
+        char bs[32], ss[32], ds[32], *ek = llEsc(bt->kernel);
+        snprintf(bs, sizeof(bs), "%lld", (long long)bt->boot);
+        snprintf(ss, sizeof(ss), "%lld", (long long)bt->shutdown);
+        snprintf(ds, sizeof(ds), "%lld", bt->dur);
+        char line[512];
+        snprintf(line, sizeof(line),
+                 "%s{\"boot_time\":%s,\"shutdown_time\":%s,\"duration_sec\":%s,\"state\":\"%s\",\"kernel\":\"%s\"}",
+                 i == nb - 1 ? "" : ",", bs, ss, ds, bt->state, ek);
+        llbPut(&o, line);
+        free(ek);
+    }
+    char tail[192];
+    long long up = llUptime();
+    snprintf(tail, sizeof(tail), "],\"current\":{\"boot_time\":%lld,\"uptime_sec\":%lld},\"total\":%d}",
+             (long long)btime, up, nb);
+    llbPut(&o, tail);
+    return o.p;
+}
