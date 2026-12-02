@@ -84,7 +84,7 @@
     <!-- Row1：统计卡片 -->
     <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col v-for="c in statCards" :key="c.label" :span="2">
-        <t-card :bordered="false" class="stat-card">
+        <t-card :bordered="false" class="stat-card" :style="{ '--card-accent': c.color }">
           <div v-if="c.ring != null" class="stat-ring-wrap">
             <div class="stat-ring" :style="{ '--ring-pct': c.ring, '--ring-color': c.color }">
               <span class="stat-ring-num" :style="{ color: c.color }">{{ displayValue(c) }}</span>
@@ -117,7 +117,7 @@
     <!-- Row2：资源聚合 -->
     <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
       <t-col v-for="r in resourceCards" :key="r.label" :span="3">
-        <t-card :bordered="false" class="res-card">
+        <t-card :bordered="false" class="res-card" :style="{ '--card-accent': r.color }">
           <div class="res-head">
             <span class="res-title">{{ r.label }}</span>
             <span class="res-val" :style="{ color: r.color }">{{ r.text }}</span>
@@ -842,13 +842,33 @@ onUnmounted(() => {
     transform: none;
   }
 }
+.stat-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.stat-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--card-accent, var(--td-brand-color)), transparent 72%);
+  opacity: 0.85;
+}
+.stat-card:hover,
+.res-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(8, 30, 64, 0.12);
+}
 .stat-card :global(.t-card__body) {
-  padding: 14px 18px;
+  padding: 16px 18px 14px;
 }
 .stat-num {
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 34px;
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 36px;
   font-variant-numeric: tabular-nums;
 }
 .stat-label {
@@ -858,6 +878,21 @@ onUnmounted(() => {
 }
 .stat-sub {
   margin-top: 2px;
+}
+.res-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.res-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--card-accent, var(--td-brand-color)), transparent 72%);
+  opacity: 0.85;
 }
 .res-head {
   display: flex;
@@ -869,8 +904,8 @@ onUnmounted(() => {
   color: var(--td-text-color-primary);
 }
 .res-val {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 .res-sub {
