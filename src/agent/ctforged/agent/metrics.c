@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <ctype.h>
 #include <inttypes.h>
+#include <time.h>
 #include <sys/statvfs.h>
 
 /* /proc/stat 采样差值计算 CPU 使用率（steal 不计入分子分母：
@@ -31,17 +32,40 @@ static int read_cpu(uint64_t *idle_all, uint64_t *total) {
     return 0;
 }
 
+/* 采样最小间隔（毫秒）。cpu_percent_sample 的调用方不止一处：主循环心跳、
+ * 指标上报、握手/发现都走 ctc_collect_metrics。默认 10s 心跳与 30s 指标
+ * 恰好整倍数对齐，会在同一循环迭代里背靠背触发——第二次采集的差值窗口
+ * 塌缩到微秒级，/proc/stat 的 jiffies 在窗口内只前进 0~几个 tick：
+ * dt=0 时守卫报 0%，dt>0 而 idle 未走时报精确 100%，CPU 曲线二值化，
+ * 服务端告警引擎被单点 100% 反复误触发。
+ * 窗口不足时沿用上次结果且不推进基线，保证每个真正发出的样本都来自
+ * 干净的多秒窗口。 */
+#define CPU_MIN_WINDOW_MS 2000
+
 static double cpu_percent_sample(void) {
     static uint64_t p_idle = 0, p_total = 0;
+    static double last_pct = 0.0;
+    static long long last_ms = 0;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    long long now = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    if (p_total != 0 && last_ms && now - last_ms < CPU_MIN_WINDOW_MS)
+        return last_pct; /* 窗口过近：沿用上次结果，基线不动 */
     uint64_t idle, total;
-    if (read_cpu(&idle, &total) < 0) return 0;
-    if (p_total == 0 || total <= p_total) { p_idle = idle; p_total = total; return 0; }
+    if (read_cpu(&idle, &total) < 0) return last_pct;
+    if (p_total == 0 || total <= p_total) {
+        /* 首次采样，或计数器冻结（VM 的 vCPU 被宿主抢占、tick 停走）：
+         * 基线对齐后沿用上次结果——冻结期间读数未知，硬回落 0% 会把
+         * 曲线打塌成锯齿 */
+        p_idle = idle; p_total = total; last_ms = now;
+        return last_pct;
+    }
     uint64_t dt = total - p_total, di = idle - p_idle;
-    p_idle = idle; p_total = total;
-    if (dt == 0) return 0;
+    p_idle = idle; p_total = total; last_ms = now;
     double pct = 100.0 * (double)(dt - di) / (double)dt;
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
+    last_pct = pct;
     return pct;
 }
 
