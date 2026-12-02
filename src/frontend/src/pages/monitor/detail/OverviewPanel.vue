@@ -15,7 +15,7 @@
     <!-- 任务执行记录 -->
     <t-col :span="6">
       <t-card title="最近任务" :bordered="false">
-        <template #actions><t-link theme="primary" hover="color" @click="$router.push('/security/tasks')">全部</t-link></template>
+        <template #actions><t-link theme="primary" hover="color" @click="$router.push('/ops/tasks')">全部</t-link></template>
         <t-table :data="taskRecords" :columns="taskColumns" row-key="started_at" size="small" :max-height="280">
           <template #ok="{ row }"><t-tag :theme="row.ok ? 'success' : 'danger'" variant="light" size="small">{{ row.ok ? '成功' : '失败' }}</t-tag></template>
           <template #time="{ row }">{{ formatMs(row.finished_at) }}</template>

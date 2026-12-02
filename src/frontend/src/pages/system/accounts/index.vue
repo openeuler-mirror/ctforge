@@ -373,7 +373,7 @@ const route = useRoute();
 const TAB_KEYS = ['users', 'usergroups', 'orgs', 'groups', 'grants'];
 // 页签可见性：账户/授权随 system.accounts，其余随 system.group
 const tabVisible = (k: string) => (k === 'users' || k === 'grants' ? canAccounts : canGroups);
-// 深链页签：/security/accounts?tab=orgs 直达；默认取首个可见页签
+// 深链页签：/system/accounts?tab=orgs 直达；默认取首个可见页签
 const defaultTab = canAccounts ? 'users' : 'usergroups';
 const queryTab = String(route.query.tab || '');
 const tab = ref(TAB_KEYS.includes(queryTab) && tabVisible(queryTab) ? queryTab : defaultTab);
