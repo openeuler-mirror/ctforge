@@ -811,14 +811,19 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAlertResolve(w http.ResponseWriter, r *http.Request) {
-	sess := s.requirePerm(w, r, perms.PermAlert, "")
-	if sess == nil {
-		return
-	}
+	// 先解析路径：机器级校验需要 agentID（与 handleUninstallDecide 同一约定）
 	rest := strings.TrimPrefix(r.URL.Path, "/api/alerts/")
 	parts := splitPath(rest)
 	if len(parts) < 2 {
 		fail(w, http.StatusBadRequest, 40001, "expect /api/alerts/{agentID}/{kind}")
+		return
+	}
+	// 告警处置按机器级 scope 校验：范围外主机必须拒绝。
+	// 此前只查 PermAlert（agentID 空传）——perms.Check 在 agentID 为空时
+	// 忽略 scope，受限授权用户在列表里看不到范围外主机的告警（列表已按
+	// visibleAgentSet 过滤），却能盲 resolve 任意主机的告警。
+	sess := s.requirePerm(w, r, perms.PermAlert, parts[0])
+	if sess == nil {
 		return
 	}
 	s.st.ResolveAlert(parts[0], parts[1])
