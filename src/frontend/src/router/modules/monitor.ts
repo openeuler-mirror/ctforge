@@ -7,6 +7,7 @@ import {
   FileIcon,
   LockOnIcon,
   NotificationIcon,
+  RadarIcon,
   RootListIcon,
   ServerIcon,
   Setting1Icon,
@@ -305,6 +306,15 @@ export default [
         name: 'SecurityBaseline',
         component: () => import('@/pages/security/baseline/index.vue'),
         meta: { title: { zh_CN: '合规基线', en_US: 'Compliance Baseline' }, perm: 'agent.security', icon: shallowRef(CheckCircleIcon) },
+      },
+      {
+        // 入侵检测（全局）：各主机 ctforged 守护状态板 +
+        // 安全事件流（SSH 爆破/流量异常/客户端异常告警聚合）；
+        // 单主机模块管理仍走主机详情 intrusion 视图
+        path: 'intrusion',
+        name: 'SecurityIntrusion',
+        component: () => import('@/pages/security/intrusion/index.vue'),
+        meta: { title: { zh_CN: '入侵检测', en_US: 'Intrusion Detection' }, perm: 'agent.view', icon: shallowRef(RadarIcon) },
       },
       {
         // 登录审计：全员可见（无 perm/roles 限制）——管理员看全局，
