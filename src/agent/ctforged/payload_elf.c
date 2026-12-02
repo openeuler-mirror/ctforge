@@ -211,6 +211,14 @@ struct elf_line_buf {
 	size_t cap;
 };
 
+/* handler context: the reader thread owns both for the whole
+ * child lifetime (the join happens before either is freed)
+ */
+struct elf_reader {
+	struct module_info *mi;
+	struct payload_elf_proc *ctx;
+};
+
 static int elf_line_buf_append(struct elf_line_buf *lb, const char *chunk,
 			       size_t n)
 {
@@ -244,9 +252,9 @@ static int elf_line_buf_append(struct elf_line_buf *lb, const char *chunk,
  * overwritten, which the buffer bookkeeping already skips)
  */
 static void elf_line_buf_flush(struct elf_line_buf *lb,
-			       void (*emit)(struct payload_elf_proc *ctx,
+			       void (*emit)(struct elf_reader *r,
 					    const char *line),
-			       struct payload_elf_proc *ctx)
+			       struct elf_reader *r)
 {
 	size_t start = 0, i;
 
@@ -258,7 +266,7 @@ static void elf_line_buf_flush(struct elf_line_buf *lb,
 
 		lb->data[end] = '\0';
 		if (end > start)
-			emit(ctx, lb->data + start);
+			emit(r, lb->data + start);
 		start = i + 1;
 	}
 	if (start > 0) {
@@ -274,10 +282,12 @@ static void elf_line_buf_flush(struct elf_line_buf *lb,
  * request, the reply code and data object are moved into the
  * waiter's slot and the cond fires. type 2 lines are child
  * notifications: "ready" completes the load handshake; anything
- * else is logged for now (event streaming lands separately).
+ * else is passed over for now (routing runtime events to the
+ * events file lands with the collector hook).
  */
-static void elf_handle_line(struct payload_elf_proc *ctx, const char *line)
+static void elf_handle_line(struct elf_reader *r, const char *line)
 {
+	struct payload_elf_proc *ctx = r->ctx;
 	json_object *obj = json_tokener_parse(line);
 	json_object *type_obj, *taskid_obj, *code_obj, *data_obj;
 	json_object *method_obj;
@@ -329,14 +339,14 @@ out:
 		json_object_put(obj);
 }
 
-/* stderr lines: drained to keep the pipe from blocking the child;
- * the log mirror lands separately
+/* stderr lines are mirrored into the daemon log: child-side
+ * diagnostics (startup errors, panics with stack traces,
+ * warnings) are visible wherever ctforged logs go, and the drain
+ * keeps the pipe from blocking the child
  */
-static void elf_handle_stderr_line(struct payload_elf_proc *ctx,
-				   const char *line)
+static void elf_handle_stderr_line(struct elf_reader *r, const char *line)
 {
-	(void)ctx;
-	(void)line;
+	pr_info("elf[%s]: %s", r->mi->module_name, line);
 }
 
 /*
@@ -351,8 +361,10 @@ static void elf_handle_stderr_line(struct payload_elf_proc *ctx,
  */
 static void *elf_reader_thread(void *arg)
 {
-	struct module_info *mi = arg;
-	struct payload_elf_proc *ctx = mi->elf;
+	struct elf_reader r = {
+		.mi = arg,
+		.ctx = ((struct module_info *)arg)->elf,
+	};
 	struct elf_line_buf out_lb = { 0 }, err_lb = { 0 };
 	char chunk[4096];
 
@@ -360,10 +372,10 @@ static void *elf_reader_thread(void *arg)
 		struct pollfd fds[2];
 		int ret;
 
-		fds[0].fd = ctx->stdout_fd;
+		fds[0].fd = r.ctx->stdout_fd;
 		fds[0].events = POLLIN;
 		fds[0].revents = 0;
-		fds[1].fd = ctx->stderr_fd;
+		fds[1].fd = r.ctx->stderr_fd;
 		fds[1].events = POLLIN;
 		fds[1].revents = 0;
 		ret = poll(fds, 2, 500);
@@ -371,32 +383,32 @@ static void *elf_reader_thread(void *arg)
 			if (errno == EINTR)
 				continue;
 			pr_err("elf[%s]: reader poll failed: %s",
-			       mi->module_name, strerror(errno));
+			       r.mi->module_name, strerror(errno));
 			break;
 		}
 		if (ret == 0)
 			continue;
 
 		if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
-			ssize_t n = read(ctx->stdout_fd, chunk, sizeof(chunk));
+			ssize_t n = read(r.ctx->stdout_fd, chunk, sizeof(chunk));
 
 			if (n <= 0)
 				break;
 			if (elf_line_buf_append(&out_lb, chunk, (size_t)n) == 0)
 				elf_line_buf_flush(&out_lb, elf_handle_line,
-						   ctx);
+						   &r);
 			else
 				continue;
 		}
 		if (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
-			ssize_t n = read(ctx->stderr_fd, chunk, sizeof(chunk));
+			ssize_t n = read(r.ctx->stderr_fd, chunk, sizeof(chunk));
 
 			if (n > 0) {
 				if (elf_line_buf_append(&err_lb, chunk,
 							(size_t)n) == 0)
 					elf_line_buf_flush(
 						&err_lb, elf_handle_stderr_line,
-						ctx);
+						&r);
 			}
 		}
 	}
@@ -415,7 +427,7 @@ static void *elf_reader_thread(void *arg)
 		siginfo_t si;
 		int status = 0;
 
-		if (waitid(P_PID, (id_t)ctx->pid, &si,
+		if (waitid(P_PID, (id_t)r.ctx->pid, &si,
 			   WEXITED | WNOWAIT) == 0) {
 			if (si.si_code == CLD_KILLED ||
 			    si.si_code == CLD_DUMPED)
@@ -423,17 +435,17 @@ static void *elf_reader_thread(void *arg)
 			else
 				status = si.si_status;  /* exit code */
 		}
-		pthread_mutex_lock(&ctx->rpc_lock);
-		ctx->exited = 1;
-		ctx->exit_status = status;
-		pthread_cond_broadcast(&ctx->rpc_done);
-		pthread_mutex_unlock(&ctx->rpc_lock);
-		waitpid(ctx->pid, NULL, 0);	/* actually reap */
+		pthread_mutex_lock(&r.ctx->rpc_lock);
+		r.ctx->exited = 1;
+		r.ctx->exit_status = status;
+		pthread_cond_broadcast(&r.ctx->rpc_done);
+		pthread_mutex_unlock(&r.ctx->rpc_lock);
+		waitpid(r.ctx->pid, NULL, 0);	/* actually reap */
 	}
 	free(out_lb.data);
 	free(err_lb.data);
-	pr_info("elf[%s]: child pid %d exited", mi->module_name,
-		(int)ctx->pid);
+	pr_info("elf[%s]: child pid %d exited", r.mi->module_name,
+		(int)r.ctx->pid);
 	return NULL;
 }
 
