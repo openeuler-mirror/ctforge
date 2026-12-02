@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"ctforge/server/internal/auth"
 	"github.com/gorilla/websocket"
 )
 
@@ -93,4 +95,73 @@ func TestAttachReplacementKeepsSession(t *testing.T) {
 	if termReg.get("term-repl-1") != nil {
 		t.Fatal("会话拆除后应从注册表移除")
 	}
+}
+
+// TestTerminalCloseOwnerPrefix 归属校验按登录名同口径剥前缀：
+// SSH 网关注册的挂起会话 owner 为 "ssh:alice"，此前直接字符串比较
+// ts.owner != sess.Username，alice 本人经网页关闭自己的 SSH 挂起
+// 会话被误判为"其他用户"而 403——list() 对同一批会话早已剥前缀
+// 匹配（ssh:admin / sess:admin / admin 都取 admin）。
+func TestTerminalCloseOwnerPrefix(t *testing.T) {
+	s := &Server{}
+	closeAs := func(sess *auth.Session, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		if sess != nil {
+			req = req.WithContext(context.WithValue(req.Context(), ctxSession, sess))
+		}
+		rec := httptest.NewRecorder()
+		s.handleTerminalByID(rec, req)
+		return rec
+	}
+	newSuspended := func(id, owner string) *fakeTermAC {
+		ac := &fakeTermAC{onClose: make(chan struct{})}
+		ts := &TermSession{ID: id, AgentID: "a1", ac: ac, owner: owner, suspended: true}
+		termReg.add(ts)
+		return ac
+	}
+
+	// 本人关闭自己的 SSH 挂起会话：此前 403（缺陷）
+	ac := newSuspended("term-ssh-1", "ssh:alice")
+	rec := closeAs(&auth.Session{Username: "alice", Role: auth.RoleOperator}, "/api/terminals/term-ssh-1/close")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("本人应能关闭自己的 SSH 挂起会话，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	select {
+	case <-ac.onClose:
+	case <-time.After(time.Second):
+		t.Fatal("关闭应触发 CloseTerm")
+	}
+	if termReg.get("term-ssh-1") != nil {
+		t.Fatal("会话应已从注册表移除")
+	}
+
+	// 他人关闭：403 且会话保留
+	ac2 := newSuspended("term-ssh-2", "ssh:alice")
+	rec = closeAs(&auth.Session{Username: "bob", Role: auth.RoleOperator}, "/api/terminals/term-ssh-2/close")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("他人关闭应 403，实际 %d", rec.Code)
+	}
+	if termReg.get("term-ssh-2") == nil {
+		t.Fatal("被拒的关闭不得移除会话")
+	}
+	if ac2.closeCalls.Load() != 0 {
+		t.Fatal("被拒的关闭不得触发 CloseTerm")
+	}
+	termReg.remove("term-ssh-2")
+
+	// admin 关闭任意会话：200
+	ac3 := newSuspended("term-ssh-3", "ssh:carol")
+	rec = closeAs(&auth.Session{Username: "root", Role: auth.RoleAdmin}, "/api/terminals/term-ssh-3/close")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin 关闭应 200，实际 %d", rec.Code)
+	}
+	_ = ac3
+
+	// 网页创建的裸名会话（无前缀）行为不变
+	ac4 := newSuspended("term-web-1", "alice")
+	rec = closeAs(&auth.Session{Username: "alice", Role: auth.RoleOperator}, "/api/terminals/term-web-1/close")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("裸名会话本人关闭应保持 200，实际 %d", rec.Code)
+	}
+	_ = ac4
 }
