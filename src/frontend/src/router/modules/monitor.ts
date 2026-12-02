@@ -2,12 +2,14 @@ import {
   CheckCircleIcon,
   MailIcon,
   CloudIcon,
+  ControlPlatformIcon,
   DashboardIcon,
   FileIcon,
   LockOnIcon,
   NotificationIcon,
   RootListIcon,
   ServerIcon,
+  Setting1Icon,
   UploadIcon,
   SettingIcon,
   TaskIcon,
@@ -41,6 +43,20 @@ export default [
         name: 'AgentList',
         component: () => import('@/pages/monitor/agents/index.vue'),
         meta: { title: { zh_CN: '主机列表', en_US: 'Agents'}, perm: 'agent.view', icon: shallowRef(ServerIcon) },
+      },
+      {
+        // 菜单重组：自审计与管理迁入（可观测域归位）
+        path: 'topology',
+        name: 'Topology',
+        component: () => import('@/pages/system/topology/index.vue'),
+        meta: { title: { zh_CN: '网络拓扑', en_US: 'Topology'}, perm: 'system.topology', icon: shallowRef(CloudIcon) },
+      },
+      {
+        // 菜单重组：自审计与管理迁入（可观测域归位）
+        path: 'alerts',
+        name: 'Alerts',
+        component: () => import('@/pages/system/alerts/index.vue'),
+        meta: { title: { zh_CN: '告警中心', en_US: 'Alerts'}, perm: 'system.alert', icon: shallowRef(MailIcon) },
       },
       {
         // 主机总览已并入主机详情页签；旧链接重定向兼容（?agent= 透传 + ?tab= 直达页签）
@@ -102,17 +118,39 @@ export default [
     ],
   },
   {
-    // 运维操作已全部并入主机详情功能视图；本组隐藏，
-    // 仅保留旧链接（/ops/xxx?agent=）到详情页对应视图的跳转
+    // 运维中心：定时任务/批准管理（菜单重组自审计与管理迁入）；
+    // 其余运维能力已并入主机详情功能视图，仅保留旧链接
+    // （/ops/xxx?agent=）到详情页对应视图的跳转
     path: '/ops',
     component: LAYOUT,
-    redirect: '/ops/terminal',
+    redirect: '/ops/tasks',
     name: 'ops',
     meta: {
-      title: { zh_CN: '运维操作', en_US: 'Operations' },
-      hidden: true,
+      title: { zh_CN: '运维中心', en_US: 'Operations' },
+      icon: shallowRef(ControlPlatformIcon),
+      orderNo: 2,
     },
     children: [
+      {
+        // 菜单重组：自审计与管理迁入
+        path: 'tasks',
+        name: 'ScheduledTasks',
+        component: () => import('@/pages/system/tasks/index.vue'),
+        meta: {
+          title: { zh_CN: '定时任务', en_US: 'Tasks'}, perm: 'system.task',
+          icon: shallowRef(TaskIcon),
+        },
+      },
+      {
+        // 菜单重组：自审计与管理迁入
+        path: 'approvals',
+        name: 'Approvals',
+        component: () => import('@/pages/system/approvals/index.vue'),
+        meta: {
+          title: { zh_CN: '批准管理', en_US: 'Approvals'}, perm: 'system.approval',
+          icon: shallowRef(CheckCircleIcon),
+        },
+      },
       {
         path: 'terminal',
         name: 'AgentTerminal',
@@ -238,16 +276,40 @@ export default [
     ],
   },
   {
+    // 安全中心：登录审计/操作审计（后续将增加安全态势/入侵检测/合规基线全局页）。
+    // 原「审计与管理」其余菜单已按域迁出——告警/拓扑 → 主机监控，
+    // 定时任务/批准管理 → 运维中心，平台配置类 → 系统管理；
+    // 旧链接全部保留重定向兼容
     path: '/security',
     component: LAYOUT,
-    redirect: '/security/audit',
+    redirect: '/security/loginaudit',
     name: 'security',
     meta: {
-      title: { zh_CN: '审计与管理', en_US: 'Audit & Management' },
+      title: { zh_CN: '安全中心', en_US: 'Security Center' },
       icon: shallowRef(LockOnIcon),
-      orderNo: 4,
+      orderNo: 3,
     },
     children: [
+      {
+        // 登录审计：全员可见（无 perm/roles 限制）——管理员看全局，
+        // 普通用户服务端强制只返回本人的登录/登出记录
+        path: 'loginaudit',
+        name: 'LoginAudit',
+        component: () => import('@/pages/system/loginaudit/index.vue'),
+        meta: {
+          title: { zh_CN: '登录审计', en_US: 'Login Audit'},
+          icon: shallowRef(LockOnIcon),
+        },
+      },
+      {
+        path: 'auditlog',
+        name: 'AuditLog',
+        component: () => import('@/pages/system/auditlog/index.vue'),
+        meta: {
+          title: { zh_CN: '操作审计', en_US: 'Audit Log'}, perm: 'system.audit',
+          icon: shallowRef(FileIcon),
+        },
+      },
       {
         // 安全审计已并入主机详情功能视图；仅保留旧链接跳转
         path: 'audit',
@@ -259,19 +321,24 @@ export default [
         meta: { title: { zh_CN: '安全审计', en_US: 'Audit' }, hidden: true },
       },
       {
+        // 告警中心已迁至主机监控（/monitor/alerts）；旧链接重定向兼容（?query 透传）
         path: 'alerts',
-        name: 'Alerts',
-        component: () => import('@/pages/system/alerts/index.vue'),
-        meta: { title: { zh_CN: '告警中心', en_US: 'Alerts'}, perm: 'system.alert', icon: shallowRef(MailIcon) },
+        name: 'AlertsMoved',
+        redirect: (to) => ({
+          path: '/monitor/alerts',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '告警中心', en_US: 'Alerts' }, hidden: true },
       },
       {
+        // 定时任务已迁至运维中心（/ops/tasks）；旧链接重定向兼容（?query 透传）
         path: 'tasks',
-        name: 'ScheduledTasks',
-        component: () => import('@/pages/system/tasks/index.vue'),
-        meta: {
-          title: { zh_CN: '定时任务', en_US: 'Tasks'}, perm: 'system.task',
-          icon: shallowRef(TaskIcon),
-        },
+        name: 'ScheduledTasksMoved',
+        redirect: (to) => ({
+          path: '/ops/tasks',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '定时任务', en_US: 'Tasks' }, hidden: true },
       },
       {
         // 统计视图已由全局仪表盘取代（总览卡/告警/平均资源/Top5 全覆盖）；
@@ -285,38 +352,110 @@ export default [
         meta: { title: { zh_CN: '统计视图', en_US: 'Stats' }, hidden: true },
       },
       {
+        // 网络拓扑已迁至主机监控（/monitor/topology）；旧链接重定向兼容（?query 透传）
         path: 'topology',
-        name: 'Topology',
-        component: () => import('@/pages/system/topology/index.vue'),
-        meta: { title: { zh_CN: '网络拓扑', en_US: 'Topology'}, perm: 'system.topology', icon: shallowRef(CloudIcon) },
+        name: 'TopologyMoved',
+        redirect: (to) => ({
+          path: '/monitor/topology',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '网络拓扑', en_US: 'Topology' }, hidden: true },
       },
       {
+        // 批准管理已迁至运维中心（/ops/approvals）；旧链接重定向兼容（?query 透传）
         path: 'approvals',
-        name: 'Approvals',
-        component: () => import('@/pages/system/approvals/index.vue'),
-        meta: {
-          title: { zh_CN: '批准管理', en_US: 'Approvals'}, perm: 'system.approval',
-          icon: shallowRef(CheckCircleIcon),
-        },
+        name: 'ApprovalsMoved',
+        redirect: (to) => ({
+          path: '/ops/approvals',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '批准管理', en_US: 'Approvals' }, hidden: true },
       },
       {
+        // 系统设置已迁至系统管理（/system/settings）；旧链接重定向兼容（?query 透传）
         path: 'settings',
-        name: 'SystemSettings',
-        component: () => import('@/pages/system/settings/index.vue'),
-        meta: {
-          title: { zh_CN: '系统设置', en_US: 'Settings'}, perm: 'system.all',
-          icon: shallowRef(SettingIcon),
-        },
+        name: 'SystemSettingsMoved',
+        redirect: (to) => ({
+          path: '/system/settings',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '系统设置', en_US: 'Settings' }, hidden: true },
       },
       {
-        // RBAC 已并入账户管理（/security/accounts）：老链接按原页签重定向，?tab= 透传
+        // RBAC 已并入账户管理（/system/accounts）：老链接按原页签重定向，?tab= 透传
         path: 'rbac',
         name: 'RbacManage',
         redirect: (to) => ({
-          path: '/security/accounts',
+          path: '/system/accounts',
           query: { ...to.query },
         }),
         meta: { title: { zh_CN: 'RBAC 权限', en_US: 'RBAC' }, hidden: true },
+      },
+      {
+        // 资产管理已迁至系统管理（/system/cmdb）；旧链接重定向兼容（?query 透传）
+        path: 'cmdb',
+        name: 'CmdbManageMoved',
+        redirect: (to) => ({
+          path: '/system/cmdb',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '资产管理', en_US: 'CMDB' }, hidden: true },
+      },
+      {
+        // 版本管理已迁至系统管理（/system/versions）；旧链接重定向兼容（?query 透传）
+        path: 'versions',
+        name: 'VersionManageMoved',
+        redirect: (to) => ({
+          path: '/system/versions',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '版本管理', en_US: 'Versions' }, hidden: true },
+      },
+      {
+        // 通知配置已迁至系统管理（/system/notify）；旧链接重定向兼容（?query 透传）
+        path: 'notify',
+        name: 'NotifyConfigMoved',
+        redirect: (to) => ({
+          path: '/system/notify',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '通知配置', en_US: 'Notify' }, hidden: true },
+      },
+      {
+        // 账户管理已迁至系统管理（/system/accounts）；旧链接重定向兼容（?tab= 透传）
+        path: 'accounts',
+        name: 'AccountManageMoved',
+        redirect: (to) => ({
+          path: '/system/accounts',
+          query: { ...to.query },
+        }),
+        meta: { title: { zh_CN: '账户管理', en_US: 'Accounts' }, hidden: true },
+      },
+    ],
+  },
+  {
+    // 系统管理（菜单重组自审计与管理迁入）：身份/资产/平台配置
+    path: '/system',
+    component: LAYOUT,
+    redirect: '/system/accounts',
+    name: 'system',
+    meta: {
+      title: { zh_CN: '系统管理', en_US: 'System' },
+      icon: shallowRef(Setting1Icon),
+      orderNo: 6, // 4/5 预留给 AI 安全/AI 运营组
+    },
+    children: [
+      {
+        // 账户管理（system.accounts）：账户 CRUD + 修改密码/禁用/删除。
+        // RBAC 已并入：用户组/组织架构/主机分组/授权为页签（system.group 任一即可进入，
+        // 页签按权限点显隐——账户/授权需 system.accounts，其余需 system.group）
+        path: 'accounts',
+        name: 'AccountManage',
+        component: () => import('@/pages/system/accounts/index.vue'),
+        meta: {
+          title: { zh_CN: '账户管理', en_US: 'Accounts'}, perm: ['system.accounts', 'system.group'],
+          icon: shallowRef(UserCircleIcon),
+        },
       },
       {
         path: 'cmdb',
@@ -346,35 +485,12 @@ export default [
         },
       },
       {
-        // 登录审计：全员可见（无 perm/roles 限制）——管理员看全局，
-        // 普通用户服务端强制只返回本人的登录/登出记录
-        path: 'loginaudit',
-        name: 'LoginAudit',
-        component: () => import('@/pages/system/loginaudit/index.vue'),
+        path: 'settings',
+        name: 'SystemSettings',
+        component: () => import('@/pages/system/settings/index.vue'),
         meta: {
-          title: { zh_CN: '登录审计', en_US: 'Login Audit'},
-          icon: shallowRef(LockOnIcon),
-        },
-      },
-      {
-        path: 'auditlog',
-        name: 'AuditLog',
-        component: () => import('@/pages/system/auditlog/index.vue'),
-        meta: {
-          title: { zh_CN: '操作审计', en_US: 'Audit Log'}, perm: 'system.audit',
-          icon: shallowRef(FileIcon),
-        },
-      },
-      {
-        // 账户管理（system.accounts）：账户 CRUD + 修改密码/禁用/删除。
-        // RBAC 已并入：用户组/组织架构/主机分组/授权为页签（system.group 任一即可进入，
-        // 页签按权限点显隐——账户/授权需 system.accounts，其余需 system.group）
-        path: 'accounts',
-        name: 'AccountManage',
-        component: () => import('@/pages/system/accounts/index.vue'),
-        meta: {
-          title: { zh_CN: '账户管理', en_US: 'Accounts'}, perm: ['system.accounts', 'system.group'],
-          icon: shallowRef(UserCircleIcon),
+          title: { zh_CN: '系统设置', en_US: 'Settings'}, perm: 'system.all',
+          icon: shallowRef(SettingIcon),
         },
       },
     ],

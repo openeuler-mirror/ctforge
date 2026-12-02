@@ -189,10 +189,10 @@ const currentUser = ref('admin');
 const serverHost = ref(location.hostname);
 
 const menus = [
-  { title: '批准管理', desc: '批准新主机接入', path: '/security/approvals', icon: 'check-circle' },
-  { title: '分组与授权', desc: '权限分配', path: '/security/groups', icon: 'usergroup' },
-  { title: '账户管理', desc: '控制台账户', path: '/security/accounts', icon: 'user' },
-  { title: '通知配置', desc: '邮件/Webhook', path: '/security/notify', icon: 'notification' },
+  { title: '批准管理', desc: '批准新主机接入', path: '/ops/approvals', icon: 'check-circle' },
+  { title: '分组与授权', desc: '权限分配', path: '/system/accounts?tab=grants', icon: 'usergroup' },
+  { title: '账户管理', desc: '控制台账户', path: '/system/accounts', icon: 'user' },
+  { title: '通知配置', desc: '邮件/Webhook', path: '/system/notify', icon: 'notification' },
 ];
 
 async function fetchAll() {
