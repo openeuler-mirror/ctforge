@@ -219,6 +219,28 @@ enum payload_kind {
 	PAYLOAD_KIND_ELF,
 };
 
+/* elf payload child process state (payload_elf.c backend only) */
+struct payload_elf_proc {
+	pid_t pid;			/* child pid */
+	int stdin_fd;			/* ctforged -> child requests */
+	int stdout_fd;			/* child -> ctforged replies */
+	int stderr_fd;			/* child stderr (log mirror) */
+	pthread_t reader;		/* reply/notification reader */
+	int reader_started;
+	/* RPC correlation: the waiting dispatch caller publishes
+	 * taskid + cond and the reader thread completes it
+	 */
+	pthread_mutex_t rpc_lock;
+	pthread_cond_t rpc_done;
+	int wait_taskid;		/* -1 = no pending request */
+	int64_t wait_code;		/* reply code (0 = ok) */
+	json_object *wait_reply;	/* reply "data" object (owned) */
+	int ready;			/* ready notification seen */
+	int exited;			/* child died (reader saw EOF) */
+	int exit_status;		/* waitpid status, valid if exited */
+	time_t started_at;		/* uptime base for lsmod replies */
+};
+
 struct module_info {
 	char *module_name;
 	char payload_fullpath[PATH_MAX];
@@ -232,6 +254,8 @@ struct module_info {
 	const struct payload_backend *backend;
 	/* kernel-side module name for kmod payloads (modinfo name=) */
 	char kmod_name[64];
+	/* elf payload child process (payload_elf.c backend only) */
+	struct payload_elf_proc *elf;
 };
 
 /* per-dispatch context handed to the payload backends: the module
