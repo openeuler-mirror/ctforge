@@ -37,18 +37,19 @@
       </t-space>
     </template>
 
-    <!-- 状态统计卡：点击即筛选（替代原 radio-group，数字概览更直观） -->
-    <div class="stat-cards">
-      <div
+    <!-- 状态筛选：数字+标签行内 chips，点击过滤；配色与表格状态 tag 一致 -->
+    <div class="filter-chips">
+      <button
         v-for="st in statCards"
         :key="st.value"
-        class="stat-card"
+        class="filter-chip"
         :class="{ active: statusFilter === st.value }"
+        :style="{ '--chip-color': st.color }"
         @click="statusFilter = st.value"
       >
-        <div class="stat-num" :style="{ color: st.color }">{{ st.count }}</div>
-        <div class="stat-label">{{ st.label }}</div>
-      </div>
+        <span class="chip-num">{{ st.count }}</span>
+        <span class="chip-label">{{ st.label }}</span>
+      </button>
     </div>
     <t-table
       :data="filteredAgents"
@@ -122,7 +123,7 @@
         </t-space>
         <t-space v-else :size="8" break-line>
           <!-- 行级操作收敛到主机详情页（改IP/升级/卸载/备注在头部，功能在罗列） -->
-          <t-button size="small" variant="outline" theme="primary" @click.stop="goDetail(row)">查看详情</t-button>
+          <t-link theme="primary" hover="color" @click.stop="goDetail(row)">查看详情</t-link>
         </t-space>
       </template>
 
@@ -226,7 +227,7 @@ const countBy = computed(() => ({
 const statCards = computed(() => [
   { value: 'all', label: '全部主机', count: countBy.value.all, color: 'var(--td-brand-color)' },
   { value: 'online', label: '在线', count: countBy.value.online, color: '#2ba471' },
-  { value: 'offline', label: '离线', count: countBy.value.offline, color: '#e37318' },
+  { value: 'offline', label: '离线', count: countBy.value.offline, color: 'var(--td-text-color-secondary)' },
   { value: 'discovered', label: '待接入', count: countBy.value.discovered, color: '#ed7b2f' },
 ]);
 
@@ -276,14 +277,14 @@ const filteredAgents = computed<Agent[]>(() => {
 /** ==================== 表格与展开 ==================== */
 
 /** 固定精简列（次要信息折叠进行内展开面板：架构/延迟/网络/版本/最后在线等） */
-const columns: PrimaryTableCol[] = [  { colKey: 'online', title: '状态', width: 80 },
-  { colKey: 'hostname', title: '主机名/备注', width: 200, ellipsis: true },
+const columns: PrimaryTableCol[] = [  { colKey: 'online', title: '状态', width: 88 },
+  { colKey: 'hostname', title: '主机名/备注', width: 210, ellipsis: true },
   { colKey: 'machineid', title: 'MachineID', width: 150 },
-  { colKey: 'ip', title: 'IP', width: 130 },
-  { colKey: 'os', title: '系统', width: 200, ellipsis: true },
-  { colKey: 'load', title: '负载(1m)', width: 90 },
-  { colKey: 'hb', title: '心跳', width: 110 },
-  { colKey: 'op', title: '详情', width: 110, fixed: 'right' },
+  { colKey: 'ip', title: 'IP', width: 140 },
+  { colKey: 'os', title: '系统', minWidth: 200, ellipsis: true },
+  { colKey: 'load', title: '负载', width: 76 },
+  { colKey: 'hb', title: '心跳', width: 116 },
+  { colKey: 'op', title: '操作', width: 92, fixed: 'right' },
 ];
 
 /** 行内展开（解锁/折叠）：当前展开的行 */
@@ -440,41 +441,50 @@ onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
-/* ---- 状态统计卡 ---- */
-.stat-cards {
+/* ---- 状态筛选 chips（配色与表格状态 tag 一致） ---- */
+.filter-chips {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   margin-bottom: 16px;
+  flex-wrap: wrap;
 }
-.stat-card {
-  flex: 1;
-  max-width: 180px;
-  padding: 10px 16px;
+.filter-chip {
+  --chip-color: var(--td-brand-color);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
   border: 1px solid var(--td-component-border);
   border-radius: 6px;
+  background: transparent;
   cursor: pointer;
-  transition: border-color 0.2s, background-color 0.2s, transform 0.1s;
+  transition: border-color 0.2s;
   user-select: none;
 }
-.stat-card:hover {
-  border-color: var(--td-brand-color);
+.filter-chip:hover {
+  border-color: var(--chip-color);
 }
-.stat-card:active {
-  transform: scale(0.98);
+.filter-chip.active {
+  border-color: var(--chip-color);
 }
-.stat-card.active {
-  border-color: var(--td-brand-color);
-  background: var(--td-brand-color-1, rgba(0, 82, 217, 0.05));
+.chip-num {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--chip-color);
+  font-variant-numeric: tabular-nums;
 }
-.stat-num {
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.stat-label {
+.chip-label {
   font-size: 12px;
+  line-height: 20px;
   color: var(--td-text-color-secondary);
-  margin-top: 2px;
+}
+.filter-chip.active .chip-label {
+  color: var(--chip-color);
+}
+.filter-chip:focus-visible {
+  outline: none;
+  border-color: var(--td-brand-color);
 }
 .danger-item {
   color: var(--td-error-color) !important;
@@ -505,13 +515,13 @@ onUnmounted(() => window.clearInterval(timer));
 }
 .hb-bar {
   display: flex;
-  gap: 1px;
+  gap: 2px;
   align-items: center;
 }
 .hb-cell {
-  width: 4px;
-  height: 14px;
-  border-radius: 1px;
+  width: 5px;
+  height: 16px;
+  border-radius: 2px;
   background: #e5e5e5;
 }
 .hb-cell.ok { background: #2ba471; }
