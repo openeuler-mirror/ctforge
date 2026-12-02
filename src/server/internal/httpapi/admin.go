@@ -193,10 +193,18 @@ func (s *Server) listPayloads() []string {
 	var out []string
 	for _, e := range entries {
 		n := e.Name()
-		if e.IsDir() || !strings.HasSuffix(n, ".so.xz") {
+		if e.IsDir() {
 			continue
 		}
-		base := strings.TrimSuffix(n, ".so.xz")
+		base := ""
+		switch {
+		case strings.HasSuffix(n, ".so.xz"):
+			base = strings.TrimSuffix(n, ".so.xz")
+		case strings.HasSuffix(n, ".elf.xz"):
+			base = strings.TrimSuffix(n, ".elf.xz")
+		default:
+			continue
+		}
 		if isSafeModuleName(base) {
 			out = append(out, n)
 		}
