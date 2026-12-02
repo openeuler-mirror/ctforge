@@ -17,6 +17,57 @@
 #include "ctforge.h"
 #include "payload_backend.h"
 
+/* ---- child context ---- */
+
+/*
+ * elf_ctx_create - allocate and initialize the per-child state.
+ * The context is owned by module_info (mi->elf) and is freed by
+ * elf_ctx_destroy once the child is reaped and the reader thread
+ * has been joined - callers must not touch it afterwards.
+ */
+static struct payload_elf_proc *elf_ctx_create(void)
+{
+	struct payload_elf_proc *ctx = calloc(1, sizeof(*ctx));
+
+	if (!ctx) {
+		pr_err("elf: alloc child context failed");
+		return NULL;
+	}
+	ctx->pid = -1;
+	ctx->stdin_fd = -1;
+	ctx->stdout_fd = -1;
+	ctx->stderr_fd = -1;
+	ctx->wait_taskid = -1;
+	if (pthread_mutex_init(&ctx->rpc_lock, NULL) != 0) {
+		pr_err("elf: init rpc lock failed");
+		free(ctx);
+		return NULL;
+	}
+	if (pthread_cond_init(&ctx->rpc_done, NULL) != 0) {
+		pthread_mutex_destroy(&ctx->rpc_lock);
+		pr_err("elf: init rpc cond failed");
+		free(ctx);
+		return NULL;
+	}
+	return ctx;
+}
+
+/*
+ * elf_ctx_destroy - release the per-child state. Safe only after
+ * the reader thread has been joined and every reply object has
+ * been consumed; frees nothing that is still referenced.
+ */
+static void elf_ctx_destroy(struct payload_elf_proc *ctx)
+{
+	if (!ctx)
+		return;
+	if (ctx->wait_reply)
+		json_object_put(ctx->wait_reply);
+	pthread_cond_destroy(&ctx->rpc_done);
+	pthread_mutex_destroy(&ctx->rpc_lock);
+	free(ctx);
+}
+
 static int elf_load(struct ctforged_params *s, const char *params)
 {
 	(void)s;
