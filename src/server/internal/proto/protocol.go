@@ -76,6 +76,11 @@ const (
 	MsgDiskIO   = "disk_io"
 	// 磁盘 SMART 原始数据（agent 上报，服务端解析）
 	MsgDiskSmart = "disk_smart"
+
+	// ---- 登录 / 重启日志 ----
+
+	MsgLoginLog  = "login_log"
+	MsgRebootLog = "reboot_log"
 	// Docker 管理
 	MsgDockerList    = "docker_list"
 	MsgDockerAction  = "docker_action"
@@ -682,6 +687,40 @@ type DiskSmartRaw struct {
 	AtaStatusMid  int    `json:"ata_status_mid,omitempty"` // SMART RETURN STATUS LBA_MID
 	AtaStatusHigh int    `json:"ata_status_high,omitempty"`
 	SmartError    string `json:"smart_error,omitempty"`
+}
+
+// ---- 登录 / 重启日志（agent 解析 wtmp/btmp/procfs，服务端原样转发视图） ----
+
+type LoginLogEntry struct {
+	Time     int64  `json:"time"`
+	User     string `json:"user,omitempty"`
+	Terminal string `json:"terminal,omitempty"` // pts/0、tty1 等
+	Host     string `json:"host,omitempty"`     // 来源地址，本地登录为空
+	Status   string `json:"status"`             // success / failed
+}
+
+type LoginLogResult struct {
+	Entries []LoginLogEntry `json:"entries"`
+	Total   int             `json:"total"`
+}
+
+type RebootBoot struct {
+	BootTime     int64  `json:"boot_time"`
+	ShutdownTime int64  `json:"shutdown_time,omitempty"` // 0=未记录（运行中/异常）
+	DurationSec  int64  `json:"duration_sec,omitempty"`
+	State        string `json:"state"` // running / clean / crash
+	Kernel       string `json:"kernel,omitempty"`
+}
+
+type RebootCurrent struct {
+	BootTime  int64 `json:"boot_time"`
+	UptimeSec int64 `json:"uptime_sec"`
+}
+
+type RebootLogResult struct {
+	Boots   []RebootBoot   `json:"boots"`
+	Current *RebootCurrent `json:"current,omitempty"`
+	Total   int            `json:"total"`
 }
 
 // ---- Docker ----
