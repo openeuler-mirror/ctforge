@@ -606,10 +606,13 @@ static int llKmsgFromDev(llKmsg *ev, int cap) {
         ssize_t r = read(fd, buf, sizeof(buf) - 1);
         if (r <= 0) break;
         buf[r] = 0;
-        /* 手工拆 "level,seq,ts,flags"：flags 到 ';' 为止，避免 %s 吞掉消息 */
+        /* 手工拆 "level,seq,ts,flags"：flags 到 ';' 为止，避免 %s 吞掉消息。
+         * 用户态进程经 /dev/kmsg 写入的记录级别字段带 facility 位（如 30=daemon<<3|6），
+         * 掩码取低 3 位即 syslog 级别 */
         char *p = buf, *end = NULL;
         long lv = strtol(p, &end, 10);
         if (end == p || *end != ',') continue;
+        lv &= 7;
         p = end + 1;
         strtoull(p, &end, 10);          /* seq */
         if (*end != ',') continue;
@@ -656,7 +659,7 @@ char *ctc_kernel_log_json(void) {
                 int lv = 6;
                 double off = 0;
                 if (msg[0] == '<') {
-                    lv = (int)strtol(msg + 1, NULL, 10);
+                    lv = (int)strtol(msg + 1, NULL, 10) & 7;  /* 剥 facility 位 */
                     char *gt = strchr(msg, '>');
                     msg = gt ? gt + 1 : msg;
                 }
