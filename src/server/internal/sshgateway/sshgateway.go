@@ -27,6 +27,7 @@ import (
 	"ctforge/server/internal/agentconn"
 	"ctforge/server/internal/auth"
 	"ctforge/server/internal/httpapi"
+	"ctforge/server/internal/perms"
 	"ctforge/server/internal/store"
 )
 
@@ -35,6 +36,7 @@ type Server struct {
 	st       *store.Store
 	authMgr  *auth.Manager
 	agentSrv *agentconn.Server
+	permsMgr *perms.Manager
 	hostKey  ssh.Signer
 	sidSeq   int64
 	mu       sync.Mutex
@@ -46,7 +48,8 @@ type Server struct {
 type Session struct {
 	sid         string
 	user        string
-	owner       string // termRegistry owner = "ssh:"+user（与网页共享挂起列表）
+	owner       string    // termRegistry owner = "ssh:"+user（与网页共享挂起列表）
+	role        auth.Role // SSH 认证时捕获的账户角色（admin 全权）
 	sshConn     ssh.Conn
 	termCh      ssh.Channel
 	agentID     string
@@ -63,9 +66,9 @@ type Session struct {
 // 挂起会话统一注册到 httpapi 的全局 termRegistry（同网页端共享，owner="ssh:"+username）
 // 这样 SSH 跳板机与网页控制台看到同一份挂起会话列表。
 
-// New 创建 SSH 网关
-func New(st *store.Store, authMgr *auth.Manager, agentSrv *agentconn.Server) *Server {
-	return &Server{st: st, authMgr: authMgr, agentSrv: agentSrv}
+// New 创建 SSH 网关；permsMgr 为权限管理器（nil＝未接入权限系统，维持全放行）
+func New(st *store.Store, authMgr *auth.Manager, agentSrv *agentconn.Server, permsMgr *perms.Manager) *Server {
+	return &Server{st: st, authMgr: authMgr, agentSrv: agentSrv, permsMgr: permsMgr}
 }
 
 // Start 启动 SSH 服务监听（hostKeyPath 不存在则自动生成）
@@ -171,7 +174,7 @@ func (s *Server) handleConn(conn net.Conn) {
 			}
 			log.Printf("[sshgateway] %s password auth ok from %s", c.User(), c.RemoteAddr())
 			return &ssh.Permissions{
-				Extensions: map[string]string{"user": acct.Username, "display": acct.DisplayName},
+				Extensions: map[string]string{"user": acct.Username, "display": acct.DisplayName, "role": string(acct.Role)},
 			}, nil
 		},
 		// 公钥认证（账户专属公钥）
@@ -184,7 +187,7 @@ func (s *Server) handleConn(conn net.Conn) {
 			}
 			log.Printf("[sshgateway] %s pubkey auth ok from %s", c.User(), c.RemoteAddr())
 			return &ssh.Permissions{
-				Extensions: map[string]string{"user": acct.Username, "display": acct.DisplayName},
+				Extensions: map[string]string{"user": acct.Username, "display": acct.DisplayName, "role": string(acct.Role)},
 			}, nil
 		},
 		// 键盘交互（备用，同密码）
@@ -199,7 +202,7 @@ func (s *Server) handleConn(conn net.Conn) {
 				return nil, fmt.Errorf("密码错误")
 			}
 			return &ssh.Permissions{
-				Extensions: map[string]string{"user": acct.Username, "display": acct.DisplayName},
+				Extensions: map[string]string{"user": acct.Username, "display": acct.DisplayName, "role": string(acct.Role)},
 			}, nil
 		},
 		ServerVersion: "SSH-2.0-CTForge-JumpServer",
@@ -215,6 +218,7 @@ func (s *Server) handleConn(conn net.Conn) {
 
 	user := sshConn.Permissions.Extensions["user"]
 	display := sshConn.Permissions.Extensions["display"]
+	role := auth.Role(sshConn.Permissions.Extensions["role"])
 	_ = display
 
 	// 处理全局请求（如 keepalive）
@@ -225,12 +229,12 @@ func (s *Server) handleConn(conn net.Conn) {
 			ch.Reject(ssh.UnknownChannelType, "只支持 session 通道")
 			continue
 		}
-		go s.handleChannel(sshConn, user, ch)
+		go s.handleChannel(sshConn, user, role, ch)
 	}
 }
 
 // handleChannel 处理一个 SSH session 通道（终端）
-func (s *Server) handleChannel(sshConn ssh.Conn, user string, ch ssh.NewChannel) {
+func (s *Server) handleChannel(sshConn ssh.Conn, user string, role auth.Role, ch ssh.NewChannel) {
 	channel, requests, err := ch.Accept()
 	if err != nil {
 		return
@@ -240,6 +244,7 @@ func (s *Server) handleChannel(sshConn ssh.Conn, user string, ch ssh.NewChannel)
 	sess := &Session{
 		sid:     s.nextSid(),
 		user:    user,
+		role:    role,
 		sshConn: sshConn,
 		termCh:  channel,
 	}
@@ -302,6 +307,39 @@ func (s *Server) onlineAgents() []*store.Agent {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Hostname < out[j].Hostname })
 	return out
+}
+
+// canTerminal 与网页终端入口 requirePerm(PermTerminal, agentID) 完全同口径：
+// perms 未接入时全放行；admin 全权；有显式授权的用户严格按机器级 scope 判定；
+// 无任何授权的用户走默认策略——PermTerminal 属 L2 运维档，直接拒绝。
+func (s *Server) canTerminal(user string, role auth.Role, agentID string) bool {
+	if s.permsMgr == nil {
+		return true
+	}
+	if role == auth.RoleAdmin {
+		return true
+	}
+	if s.permsMgr.HasAnyGrant(user) {
+		return s.permsMgr.Check(user, perms.PermTerminal, agentID)
+	}
+	return false // PermTerminal=agent.terminal 为 L2：无授权用户默认拒绝
+}
+
+// onlineAgentsFor 返回该用户可开终端的在线主机（授权子集）。
+// 此前跳板机对全部在线主机无差别展示与连接，完全绕过 RBAC——
+// 无任何授权的账户经 :2222 也能看到并打开所有主机的 shell。
+func (s *Server) onlineAgentsFor(user string, role auth.Role) []*store.Agent {
+	out := s.onlineAgents()
+	if s.permsMgr == nil {
+		return out
+	}
+	filtered := out[:0]
+	for _, a := range out {
+		if s.canTerminal(user, role, a.AgentID) {
+			filtered = append(filtered, a)
+		}
+	}
+	return filtered
 }
 
 // showBanner 显示欢迎横幅
@@ -549,7 +587,7 @@ func (s *Server) interactiveLoop(sess *Session) {
 	page := 0
 	const pageSize = 20
 	for {
-		agents := s.onlineAgents()
+		agents := s.onlineAgentsFor(sess.user, sess.role)
 		// 注意不能用 := ——会遮蔽外层 page，n/p 翻页改到影子变量上失效
 		var pageAgents []*store.Agent
 		var totalPages int
@@ -693,6 +731,11 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 	if sessID == "" {
 		return false
 	}
+	// 目标主机终端权限已被回收则拒绝恢复（与网页 attach 入口同口径）；
+	// 拒绝时不动注册会话（不停泵），网页端回放不受影响
+	if !s.canTerminal(sess.user, sess.role, sess.agentID) {
+		return false
+	}
 	// 接管前停掉注册会话的输出泵（网页 attach 启动的）：
 	// agent 输出通道是单实例，SSH 泵与注册泵并存会把输出块随机瓜分
 	if ts := httpapi.GetTermRegistry().Session(sessID); ts != nil {
@@ -784,6 +827,10 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 
 // connectAgent 建立到目标 agent 的终端会话
 func (s *Server) connectAgent(sess *Session, agent *store.Agent) error {
+	// 列表已过滤，这里再校验一次（纵深防御：防越权直连/授权回收后的残留入口）
+	if !s.canTerminal(sess.user, sess.role, agent.AgentID) {
+		return fmt.Errorf("无权访问主机 %s", agent.Hostname)
+	}
 	conn, online := s.agentSrv.Get(agent.AgentID)
 	if !online {
 		return fmt.Errorf("主机 %s 已离线", agent.Hostname)
