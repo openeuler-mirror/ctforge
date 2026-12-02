@@ -102,19 +102,17 @@
       <div v-if="alertsList.length > 6" class="dim alert-more">还有 {{ alertsList.length - 6 }} 条未展示，主机侧处理后将自动消失</div>
     </t-card>
 
-    <!-- Row2：资源聚合 -->
-    <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
-      <t-col v-for="r in resourceCards" :key="r.label" :span="3">
-        <t-card :bordered="false" class="res-card">
-          <div class="res-head">
-            <span class="res-title">{{ r.label }}</span>
-            <span class="res-val" :style="{ color: r.color }">{{ r.text }}</span>
-          </div>
-          <t-progress v-if="r.pct != null" :percentage="r.pct" :color="r.color" :label="false" :stroke-width="8" style="margin-top: 14px" />
-          <div class="dim res-sub">{{ r.sub }}</div>
-        </t-card>
-      </t-col>
-    </t-row>
+    <!-- Row2：资源聚合（4 卡等高 flex；延迟卡无进度条） -->
+    <div v-if="!firstLoad && agents.length" class="res-row">
+      <t-card v-for="r in resourceCards" :key="r.label" :bordered="false" class="res-card">
+        <div class="res-head">
+          <span class="res-title">{{ r.label }}</span>
+          <span class="res-val" :style="{ color: r.color }">{{ r.text }}</span>
+        </div>
+        <t-progress v-if="r.pct != null" :percentage="r.pct" :color="r.color" :label="false" :stroke-width="8" style="margin-top: 14px" />
+        <div class="dim res-sub">{{ r.sub }}</div>
+      </t-card>
+    </div>
 
     <!-- Row3：分布环形图 -->
     <t-row v-if="!firstLoad && agents.length" :gutter="12" style="margin-top: 12px">
@@ -727,14 +725,20 @@ onUnmounted(() => {
 .stat-sub {
   margin-top: 2px;
 }
+/* 资源卡等高：flex 行拉伸（t-row 不拉伸子项），延迟卡无进度条也齐平 */
+.res-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+.res-row .res-card {
+  flex: 1;
+  min-width: 0;
+}
 .res-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-}
-/* 延迟卡无进度条，靠行拉伸保持四卡等高 */
-.res-card {
-  height: 100%;
 }
 .res-title {
   font-size: 13px;
