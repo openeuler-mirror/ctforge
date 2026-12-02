@@ -1242,7 +1242,14 @@ func (s *Server) handleNet(w http.ResponseWriter, r *http.Request, id string) {
 				}
 			}
 		}
-		s.st.RecordNet(id, rxRate, txRate, 0, resp.Payload)
+		// 保留存量 TCP 连接数：流量面板只刷新速率与接口清单，
+		// 连接数归 conn 面板更新（列表页/监控面板/net_spike 告警详情
+		// 都读 NetConns——此前每次打开流量图都会把它清零）
+		conns := 0
+		if a != nil {
+			conns = a.NetConns
+		}
+		s.st.RecordNet(id, rxRate, txRate, conns, resp.Payload)
 		ok(w, map[string]any{
 			"timestamp":  res.Timestamp,
 			"interfaces": res.Interfaces,
