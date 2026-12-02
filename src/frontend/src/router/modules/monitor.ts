@@ -7,6 +7,7 @@ import {
   FileIcon,
   LockOnIcon,
   NotificationIcon,
+  AssignmentIcon,
   RadarIcon,
   RobotIcon,
   RootListIcon,
@@ -488,6 +489,28 @@ export default [
     ],
   },
   {
+    // AI 运营（新组）：LLM 对平台运行数据做叙事化运营输出。
+    // 首个功能：值班摘要——近 24h 主机/上下线/告警/定时任务 → 交接
+    // 日报（服务端 /api/ai/duty，system.ai 权限）
+    path: '/aiops',
+    component: LAYOUT,
+    redirect: '/aiops/duty',
+    name: 'ai-ops',
+    meta: {
+      title: { zh_CN: 'AI 运营', en_US: 'AI Ops' },
+      icon: shallowRef(AssignmentIcon),
+      orderNo: 5,
+    },
+    children: [
+      {
+        path: 'duty',
+        name: 'AIDuty',
+        component: () => import('@/pages/ai/duty/index.vue'),
+        meta: { title: { zh_CN: '值班摘要', en_US: 'Duty Summary' }, perm: 'system.ai', icon: shallowRef(AssignmentIcon) },
+      },
+    ],
+  },
+  {
     // 系统管理（菜单重组自审计与管理迁入）：身份/资产/平台配置
     path: '/system',
     component: LAYOUT,
@@ -496,7 +519,7 @@ export default [
     meta: {
       title: { zh_CN: '系统管理', en_US: 'System' },
       icon: shallowRef(Setting1Icon),
-      orderNo: 6, // 4/5 预留给 AI 安全/AI 运营组
+      orderNo: 6,
     },
     children: [
       {
