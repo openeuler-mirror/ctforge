@@ -53,7 +53,7 @@
             v-if="canOperate && row.state === 'running'"
             theme="warning" hover="color"
             :disabled="isPending(row.name)"
-            @click="doAction(row, 'pause', false)"
+            @click="doAction(row, 'suspend', false)"
           >暂停</t-link>
           <t-link
             v-if="canOperate && row.state === 'paused'"
@@ -173,7 +173,7 @@ const actionLabel: Record<LibvirtAction, string> = {
   destroy: '强制断电',
   reboot: '重启',
   reset: '强制复位',
-  pause: '暂停',
+  suspend: '暂停',
   resume: '恢复',
 };
 

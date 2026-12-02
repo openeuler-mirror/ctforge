@@ -74,5 +74,5 @@ export type LibvirtAction =
   | 'destroy'
   | 'reboot'
   | 'reset'
-  | 'pause'
+  | 'suspend'
   | 'resume';
