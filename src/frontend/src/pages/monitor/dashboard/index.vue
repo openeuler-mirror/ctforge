@@ -266,6 +266,7 @@ async function fetchAll() {
     lastRefreshAt.value = Date.now();
     refreshFailed.value = false;
     animateStats();
+    firstLoad.value = false; // 先解除首屏骨架，图表行进入 DOM 后再初始化（否则首轮空图，需等下一轮刷新）
     await nextTick();
     renderCharts();
   } catch (e: any) {
