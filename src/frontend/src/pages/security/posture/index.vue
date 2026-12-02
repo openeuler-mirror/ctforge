@@ -22,7 +22,7 @@
           <div class="sum-cell"><span class="sum-num">{{ sm.hosts_audited }}</span><span class="sum-label">已巡检</span></div>
           <div class="sum-cell"><span class="sum-num" :class="{ red: sm.hosts_with_fail > 0, green: sm.hosts_with_fail === 0 && sm.hosts_audited > 0 }">{{ sm.hosts_with_fail }}</span><span class="sum-label">存在失败项主机</span></div>
           <div class="sum-cell"><span class="sum-num" :class="rateClass">{{ sm.pass_rate }}%</span><span class="sum-label">检查项通过率</span></div>
-          <div class="sum-cell"><span class="sum-num" :class="{ green: sm.ctforge_running > 0 }">{{ sm.ctforge_running }}</span><span class="sum-label">ctforged 运行</span></div>
+          <div class="sum-cell"><span class="sum-num" :class="{ green: sm.ctforge_running > 0 }">{{ sm.ctforge_running }}</span><span class="sum-label">CTForge 运行</span></div>
         </div>
 
         <t-alert v-if="sm.hosts_audited === 0" theme="warning" style="margin-bottom: 16px">
@@ -127,7 +127,7 @@ const rateClass = computed(() => {
 const hostColumns: PrimaryTableCol[] = [
   { colKey: 'host', title: '主机', width: 180, ellipsis: true },
   { colKey: 'state', title: '状态', width: 80 },
-  { colKey: 'ctforge', title: 'ctforged', width: 110 },
+  { colKey: 'ctforge', title: 'CTForge', width: 110 },
   { colKey: 'counts', title: '合规检查', width: 200 },
   { colKey: 'fw', title: '防火墙', width: 90 },
   { colKey: 'ssh', title: 'SSH 配置', width: 170 },
