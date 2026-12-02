@@ -17,8 +17,9 @@ declare module 'vue-router' {
     keepAlive?: boolean;
     frameSrc?: string;
     frameBlank?: boolean;
-    /** 权限点：当前用户需具备此权限点才显示该菜单（超管 system.all 豁免） */
-    perm?: string;
+    /** 权限点：当前用户需具备此权限点才显示该菜单（超管 system.all 豁免）；
+     * 传数组 = 任一命中即可 */
+    perm?: string | string[];
     /** 允许访问的角色（权限点的粗粒度补充） */
     roles?: string[];
     // roleCode?: string; // 前端 roles 控制菜单权限
