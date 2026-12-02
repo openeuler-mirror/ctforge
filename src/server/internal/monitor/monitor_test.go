@@ -74,6 +74,9 @@ func TestResolvedConditionReRaises(t *testing.T) {
 	registerOnlineAgent(t, st, "a2")
 
 	highCPU := &proto.MetricsPayload{CPUPercent: 99}
+	// 资源类告警需连续 2 轮命中（防采样毛刺）
+	st.UpdateMetrics("a2", highCPU)
+	e.check()
 	st.UpdateMetrics("a2", highCPU)
 	e.check()
 	if !activeAlertKinds(st, "a2")["high_cpu"] {
@@ -82,7 +85,7 @@ func TestResolvedConditionReRaises(t *testing.T) {
 
 	// 模拟告警被外部解决（操作员手动解决）
 	st.ResolveAlert("a2", "high_cpu")
-	// 条件仍满足 → 下一轮 check 必须重新入库
+	// 条件仍满足 → 下一轮 check 必须重新入库（streak 已建立，单轮即放行）
 	st.UpdateMetrics("a2", highCPU)
 	e.check()
 	if !activeAlertKinds(st, "a2")["high_cpu"] {
@@ -94,5 +97,43 @@ func TestResolvedConditionReRaises(t *testing.T) {
 	e.check()
 	if activeAlertKinds(st, "a2")["high_cpu"] {
 		t.Fatal("CPU 回落后 high_cpu 告警仍未解决")
+	}
+}
+
+// TestHighCpuSingleRoundNoiseSuppressed 单轮超阈（采样毛刺）不再告警：
+// 修复前 LastMetric 单个 100% 样本即触发 critical 告警；agent 微秒级
+// 采样窗口的 0/100 二值噪声会把告警中心刷成间歇性误报。
+func TestHighCpuSingleRoundNoiseSuppressed(t *testing.T) {
+	e, st := newTestEngine(t)
+	registerOnlineAgent(t, st, "a3")
+
+	// 单轮毛刺：CPU 100% 一轮后立即回落 → 不产生告警
+	st.UpdateMetrics("a3", &proto.MetricsPayload{CPUPercent: 100})
+	e.check()
+	if activeAlertKinds(st, "a3")["high_cpu"] {
+		t.Fatal("单轮 CPU 毛刺即产生 high_cpu 告警（应连续 2 轮才告警）")
+	}
+	st.UpdateMetrics("a3", &proto.MetricsPayload{CPUPercent: 5})
+	e.check()
+	if activeAlertKinds(st, "a3")["high_cpu"] {
+		t.Fatal("毛刺回落后仍产生告警")
+	}
+
+	// 持续高 CPU：连续 2 轮 → 告警
+	for i := 0; i < 2; i++ {
+		st.UpdateMetrics("a3", &proto.MetricsPayload{CPUPercent: 95})
+		e.check()
+	}
+	if !activeAlertKinds(st, "a3")["high_cpu"] {
+		t.Fatal("连续 2 轮 CPU >= 90 未产生 high_cpu 告警")
+	}
+
+	// 回落后 streak 清零：再来一个单轮毛刺不告警
+	st.UpdateMetrics("a3", &proto.MetricsPayload{CPUPercent: 8})
+	e.check()
+	st.UpdateMetrics("a3", &proto.MetricsPayload{CPUPercent: 100})
+	e.check()
+	if activeAlertKinds(st, "a3")["high_cpu"] {
+		t.Fatal("回零后的单轮毛刺再次产生告警（streak 未清零？）")
 	}
 }
