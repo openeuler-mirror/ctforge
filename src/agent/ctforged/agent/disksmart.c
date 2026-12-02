@@ -27,6 +27,7 @@
 #include <sys/ioctl.h>
 #include <scsi/sg.h>
 #include <linux/nvme_ioctl.h>
+#include <time.h>
 
 #define DS_MAX_DISKS   32
 #define DS_BUF_SZ      (256 * 1024)
@@ -66,6 +67,14 @@ static unsigned long long dsReadULL(const char *path) {
     char buf[64];
     dsReadLine(path, buf, sizeof(buf));
     return strtoull(buf, NULL, 0);
+}
+
+/* 单调时钟毫秒：SMART 命令可能触发休眠盘唤醒（10-30s），全量采集
+ * 必须有总预算，超预算的盘标注跳过，保证整体总能快速返回。 */
+static unsigned long long dsNowMs(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (unsigned long long)ts.tv_sec * 1000ULL + ts.tv_nsec / 1000000ULL;
 }
 
 /* ---- ATA PASS-THROUGH(16) ---- */
