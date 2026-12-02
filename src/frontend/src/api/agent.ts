@@ -650,6 +650,8 @@ export interface DiskSmartDisk {
   ata_threshold?: string;
   health: string; reasons?: string[]; error?: string;
 }
+export const getDiskSmart = (id: string) =>
+  http.get<never, { disks: DiskSmartDisk[] }>(`/agents/${id}/disk-smart`);
 
 // ---------- 统计 / 拓扑 ----------
 export const getStatsOverview = () =>
