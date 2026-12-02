@@ -54,6 +54,7 @@ func methodStats(args string) (int, interface{}) {
 		"uptime_sec": int64(time.Since(s.startedAt).Seconds()),
 		"lines":      s.linesSeen.Load(),
 		"events":     s.eventsSent.Load(),
+		"conns":      activeConns.Load(),
 		"last":       last,
 	}
 }
