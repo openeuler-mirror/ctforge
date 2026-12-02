@@ -679,6 +679,75 @@ export const getAIStatus = () => http.get<never, { enabled: boolean; model?: str
 export const saveAIConfig = (c: Partial<AIConfig>) => http.put('/ai/config', c);
 export const aiAnalyze = (id: string) => http.post<never, AIAnalysis>(`/agents/${id}/ai-analyze`);
 
+// ---------- 安全中心（全局） ----------
+export interface PostureHost {
+  agent_id: string;
+  hostname: string;
+  online: boolean;
+  ctforge_state?: string;
+  audit_at?: number; // 毫秒；0=从未巡检
+  pass: number;
+  warn: number;
+  fail: number;
+  firewall_active: boolean;
+  ssh_root_login: boolean;
+  ssh_password_auth: boolean;
+}
+export interface PostureItem {
+  item: string;
+  pass: number;
+  warn: number;
+  fail: number;
+  total: number;
+}
+export interface PostureSummary {
+  hosts_total: number;
+  hosts_online: number;
+  hosts_audited: number;
+  hosts_with_fail: number;
+  checks_total: number;
+  pass_rate: number;
+  ctforge_running: number;
+}
+export interface PostureCheck {
+  item: string;
+  status: string; // pass / warn / fail
+  detail: string;
+  suggest?: string;
+}
+export interface SecurityPosture {
+  hosts: PostureHost[];
+  items: PostureItem[];
+  items_raw: Record<string, PostureCheck[]>; // agent_id → 该机各检查项状态（基线矩阵）
+  summary: PostureSummary;
+}
+export const getSecurityPosture = () => http.get<never, SecurityPosture>('/security/posture');
+
+export interface BaselineRefreshResult {
+  agent_id: string;
+  hostname: string;
+  ok: boolean;
+  error?: string;
+  pass: number;
+  warn: number;
+  fail: number;
+}
+export interface BaselineRefreshResp {
+  results: BaselineRefreshResult[];
+  total: number;
+  ok: number;
+  failed: number;
+}
+// 全量复检：对可见在线主机并发重跑 security_audit 刷新缓存（耗时取决于主机数）
+export const refreshSecurityBaseline = (timeoutMs = 300000) =>
+  http.post<never, BaselineRefreshResp>('/security/baseline/refresh', undefined, { timeout: timeoutMs });
+
+// ---------- AI 安全 / AI 运营（全局） ----------
+export const aiThreatAnalyze = (timeoutMs = 300000) =>
+  http.post<never, AIAnalysis>('/ai/threat', undefined, { timeout: timeoutMs });
+export const aiDutySummary = (timeoutMs = 300000) =>
+  http.post<never, AIAnalysis>('/ai/duty', undefined, { timeout: timeoutMs });
+
 // ---------- 硬件 / 磁盘 IO ----------
 export interface Hardware {
   cpu_model: string; cpu_cores: number; cpu_threads: number; cpu_mhz?: number;

@@ -291,6 +291,14 @@ export default [
     },
     children: [
       {
+        // 安全态势：各主机最新安全审计聚合（通过/警告/失败、防火墙/SSH、
+        // ctforged 状态、检查项跨主机分布），支持全量复检刷新缓存
+        path: 'posture',
+        name: 'SecurityPosture',
+        component: () => import('@/pages/security/posture/index.vue'),
+        meta: { title: { zh_CN: '安全态势', en_US: 'Security Posture' }, perm: 'agent.security', icon: shallowRef(LockOnIcon) },
+      },
+      {
         // 登录审计：全员可见（无 perm/roles 限制）——管理员看全局，
         // 普通用户服务端强制只返回本人的登录/登出记录
         path: 'loginaudit',
