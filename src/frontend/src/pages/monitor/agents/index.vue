@@ -309,7 +309,8 @@ function hbStates(row: any): string[] {
   const now = Date.now();
   const interval = 10000; // 期望 10s 一次
   const result: string[] = [];
-  const slots = 20;
+  // 16 槽 × (5px 槽 + 2px 间隔) ≈ 110px，恰好嵌入 116px 列宽（cell 不收缩，见样式）
+  const slots = 16;
   // 以 now 为终点，向前推 slots 个时间槽
   for (let i = slots - 1; i >= 0; i--) {
     const slotStart = now - (i + 1) * interval;
@@ -523,6 +524,7 @@ onUnmounted(() => window.clearInterval(timer));
   height: 16px;
   border-radius: 2px;
   background: #e5e5e5;
+  flex: none; /* 不被列宽挤压收缩（16 槽 × 7px 已按列宽预排） */
 }
 .hb-cell.ok { background: #2ba471; }
 .hb-cell.miss { background: #e34d59; }
