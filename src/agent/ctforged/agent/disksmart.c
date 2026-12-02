@@ -259,8 +259,15 @@ typedef struct {
     char smart_error[128];
 } ds_disk;
 
-static void extract_smart(ds_disk *d) {
+/* deadline_ms 为采集预算绝对时刻（dsNowMs 口径）；SMART 命令可能触发
+ * 休眠盘唤醒而长时间阻塞，超预算的命令/整盘跳过并标注原因。 */
+static void extract_smart(ds_disk *d, unsigned long long deadline_ms) {
     unsigned char buf512[512];
+
+    if (dsNowMs() >= deadline_ms) {
+        snprintf(d->smart_error, sizeof(d->smart_error), "smart collection skipped: time budget exceeded");
+        return;
+    }
 
     if (!strcmp(d->transport, "nvme")) {
         char ctrl[64];
@@ -294,18 +301,21 @@ static void extract_smart(ds_disk *d) {
         }
         /* SMART READ DATA(0xB0/D0，LBA_MID=0x4F LBA_HIGH=0xC2) */
         memset(buf512, 0, sizeof(buf512));
-        if (ata_pt16_pio_read(fd, 0xD0, 0x00, 0x4F, 0xC2, 0x00, 0xB0, buf512, err, sizeof(err)) == 0) {
+        if (dsNowMs() < deadline_ms &&
+            ata_pt16_pio_read(fd, 0xD0, 0x00, 0x4F, 0xC2, 0x00, 0xB0, buf512, err, sizeof(err)) == 0) {
             char *b64 = ctc_base64_encode(buf512, 512);
             if (b64) { snprintf(d->smart_raw, sizeof(d->smart_raw), "%s", b64); free(b64); }
             snprintf(d->smart_format, sizeof(d->smart_format), "ata_smart");
             /* 整体健康位：RETURN STATUS（原始字节，服务端判定） */
             unsigned char mid = 0, high = 0;
-            if (ata_pt16_return_status(fd, &mid, &high, err, sizeof(err)) == 0) {
+            if (dsNowMs() < deadline_ms &&
+                ata_pt16_return_status(fd, &mid, &high, err, sizeof(err)) == 0) {
                 d->status_mid = mid;
                 d->status_high = high;
             }
         } else {
-            snprintf(d->smart_error, sizeof(d->smart_error), "%s", err);
+            snprintf(d->smart_error, sizeof(d->smart_error),
+                     "%s", err[0] ? err : "smart collection skipped: time budget exceeded");
         }
         close(fd);
         return;
@@ -339,6 +349,11 @@ static void find_mount(const char *name, char *out, size_t outsz) {
 char *ctc_disk_smart_json(void) {
     ds_disk disks[DS_MAX_DISKS];
     int nd = 0;
+    unsigned long long t0 = dsNowMs();
+    /* 采集预算：sysfs 基础信息照常读取；SMART 直读（可能触发休眠盘
+     * 唤醒，单盘最坏 3×5s 超时）超预算即跳过并在 smart_error 标注，
+     * 保证整体返回时间有上界，不拖死 agent 事件循环与 server 等待。 */
+    const unsigned long long budget_ms = 8000ULL;
 
     DIR *dir = opendir("/sys/block");
     if (dir) {
@@ -367,7 +382,7 @@ char *ctc_disk_smart_json(void) {
 
             detect_transport(d->name, d->transport, sizeof(d->transport));
             find_mount(d->name, d->mount_on, sizeof(d->mount_on));
-            extract_smart(d);
+            extract_smart(d, t0 + budget_ms);
             nd++;
         }
         closedir(dir);
