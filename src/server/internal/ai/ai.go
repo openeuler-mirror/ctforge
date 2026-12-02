@@ -75,6 +75,18 @@ func (a *Analyzer) Enabled() bool {
 
 // Analyze 调用 OpenAI 兼容端点分析指标
 func (a *Analyzer) Analyze(prompt string) (*Analysis, error) {
+	return a.analyze(sysPrompt(), prompt)
+}
+
+// AnalyzeAs 用自定义人设分析（威胁研判/值班摘要等全局 AI 能力复用同一条链路）。
+func (a *Analyzer) AnalyzeAs(sys, prompt string) (*Analysis, error) {
+	if sys == "" {
+		sys = sysPrompt()
+	}
+	return a.analyze(sys, prompt)
+}
+
+func (a *Analyzer) analyze(sys, prompt string) (*Analysis, error) {
 	cfg := a.Config()
 	if !cfg.Enabled || cfg.APIKey == "" {
 		return nil, fmt.Errorf("AI 分析未启用（请先在配置里填 API Key）")
@@ -83,7 +95,7 @@ func (a *Analyzer) Analyze(prompt string) (*Analysis, error) {
 	payload := map[string]any{
 		"model": cfg.Model,
 		"messages": []map[string]string{
-			{"role": "system", "content": sysPrompt()},
+			{"role": "system", "content": sys},
 			{"role": "user", "content": prompt},
 		},
 		"max_tokens":  cfg.MaxTokens,
