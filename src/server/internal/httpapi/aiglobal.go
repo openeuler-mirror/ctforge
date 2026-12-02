@@ -1,0 +1,207 @@
+package httpapi
+
+import (
+	"net/http"
+	"sort"
+	"time"
+
+	"ctforge/server/internal/ai"
+	"ctforge/server/internal/auth"
+)
+
+// ==================== AI 安全 / AI 运营（全局） ====================
+//
+// 与单主机 AI 分析同一条链路（Analyzer → OpenAI 兼容端点 → 约定 JSON 输出），
+// 差别只在：数据源改为平台全局（告警/审计缓存/历史/任务），人设换成
+// 安全分析师（威胁研判）与值班工程师（值班摘要）。权限点同为 system.ai。
+
+// anomalyKinds agent 主动上报的安全类异常（MsgAnomaly → rules → 告警）。
+var anomalyKinds = map[string]bool{
+	"ssh_brute": true,
+	"net_spike": true,
+	"custom":    true,
+}
+
+// collectThreatData 组装威胁研判输入（近 window 的安全告警 + 可见主机安全摘要）。
+func (s *Server) collectThreatData(sess *auth.Session, window time.Duration) ai.ThreatData {
+	cutoff := time.Now().Add(-window).UnixMilli()
+	visible := s.visibleAgentSet(sess) // nil = 全部
+	agents := filterAgents(s.st.ListAgents(), visible)
+
+	// agent_id → 主机名（告警条目喂模型用主机名，比机器 ID 可读）
+	hostNames := map[string]string{}
+	for _, a := range agents {
+		hostNames[a.AgentID] = a.Hostname
+	}
+
+	alerts := []ai.AlertBrief{}
+	for _, al := range s.st.AllAlerts(true) {
+		if al.CreatedAt < cutoff || !anomalyKinds[al.Kind] {
+			continue
+		}
+		if visible != nil && !visible[al.AgentID] {
+			continue
+		}
+		alerts = append(alerts, ai.AlertBrief{
+			Host: hostNames[al.AgentID], Kind: al.Kind, Level: al.Level, Title: al.Title,
+			Detail: ai.TrimDetail(al.Detail, 160), At: ai.FmtTime(al.CreatedAt), Resolved: al.Resolved,
+		})
+		if len(alerts) >= 60 {
+			break // 窗口内过多时截断，控制 prompt 体积
+		}
+	}
+	sort.SliceStable(alerts, func(i, j int) bool { return alerts[i].At > alerts[j].At })
+	hosts := []ai.HostSecBrief{}
+	for _, a := range agents {
+		hb := ai.HostSecBrief{Host: a.Hostname, Online: a.Online, CtforgeState: a.CtforgeState}
+		if res, okp := parseAuditFull(a.Security); okp {
+			hb.Audited = true
+			hb.FirewallActive = res.Firewall.Active
+			hb.SSHRootLogin = res.SSH.PermitRootLogin
+			hb.SSHPassword = res.SSH.PasswordAuth
+			for _, c := range res.Checks {
+				switch c.Status {
+				case "pass":
+					hb.Pass++
+				case "warn":
+					hb.Warn++
+				default:
+					hb.Fail++
+				}
+			}
+		}
+		hosts = append(hosts, hb)
+	}
+	win := "24h"
+	if window == time.Hour {
+		win = "1h"
+	}
+	return ai.ThreatData{Window: win, Alerts: alerts, HostStates: hosts}
+}
+
+// collectDutyData 组装值班摘要输入（近 24h：主机/上下线/告警/定时任务）。
+func (s *Server) collectDutyData(sess *auth.Session, window time.Duration) ai.DutyData {
+	cutoff := time.Now().Add(-window).UnixMilli()
+	visible := s.visibleAgentSet(sess) // nil = 全部
+	agents := filterAgents(s.st.ListAgents(), visible)
+	hostNames := map[string]string{}
+
+	d := ai.DutyData{Window: "24h", Hosts: []ai.HostBrief{}, Events: []ai.EventBrief{}, Alerts: []ai.AlertBrief{}, Tasks: []ai.TaskBrief{}}
+	online, total := 0, 0
+	for _, a := range agents {
+		hostNames[a.AgentID] = a.Hostname
+		total++
+		hb := ai.HostBrief{Host: a.Hostname, Online: a.Online}
+		if a.Online {
+			online++
+			if a.LastMetric != nil {
+				hb.CPU = a.LastMetric.CPUPercent
+				hb.Mem = a.LastMetric.MemPercent
+				hb.Disk = a.LastMetric.DiskPercent
+			}
+		}
+		d.Hosts = append(d.Hosts, hb)
+	}
+	if total > 0 {
+		d.OnlineRate = float64(int(float64(online)/float64(total)*1000)) / 10
+	}
+
+	for _, e := range s.hist.List("", 200) {
+		if e.At < cutoff {
+			continue
+		}
+		eb := ai.EventBrief{Host: e.Hostname, Kind: e.Kind, At: ai.FmtTime(e.At)}
+		if e.Kind == "offline" && e.DurationS > 0 {
+			eb.Note = "离线 " + (time.Duration(e.DurationS) * time.Second).String()
+		}
+		d.Events = append(d.Events, eb)
+		if len(d.Events) >= 40 {
+			break
+		}
+	}
+
+	for _, al := range s.st.AllAlerts(true) {
+		if al.CreatedAt < cutoff {
+			continue
+		}
+		if visible != nil && !visible[al.AgentID] {
+			continue
+		}
+		d.Alerts = append(d.Alerts, ai.AlertBrief{
+			Host: hostNames[al.AgentID], Kind: al.Kind, Level: al.Level, Title: al.Title,
+			Detail: ai.TrimDetail(al.Detail, 120), At: ai.FmtTime(al.CreatedAt), Resolved: al.Resolved,
+		})
+		if len(d.Alerts) >= 60 {
+			break
+		}
+	}
+
+	for _, rec := range s.tasks.Records(200) {
+		if rec.StartedAt < cutoff {
+			continue
+		}
+		d.TaskTotal++
+		tb := ai.TaskBrief{Task: rec.TaskName, Host: hostNames[rec.AgentID], OK: rec.OK, At: ai.FmtTime(rec.StartedAt)}
+		if rec.OK {
+			d.TaskOK++
+		} else {
+			d.TaskFail++
+			note := rec.Error
+			if note == "" {
+				note = rec.Stderr
+			}
+			if rec.TimedOut {
+				note = "执行超时"
+			}
+			tb.Note = ai.TrimDetail(note, 100)
+		}
+		d.Tasks = append(d.Tasks, tb)
+		if len(d.Tasks) >= 60 {
+			break
+		}
+	}
+	return d
+}
+
+// handleAIThreat POST /api/ai/threat —— AI 威胁研判（AI 安全）。
+func (s *Server) handleAIThreat(w http.ResponseWriter, r *http.Request) {
+	s.handleAIGlobal(w, r, "ai_threat", ai.ThreatSysPrompt(), func(sess *auth.Session) (string, error) {
+		return ai.BuildThreatPrompt(s.collectThreatData(sess, 24*time.Hour)), nil
+	})
+}
+
+// handleAIDuty POST /api/ai/duty —— AI 值班摘要（AI 运营；近 24h 平台运行情况）。
+func (s *Server) handleAIDuty(w http.ResponseWriter, r *http.Request) {
+	s.handleAIGlobal(w, r, "ai_duty", ai.DutySysPrompt(), func(sess *auth.Session) (string, error) {
+		return ai.BuildDutyPrompt(s.collectDutyData(sess, 24*time.Hour)), nil
+	})
+}
+
+// handleAIGlobal 全局 AI 分析的公共骨架：全局 system.ai 权限 + 启用检查 + 数据组装 + 审计。
+func (s *Server) handleAIGlobal(w http.ResponseWriter, r *http.Request, auditAction, sys string, build func(*auth.Session) (string, error)) {
+	sess := sessionFrom(r.Context())
+	if sess == nil || !s.hasPerm(sess.Username, "system.ai", "") {
+		fail(w, http.StatusForbidden, 40300, "无 AI 分析权限")
+		return
+	}
+	if r.Method != http.MethodPost {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.ai == nil || !s.ai.Enabled() {
+		fail(w, http.StatusBadRequest, 40010, "AI 分析未启用，请先在系统设置中配置 API Key")
+		return
+	}
+	prompt, err := build(sess)
+	if err != nil {
+		fail(w, http.StatusBadRequest, 40011, err.Error())
+		return
+	}
+	res, err := s.ai.AnalyzeAs(sys, prompt)
+	if err != nil {
+		fail(w, http.StatusBadGateway, 50212, err.Error())
+		return
+	}
+	s.auth.AddAudit(sess.Username, auditAction, "", clientIP(r), true, "")
+	ok(w, res)
+}
