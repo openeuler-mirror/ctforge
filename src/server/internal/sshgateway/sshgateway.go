@@ -36,7 +36,6 @@ type Server struct {
 	authMgr  *auth.Manager
 	agentSrv *agentconn.Server
 	hostKey  ssh.Signer
-	sessions sync.Map // sid -> *Session
 	sidSeq   int64
 	mu       sync.Mutex
 	started  bool
@@ -246,8 +245,6 @@ func (s *Server) handleChannel(sshConn ssh.Conn, user string, ch ssh.NewChannel)
 	}
 	sess.inputCh = make(chan []byte, 64)
 	sess.input = &inputReader{ch: sess.inputCh}
-	s.sessions.Store(sess.sid, sess)
-	defer s.sessions.Delete(sess.sid)
 
 	// 单输入泵：本会话唯一读 termCh 的 goroutine。
 	// 此前菜单 readLine 与各次连接的转发 goroutine 先后直接 Read(termCh)，
@@ -690,17 +687,6 @@ func (s *Server) interactiveLoop(sess *Session) {
 	}
 }
 
-// findAgent 按 ID 查找 agent
-func (s *Server) findAgent(agentID string) *store.Agent {
-	list := s.st.ListAgents()
-	for _, a := range list {
-		if a.AgentID == agentID {
-			return a
-		}
-	}
-	return nil
-}
-
 // resumeToAgent 从 termRegistry 恢复挂起会话并进入交互
 func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bool {
 	sessID := s.resumeSuspended(sess, agentIDOrSessID, remark)
@@ -781,7 +767,7 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 	}()
 	// 三臂等待（同 connectAgent）：终端退出 / SSH 连接断开。
 	// 挂起语义下 outCh 永不关，只等 done 的话 SSH 断线会让本函数永久阻塞，
-	// handleChannel 连带 s.sessions 表项一起泄漏
+	// handleChannel 连带卡死整个 SSH 会话
 	sshDone := make(chan struct{})
 	go func() {
 		sess.sshConn.Wait()
