@@ -256,6 +256,11 @@ struct module_info {
 	char kmod_name[64];
 	/* elf payload child process (payload_elf.c backend only) */
 	struct payload_elf_proc *elf;
+	/* insmod argument string, retained so modules.list can
+	 * restore a module with the same arguments it was loaded
+	 * with (kmod module-params, elf child argv)
+	 */
+	char *params;
 };
 
 /* per-dispatch context handed to the payload backends: the module
