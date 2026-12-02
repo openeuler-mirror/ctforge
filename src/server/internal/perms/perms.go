@@ -45,6 +45,7 @@ const (
 	PermSecurity     = "agent.security"  // 安全审计
 	PermPortForward  = "agent.portfwd"   // 端口转发
 	PermDocker       = "agent.docker"    // Docker 容器操作（启停/删除/创建/compose）
+	PermLibvirt      = "agent.libvirt"   // 虚拟机操作（libvirt 域生命周期启停/强制/暂停恢复）
 	PermUpgrade      = "agent.upgrade"   // 远程升级
 	PermUninstall    = "agent.uninstall" // 远程卸载
 	PermDeploy       = "system.deploy"   // 部署新客户端
@@ -88,7 +89,7 @@ var PermGroups = []PermGroupDef{
 		Perms: []string{
 			PermAgentView, PermAgentMetrics, PermAgentLogs, PermSysLog, PermSecurity, PermStats, PermTopology,
 			PermTerminal, PermFileView, PermService, PermPkg, PermCmdExec,
-			PermFileEdit, PermSysUser, PermPortForward, PermDocker, PermUpgrade, PermUninstall,
+			PermFileEdit, PermSysUser, PermPortForward, PermDocker, PermLibvirt, PermUpgrade, PermUninstall,
 			PermTask, PermAlert, PermApproval, PermAI, PermCMDB,
 		},
 	},
@@ -114,7 +115,7 @@ func AllPerms() []string {
 	return []string{
 		PermAgentView, PermAgentMetrics, PermAgentLogs, PermTerminal,
 		PermFileView, PermFileEdit, PermCmdExec, PermService, PermPkg,
-		PermSysUser, PermSysLog, PermSecurity, PermPortForward, PermDocker,
+		PermSysUser, PermSysLog, PermSecurity, PermPortForward, PermDocker, PermLibvirt,
 		PermUpgrade, PermUninstall, PermDeploy, PermApproval, PermTask,
 		PermAlert, PermNotify, PermAccounts, PermAudit, PermStats,
 		PermTopology, PermAI, PermGroup, PermCMDB,
