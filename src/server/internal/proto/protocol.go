@@ -806,6 +806,68 @@ type DockerListResult struct {
 	Error      string            `json:"error,omitempty"`
 }
 
+// ---- 虚拟机管理（libvirt）----
+
+type LibvirtDomain struct {
+	Name  string `json:"name"`
+	ID    string `json:"id"` // 运行中的域为 libvirt 域编号，关机域为 "-"
+	State string `json:"state"`
+}
+
+type LibvirtListResult struct {
+	OK      bool            `json:"ok"`
+	Libvirt bool            `json:"libvirt"` // libvirtd 是否可用
+	Domains []LibvirtDomain `json:"domains"`
+	Error   string          `json:"error,omitempty"`
+}
+
+type LibvirtInfoPayload struct {
+	Domain string `json:"domain"`
+}
+
+type LibvirtDisk struct {
+	Type   string `json:"type"`
+	Device string `json:"device"`
+	Target string `json:"target"`
+	Source string `json:"source"` // 卷路径，可含空格
+}
+
+type LibvirtIface struct {
+	Type   string `json:"type"`
+	Source string `json:"source"`
+	Model  string `json:"model"`
+	MAC    string `json:"mac"`
+}
+
+type LibvirtInfoResult struct {
+	OK            bool           `json:"ok"`
+	Domain        string         `json:"domain"`
+	ID            string         `json:"id"`
+	State         string         `json:"state"`
+	UUID          string         `json:"uuid"`
+	OS            string         `json:"os"`
+	CPUs          int            `json:"cpus"`
+	MaxMemoryKiB  int64          `json:"max_memory_kib"`
+	UsedMemoryKiB int64          `json:"used_memory_kib"`
+	Autostart     bool           `json:"autostart"`
+	Persistent    bool           `json:"persistent"`
+	Disks         []LibvirtDisk  `json:"disks"`
+	Ifaces        []LibvirtIface `json:"ifaces"`
+	Error         string         `json:"error,omitempty"`
+}
+
+type LibvirtActionPayload struct {
+	Domain string `json:"domain"`
+	Action string `json:"action"` // start/shutdown/destroy/reboot/reset/pause/resume
+}
+
+type LibvirtActionResult struct {
+	OK     bool   `json:"ok"`
+	Domain string `json:"domain"`
+	Action string `json:"action"`
+	Error  string `json:"error,omitempty"`
+}
+
 type DockerActionPayload struct {
 	ContainerID string `json:"container_id"`
 	Action      string `json:"action"` // start/stop/restart/rm/pause/unpause
