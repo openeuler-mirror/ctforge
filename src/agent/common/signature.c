@@ -390,7 +390,8 @@ bool is_tail_signed(char *input_file)
 int payload_type_valid(unsigned char type)
 {
 	return type == CTFORGE_TYPE_EBPF ||
-	       type == CTFORGE_TYPE_KMOD;
+	       type == CTFORGE_TYPE_KMOD ||
+	       type == CTFORGE_TYPE_ELF;
 }
 
 enum payload_kind payload_kind_from_type(unsigned char type)
@@ -398,6 +399,8 @@ enum payload_kind payload_kind_from_type(unsigned char type)
 	switch (type) {
 	case CTFORGE_TYPE_KMOD:
 		return PAYLOAD_KIND_KMOD;
+	case CTFORGE_TYPE_ELF:
+		return PAYLOAD_KIND_ELF;
 	default:
 		return PAYLOAD_KIND_EBPF;
 	}
