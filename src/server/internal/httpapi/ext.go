@@ -541,6 +541,8 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request, id string)
 
 // GET /api/agents/{id}/disk-smart
 // 磁盘清单 + SMART 原始数据（agent 上报 base64），服务端解析为健康视图。
+// 按需采集（无轮询）：首开可能触发休眠盘唤醒，agent 侧已有采集预算，
+// 此处超时给足余量，避免把慢盘误报为 agent 失联。
 func (s *Server) handleDiskSmart(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
@@ -554,7 +556,7 @@ func (s *Server) handleDiskSmart(w http.ResponseWriter, r *http.Request, id stri
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgDiskSmart, "", nil, 15*time.Second)
+	resp, err := ac.Request(proto.MsgDiskSmart, "", nil, 60*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
