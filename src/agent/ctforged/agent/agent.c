@@ -95,43 +95,76 @@ static void send_heartbeat(int fd, const ctc_metrics *m, const char *local_ip) {
     ctc_send_simple(fd, MSG_HEARTBEAT, payload);
 }
 
-static void send_metrics(int fd, const ctc_metrics *m) {
-    /* 基础指标 + 扩展采样一次上报。扩展数组随网卡/磁盘/传感器数量浮动
-     * （上限合计约 10KB），固定 1024 缓冲装不下，改动态分配。 */
-    char base[1280];
+/* ---- 四级指标上报：每级报文带 class 标记且只携带本级字段的最新值，
+ * 服务端按 class 合并进主机指标态并分级写时序库（class 空 = 旧版全量）。
+ * 注意兼容方向：旧服务端不识别 class，会把部分报文当全量整包覆盖——
+ * 升级顺序必须先服务端后 agent。 ---- */
+
+/* fast 级（默认 1s）：cpu/mem/swap + net/disk_io/tcp 扩展数组。
+ * 扩展数组随网卡/磁盘数量浮动（上限合计约 10KB），动态分配。 */
+static void send_metrics_fast(int fd, const ctc_metrics *m) {
+    char base[1152];
     snprintf(base, sizeof(base),
-             "{\"timestamp\":%lld,\"uptime_sec\":%llu,\"cpu_percent\":%.2f,\"cpu_steal_percent\":%.2f,"
-             "\"load1\":%.2f,\"load5\":%.2f,\"load15\":%.2f,"
+             "{\"timestamp\":%lld,\"class\":\"fast\","
+             "\"cpu_percent\":%.2f,\"cpu_steal_percent\":%.2f,"
              "\"mem_total_kb\":%llu,\"mem_used_kb\":%llu,\"mem_percent\":%.2f,"
              "\"mem_available_kb\":%llu,\"mem_cached_kb\":%llu,\"mem_buffers_kb\":%llu,"
-             "\"swap_total_kb\":%llu,\"swap_used_kb\":%llu,\"swap_percent\":%.2f,"
-             "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f,\"procs\":%d",
-             now_ms(), (unsigned long long)m->uptime_sec, m->cpu_percent, m->cpu_steal_percent,
-             m->load1, m->load5, m->load15,
+             "\"swap_total_kb\":%llu,\"swap_used_kb\":%llu,\"swap_percent\":%.2f",
+             now_ms(), m->cpu_percent, m->cpu_steal_percent,
              (unsigned long long)m->mem_total_kb, (unsigned long long)m->mem_used_kb, m->mem_percent,
              (unsigned long long)m->mem_available_kb, (unsigned long long)m->mem_cached_kb, (unsigned long long)m->mem_buffers_kb,
-             (unsigned long long)m->swap_total_kb, (unsigned long long)m->swap_used_kb, m->swap_percent,
-             (unsigned long long)m->disk_total_kb, (unsigned long long)m->disk_used_kb, m->disk_percent,
-             m->procs);
+             (unsigned long long)m->swap_total_kb, (unsigned long long)m->swap_used_kb, m->swap_percent);
 
     char *net = ctc_net_rates_json();
     char *dio = ctc_disk_io_arr_json();
     char *tcp = ctc_tcp_states_json();
-    char *tmp = ctc_temps_json();
 
-    size_t cap = strlen(base) + strlen(net) + strlen(dio) + strlen(tcp) + strlen(tmp) + 64;
+    size_t cap = strlen(base) + strlen(net) + strlen(dio) + strlen(tcp) + 48;
     char *payload = malloc(cap);
     if (!payload) {
-        free(net); free(dio); free(tcp); free(tmp);
+        free(net); free(dio); free(tcp);
         return;
     }
     snprintf(payload, cap,
-             "%s,\"net\":%s,\"disk_io\":%s,\"tcp\":%s,\"temps\":%s}",
-             base, net, dio, tcp, tmp);
+             "%s,\"net\":%s,\"disk_io\":%s,\"tcp\":%s}",
+             base, net, dio, tcp);
     ctc_send_simple(fd, MSG_METRICS, payload);
 
-    free(net); free(dio); free(tcp); free(tmp);
+    free(net); free(dio); free(tcp);
     free(payload);
+}
+
+/* temp 级（默认 5s）：hwmon 温度数组（采集器上限 4KB） */
+static void send_metrics_temp(int fd) {
+    char *temps = ctc_temps_json();
+    char payload[4352];
+    snprintf(payload, sizeof(payload),
+             "{\"timestamp\":%lld,\"class\":\"temp\",\"temps\":%s}",
+             now_ms(), temps);
+    ctc_send_simple(fd, MSG_METRICS, payload);
+    free(temps);
+}
+
+/* disk 级（默认 30s）：根分区容量 */
+static void send_metrics_disk(int fd, const ctc_metrics *m) {
+    char payload[256];
+    snprintf(payload, sizeof(payload),
+             "{\"timestamp\":%lld,\"class\":\"disk\","
+             "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f}",
+             now_ms(), (unsigned long long)m->disk_total_kb,
+             (unsigned long long)m->disk_used_kb, m->disk_percent);
+    ctc_send_simple(fd, MSG_METRICS, payload);
+}
+
+/* host 级（默认 60s）：uptime/load/procs */
+static void send_metrics_host(int fd, const ctc_metrics *m) {
+    char payload[256];
+    snprintf(payload, sizeof(payload),
+             "{\"timestamp\":%lld,\"class\":\"host\","
+             "\"uptime_sec\":%llu,\"load1\":%.2f,\"load5\":%.2f,\"load15\":%.2f,\"procs\":%d}",
+             now_ms(), (unsigned long long)m->uptime_sec,
+             m->load1, m->load5, m->load15, m->procs);
+    ctc_send_simple(fd, MSG_METRICS, payload);
 }
 
 /* 尝试连接单个 host，返回 fd 或 -1 */
@@ -708,7 +741,11 @@ int ctc_conn_run(ctc_config *cfg) {
             }
         }
 
-        time_t last_hb = 0, last_metrics = 0;
+        /* 四级上报计时器：fast(1s)/temp(5s)/disk(30s)/host(60s) 各自独立节奏。
+         * 共用一份 ctc_metrics：fast/host/disk 各自只刷新本级字段，发送器也
+         * 只读本级字段——不 memset，跨级值自然留存；负载/磁盘不随 fast 重采。 */
+        time_t last_hb = 0, last_fast = 0, last_temp = 0, last_disk = 0, last_host = 0;
+        ctc_metrics m; memset(&m, 0, sizeof(m));
         /* 本连接的对外地址（连接本地端）：随心跳自报，服务端据此刷新
          * 主机 IP——DHCP 换址/换网口后无需重新握手也能更正 */
         char local_ip[64] = "";
@@ -716,16 +753,31 @@ int ctc_conn_run(ctc_config *cfg) {
         while (g_running) {
             time_t now = time(NULL);
             if (now - last_hb >= cfg->heartbeat_interval) {
-                ctc_metrics m;
-                ctc_collect_metrics(&m);
+                /* 心跳摘要需要全量：host+fast+disk 依次刷新复用 m */
+                ctc_collect_host(&m);
+                ctc_collect_fast(&m);
+                ctc_collect_disk(&m);
                 send_heartbeat(fd, &m, local_ip);
                 last_hb = now;
             }
-            if (now - last_metrics >= cfg->metrics_interval) {
-                ctc_metrics m;
-                ctc_collect_metrics(&m);
-                send_metrics(fd, &m);
-                last_metrics = now;
+            if (cfg->fast_interval > 0 && now - last_fast >= cfg->fast_interval) {
+                ctc_collect_fast(&m);
+                send_metrics_fast(fd, &m);
+                last_fast = now;
+            }
+            if (cfg->temp_interval > 0 && now - last_temp >= cfg->temp_interval) {
+                send_metrics_temp(fd);
+                last_temp = now;
+            }
+            if (cfg->disk_interval > 0 && now - last_disk >= cfg->disk_interval) {
+                ctc_collect_disk(&m);
+                send_metrics_disk(fd, &m);
+                last_disk = now;
+            }
+            if (cfg->host_interval > 0 && now - last_host >= cfg->host_interval) {
+                ctc_collect_host(&m);
+                send_metrics_host(fd, &m);
+                last_host = now;
             }
             /* 异常检测（内部有节流） */
             ctc_anomaly_check(fd, &anom);

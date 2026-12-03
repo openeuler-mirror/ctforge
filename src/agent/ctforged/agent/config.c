@@ -196,7 +196,11 @@ void ctc_config_defaults(ctc_config *cfg) {
     memset(cfg, 0, sizeof(*cfg));
     strcpy(cfg->server_host, "127.0.0.1");
     cfg->server_port = 9000;
-    cfg->metrics_interval = 30;
+    cfg->metrics_interval = 30;   /* 旧版全量周期：兼容读取/回写，不再驱动上报 */
+    cfg->fast_interval = 1;       /* fast 级：cpu/mem/swap/net/disk_io/tcp */
+    cfg->temp_interval = 5;       /* 温度 */
+    cfg->disk_interval = 30;      /* 磁盘容量 */
+    cfg->host_interval = 60;      /* uptime/load/procs */
     cfg->heartbeat_interval = 10;
     cfg->log_level = 1;
     char host[128] = {0};
@@ -254,6 +258,10 @@ int ctc_config_load(ctc_config *cfg, const char *path) {
         json_get_str(a, "name", cfg->name, sizeof(cfg->name));
         json_get_str(a, "token", cfg->token, sizeof(cfg->token));
         json_get_int(a, "metrics_interval", &cfg->metrics_interval);
+        json_get_int(a, "fast_interval", &cfg->fast_interval);
+        json_get_int(a, "temp_interval", &cfg->temp_interval);
+        json_get_int(a, "disk_interval", &cfg->disk_interval);
+        json_get_int(a, "host_interval", &cfg->host_interval);
         json_get_int(a, "heartbeat_interval", &cfg->heartbeat_interval);
         json_get_int(a, "log_level", &cfg->log_level);
         json_get_int(a, "use_tls", &cfg->use_tls);
@@ -306,6 +314,10 @@ int ctc_config_load(ctc_config *cfg, const char *path) {
         else if (!strcmp(k, "name")) strncpy(cfg->name, v, sizeof(cfg->name) - 1);
         else if (!strcmp(k, "token")) strncpy(cfg->token, v, sizeof(cfg->token) - 1);
         else if (!strcmp(k, "metrics_interval")) cfg->metrics_interval = atoi(v);
+        else if (!strcmp(k, "fast_interval")) cfg->fast_interval = atoi(v);
+        else if (!strcmp(k, "temp_interval")) cfg->temp_interval = atoi(v);
+        else if (!strcmp(k, "disk_interval")) cfg->disk_interval = atoi(v);
+        else if (!strcmp(k, "host_interval")) cfg->host_interval = atoi(v);
         else if (!strcmp(k, "heartbeat_interval")) cfg->heartbeat_interval = atoi(v);
         else if (!strcmp(k, "log_level")) cfg->log_level = atoi(v);
         else if (!strcmp(k, "use_tls")) cfg->use_tls = atoi(v);
@@ -343,6 +355,10 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
         json_set_str(root, "name", cfg->name);
         json_set_str(root, "token", cfg->token);
         json_set_int(root, "metrics_interval", cfg->metrics_interval);
+        json_set_int(root, "fast_interval", cfg->fast_interval);
+        json_set_int(root, "temp_interval", cfg->temp_interval);
+        json_set_int(root, "disk_interval", cfg->disk_interval);
+        json_set_int(root, "host_interval", cfg->host_interval);
         json_set_int(root, "heartbeat_interval", cfg->heartbeat_interval);
         json_set_int(root, "log_level", cfg->log_level);
         json_set_int(root, "use_tls", cfg->use_tls);
@@ -368,6 +384,10 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
         "name=%s\n"
         "token=%s\n"
         "metrics_interval=%d\n"
+        "fast_interval=%d\n"
+        "temp_interval=%d\n"
+        "disk_interval=%d\n"
+        "host_interval=%d\n"
         "heartbeat_interval=%d\n"
         "log_level=%d\n"
         "use_tls=%d\n"
@@ -376,7 +396,9 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
         "discover_enable=%d\n"
         "discover_port=%d\n",
         cfg->server_host, cfg->server_port, cfg->agent_id, cfg->name,
-        cfg->token, cfg->metrics_interval, cfg->heartbeat_interval, cfg->log_level,
+        cfg->token, cfg->metrics_interval,
+        cfg->fast_interval, cfg->temp_interval, cfg->disk_interval, cfg->host_interval,
+        cfg->heartbeat_interval, cfg->log_level,
         cfg->use_tls, cfg->tls_skip_verify, cfg->server_fingerprint,
         cfg->discover_enable, cfg->discover_port);
     fclose(f);
@@ -395,6 +417,10 @@ char *ctc_config_to_json(const ctc_config *cfg) {
         "\"agent_id\":\"%s\","
         "\"name\":\"%s\","
         "\"metrics_interval\":\"%d\","
+        "\"fast_interval\":\"%d\","
+        "\"temp_interval\":\"%d\","
+        "\"disk_interval\":\"%d\","
+        "\"host_interval\":\"%d\","
         "\"heartbeat_interval\":\"%d\","
         "\"log_level\":\"%d\","
         "\"use_tls\":\"%d\","
@@ -402,7 +428,9 @@ char *ctc_config_to_json(const ctc_config *cfg) {
         "\"discover_port\":\"%d\""
         "}}",
         cfg->machineid, cfg->server_host, cfg->server_port, cfg->agent_id, cfg->name,
-        cfg->metrics_interval, cfg->heartbeat_interval, cfg->log_level,
+        cfg->metrics_interval,
+        cfg->fast_interval, cfg->temp_interval, cfg->disk_interval, cfg->host_interval,
+        cfg->heartbeat_interval, cfg->log_level,
         cfg->use_tls, cfg->discover_enable, cfg->discover_port);
     return buf;
 }
@@ -413,6 +441,11 @@ int ctc_config_set(ctc_config *cfg, const char *key, const char *value) {
     else if (!strcmp(key, "server_port")) cfg->server_port = atoi(value);
     else if (!strcmp(key, "name")) strncpy(cfg->name, value, sizeof(cfg->name) - 1);
     else if (!strcmp(key, "metrics_interval")) { int v = atoi(value); if (v >= 5) cfg->metrics_interval = v; }
+    /* 四级间隔：0 = 关闭该级上报；正值有下限（过密无意义且挤占带宽） */
+    else if (!strcmp(key, "fast_interval")) { int v = atoi(value); if (v == 0 || v >= 1) cfg->fast_interval = v; }
+    else if (!strcmp(key, "temp_interval")) { int v = atoi(value); if (v == 0 || v >= 2) cfg->temp_interval = v; }
+    else if (!strcmp(key, "disk_interval")) { int v = atoi(value); if (v == 0 || v >= 5) cfg->disk_interval = v; }
+    else if (!strcmp(key, "host_interval")) { int v = atoi(value); if (v == 0 || v >= 10) cfg->host_interval = v; }
     else if (!strcmp(key, "heartbeat_interval")) { int v = atoi(value); if (v >= 3) cfg->heartbeat_interval = v; }
     else if (!strcmp(key, "log_level")) cfg->log_level = atoi(value);
     else if (!strcmp(key, "discover_enable")) cfg->discover_enable = atoi(value) ? 1 : 0;
