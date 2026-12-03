@@ -4,7 +4,7 @@
     <div class="mp-livebar">
       <span class="live-dot"></span>
       <span>自动刷新中</span>
-      <span class="dim">每 5 秒 · 最近更新 {{ lastUpdateText }}</span>
+      <span class="dim">快照每秒 · 趋势每 5 秒 · 最近更新 {{ lastUpdateText }}</span>
     </div>
 
     <!-- 时序库不可用降级提示 -->
@@ -77,7 +77,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue
 import * as echarts from 'echarts';
 import dayjs from 'dayjs';
 
-import { getLogs, getTSDb, getMetrics, type Agent, type LogEntry, type TSDbData } from '@/api/agent';
+import { getLogs, getTSDb, getMetrics, getAgent, type Agent, type LogEntry, type TSDbData } from '@/api/agent';
 import { useAutoRefresh } from '@/hooks';
 
 /**
@@ -96,7 +96,19 @@ const tsdbDown = ref(false);
 
 /* ================= 实时快照 ================= */
 
-const lm = computed(() => props.meta?.last_metrics || null);
+/* 快照秒级鲜活：父组件 meta 15s 一刷，fast 级 1s 上报下瓦片会显得"卡半分钟"。
+ * 面板自拉单主机详情（含全字段 last_metrics，仅几 KB）每秒一拍；失败沿用上次值 */
+const freshMeta = ref<Agent | null>(null);
+async function fetchSnap() {
+  try {
+    freshMeta.value = await getAgent(props.agentId);
+  } catch {
+    /* 离线/抖动：保留上一次快照 */
+  }
+}
+const { lastRefreshAt: snapAt } = useAutoRefresh(fetchSnap, 1);
+
+const lm = computed(() => freshMeta.value?.last_metrics || props.meta?.last_metrics || null);
 
 function levelOf(v: number): number {
   if (v >= 90) return 3;
@@ -271,7 +283,7 @@ function renderChart(c: ChartDef) {
         textStyle: { color: '#e2e8f0', fontSize: 11 },
         formatter: (ps: any) => {
           if (!ps?.length) return '';
-          const head = `<div style="font-family:monospace;font-size:10px;opacity:.65;margin-bottom:3px">${dayjs(ps[0].data[0]).format('MM-DD HH:mm')}</div>`;
+          const head = `<div style="font-family:monospace;font-size:10px;opacity:.65;margin-bottom:3px">${dayjs(ps[0].data[0] as number).format(axisTimeFmt())}</div>`;
           const rows = ps
             .map((p: any) => {
               const v = c.bytes ? bytesFmt(p.data[1]) : (c.yMax === 100 ? `${Number(p.data[1]).toFixed(1)}%` : p.data[1]);
@@ -288,6 +300,9 @@ function renderChart(c: ChartDef) {
           fontFamily: 'Menlo, Consolas, monospace',
           fontSize: 10,
           hideOverlap: true,
+          /* 秒级步长轴标带秒：time 轴默认只到分钟，肉眼看不出 1s 粒度；
+           * 大区间只标日期，中档带分钟，避免轴标拥挤 */
+          formatter: (v: number) => dayjs(v).format(axisTimeFmt()),
         },
         axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.2)' } },
         axisTick: { show: false },
@@ -369,9 +384,11 @@ async function fetchAll() {
     data.value = t;
     stepSec.value = t.step_sec;
   } else if (tsdbDown.value && !legacy.value) {
-    /* 降级数据源：仅首次拉取（fast 族 1s 上报，环形 4 分钟窗口，无区间切换） */
+    /* 降级数据源：仅首次拉取（fast 族 1s 上报，环形 4 分钟窗口，无区间切换）。
+     * stepSec 置 1：环形本就 1s 一点，轴标/tooltip 走秒级格式 */
     const m = await getMetrics(props.agentId).catch(() => []);
     legacy.value = m as any;
+    stepSec.value = 1;
   }
   logs.value = [...l].reverse();
   renderAll();
@@ -395,12 +412,19 @@ function onResize() {
 
 const stepText = computed(() => (stepSec.value >= 3600 ? `${stepSec.value / 3600}h` : stepSec.value >= 60 ? `${stepSec.value / 60}m` : stepSec.value ? `${stepSec.value}s` : ''));
 
+/** 轴标/tooltip 时间格式：秒级步长（10m/1h）带秒；7d/30d 只标日期；其余到分钟 */
+function axisTimeFmt(): string {
+  if (stepSec.value > 0 && stepSec.value <= 5) return 'MM-DD HH:mm:ss';
+  if (range.value === '7d' || range.value === '30d') return 'MM-DD';
+  return 'MM-DD HH:mm';
+}
+
 /** 自动刷新：挂载即拉取，此后每 5s 一轮（fast 族 1s 采样、10m 视图 1s 步长，
  * 5s 轮询保证新点落库即上屏；后台标签页暂停、切回补刷；上轮未完成自动跳过，不堆积） */
 const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, 5);
 
 const lastUpdateText = computed(() =>
-  lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('HH:mm:ss') : '—');
+  (snapAt.value || lastRefreshAt.value) ? dayjs(snapAt.value || lastRefreshAt.value).format('HH:mm:ss') : '—');
 
 onMounted(() => window.addEventListener('resize', onResize));
 onUnmounted(() => {
