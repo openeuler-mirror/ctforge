@@ -36,6 +36,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -55,11 +56,26 @@ func main() {
 		fmt.Fprintf(os.Stderr, "gosample: load argument %q (key=value form lands with the config method)\n", a)
 	}
 
+	// stdin: one request per line; a type 0 envelope asks for a
+	// method, anything else is logged and skipped (the daemon
+	// only ever sends type 0)
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
-		// protocol decoding lands with the writer commit
-		fmt.Fprintf(os.Stderr, "gosample: stdin: %s\n", sc.Text())
+		line := sc.Bytes()
+		if len(line) == 0 {
+			continue
+		}
+		var req request
+		if err := json.Unmarshal(line, &req); err != nil {
+			fmt.Fprintf(os.Stderr, "gosample: undecodable stdin line: %v\n", err)
+			continue
+		}
+		if req.Type != 0 {
+			fmt.Fprintf(os.Stderr, "gosample: non-request type %d ignored\n", req.Type)
+			continue
+		}
+		dispatch(&req)
 	}
 	if err := sc.Err(); err != nil {
 		fmt.Fprintf(os.Stderr, "gosample: stdin read failed: %v\n", err)
