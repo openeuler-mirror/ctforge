@@ -587,6 +587,12 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
         result = ctc_ctforge_exec("ttl", params);
     }
 
+    /* 兜底：未匹配任何已知消息（升级过渡期新消息到达旧 agent）时
+     * 显式回错误而非静默丢弃——静默会让服务端一直等到 RPC 超时，
+     * 前端表现为页面无限转圈。 */
+    if (!result)
+        result = strdup("{\"error\":\"unsupported message\"}");
+
     if (result) {
         const char *type;
         if (!strcmp(t, MSG_PING)) type = "pong";
