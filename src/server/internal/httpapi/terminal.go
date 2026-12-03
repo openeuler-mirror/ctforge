@@ -603,9 +603,17 @@ func (s *Server) handleTerminalByID(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, 40401, "session not found")
 		return
 	}
-	// 会话属主校验：仅创建人本人或 admin 可关闭他人会话
+	// 会话属主校验：仅创建人本人或 admin 可关闭他人会话。
+	// owner 与登录名同口径剥前缀（ssh:alice / sess:alice / alice 都取 alice）：
+	// SSH 网关注册的挂起会话 owner 带 ssh: 前缀，此前直接字符串比较，
+	// 用户本人经网页关闭自己的 SSH 挂起会话被误判为"其他用户"而 403
+	// （list() 早已按剥前缀口径匹配同一批会话）。
+	ownerName := ts.owner
+	if i := strings.LastIndexByte(ownerName, ':'); i >= 0 {
+		ownerName = ownerName[i+1:]
+	}
 	sess := sessionFrom(r.Context())
-	if sess != nil && ts.owner != "" && ts.owner != sess.Username && sess.Role != auth.RoleAdmin {
+	if sess != nil && ownerName != "" && !strings.EqualFold(ownerName, sess.Username) && sess.Role != auth.RoleAdmin {
 		fail(w, http.StatusForbidden, 40300, "不能关闭其他用户的终端会话")
 		return
 	}
