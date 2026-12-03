@@ -13,10 +13,11 @@ CFLAGS  := -g -O2 -Wno-deprecated-declarations -I../include $(EXTRA_FLAGS) -MMD 
 LDFLAGS := -lelf -lz -lpthread -ldl -lssl -lcrypto -llzma -luv -ljson-c -lutil
 OBJS    := ctforged.o server.o payload.o payload_ebpf.o payload_kmod.o \
 	payload_elf.o netlink.o collector.o ttl.o pool.o
-# 内嵌 agent 线程（合体形态）：agent/ 下 18 个客户端模块随 daemon 一起链接；
+# 内嵌 agent 线程（合体形态）：agent/ 下客户端模块随 daemon 一起链接；
 # 其 #include "ctforge.h" 为 quote 形式，命中同目录 agent/ctforge.h
 AGENT_OBJS := agent/agent.o agent/net.o agent/util.o agent/metrics.o \
 	agent/config.o agent/terminal.o agent/files.o agent/sysadmin.o \
+	agent/libvirt.o \
 	agent/sysops.o agent/binding.o agent/anomaly.o agent/hardware.o \
 	agent/disksmart.o \
 	agent/loginlog.o \
