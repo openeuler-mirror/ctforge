@@ -87,6 +87,8 @@ type AssetInfo struct {
 	Env         string `json:"env,omitempty"`         // 环境（生产/预发/测试/开发…）
 	Department  string `json:"department,omitempty"`  // 部门/业务线（自由文本）
 	Location    string `json:"location,omitempty"`    // 位置/机房
+	Project     string `json:"project,omitempty"`     // 所属项目（自由文本）
+	Arch        string `json:"arch,omitempty"`        // 业务架构/部署层级（如 接入层/逻辑层/数据层，自由文本）
 	Description string `json:"description,omitempty"` // 描述
 	UpdatedAt   int64  `json:"updated_at,omitempty"`
 	UpdatedBy   string `json:"updated_by,omitempty"`
