@@ -933,8 +933,6 @@ func (s *Store) RemoveAgent(agentID string) {
 		mid = a.MachineID
 	}
 	delete(s.agents, agentID)
-	delete(s.series, agentID)
-	delete(s.logs, agentID)
 	if mid != "" {
 		// 同一台机器可能有多条记录（改名重连后旧名记录仍在）：
 		// 仅当被删记录是该 machineid 的最后一条时才拉黑机器维度，
@@ -947,6 +945,21 @@ func (s *Store) RemoveAgent(agentID string) {
 		}
 	}
 	s.agentsMu.Unlock()
+
+	// series/logs 各归各锁（Store 头注释的分锁纪律同样约束删除）：
+	// delete 也是对 map 的写——与 UpdateMetrics 的 seriesMu 追加、
+	// AddLog 的 logsMu 追加并发时，只持 agentsMu 的裸 delete 与
+	// 持锁 append 同写一张 map，race 检测必报，运气差时直接
+	// "concurrent map writes" 崩掉整个进程。卸载路径的 RemoveAgent
+	// 与在线上报天然并发（2.5s 宽限 goroutine vs 1s 指标节奏）。
+	s.seriesMu.Lock()
+	delete(s.series, agentID)
+	s.seriesMu.Unlock()
+
+	s.logsMu.Lock()
+	delete(s.logs, agentID)
+	s.logsMu.Unlock()
+
 	// 加入黑名单：该主机重新连接/被发现时拒绝注册，防止删除后重出现。
 	// 同时以 machineid 维度拉黑——同一台机器改名/重装 agent 重连同样拒绝
 	s.tombMu.Lock()
