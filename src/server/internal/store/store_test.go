@@ -2,6 +2,8 @@ package store
 
 import (
 	"testing"
+
+	"ctforge/server/internal/proto"
 )
 
 func TestNewStore(t *testing.T) {
@@ -164,5 +166,68 @@ func TestPersistMachineIDRoundtrip(t *testing.T) {
 	// 恢复后按 machineid 继承状态仍可用
 	if got := st2.ResolveApproval("p1-renamed", "mid-p"); got != "approved" {
 		t.Errorf("恢复后 machineid 继承应可用，got %q", got)
+	}
+}
+
+// TestUpdateMetricsClassMerge 分级上报的合并语义：
+// fast/temp/disk/host 部分报文只覆盖本级字段，不得把其他级归零；
+// 时序环只在 fast 与旧版全量上报上追加。
+func TestUpdateMetricsClassMerge(t *testing.T) {
+	s := New(t.TempDir())
+	s.Register(&Agent{AgentID: "tier-001", Hostname: "h1", Online: true})
+
+	// 旧版全量（无 class）：整包替换 + 追加点
+	s.UpdateMetrics("tier-001", &proto.MetricsPayload{
+		Timestamp: 1000, CPUPercent: 10, MemPercent: 40, DiskPercent: 55, Load1: 1.5, Procs: 100,
+	})
+	// fast：只动 cpu/mem，磁盘/负载/进程数必须保持
+	s.UpdateMetrics("tier-001", &proto.MetricsPayload{
+		Class: proto.MetricsClassFast, Timestamp: 2000, CPUPercent: 12, MemPercent: 41,
+	})
+	a, _ := s.GetAgent("tier-001")
+	if a.LastMetric.DiskPercent != 55 || a.LastMetric.Load1 != 1.5 || a.LastMetric.Procs != 100 {
+		t.Errorf("fast wiped other tiers: disk=%v load=%v procs=%v",
+			a.LastMetric.DiskPercent, a.LastMetric.Load1, a.LastMetric.Procs)
+	}
+	if a.LastMetric.CPUPercent != 12 || a.LastMetric.MemPercent != 41 {
+		t.Errorf("fast did not land: cpu=%v mem=%v", a.LastMetric.CPUPercent, a.LastMetric.MemPercent)
+	}
+	// temp：temps 落地，其他字段不动
+	s.UpdateMetrics("tier-001", &proto.MetricsPayload{
+		Class: proto.MetricsClassTemp, Timestamp: 3000,
+		Temps: []proto.TempItem{{Name: "k10temp", Label: "Tctl", Celsius: 45}},
+	})
+	a, _ = s.GetAgent("tier-001")
+	if len(a.LastMetric.Temps) != 1 || a.LastMetric.Temps[0].Celsius != 45 {
+		t.Errorf("temp did not land: %+v", a.LastMetric.Temps)
+	}
+	if a.LastMetric.DiskPercent != 55 {
+		t.Errorf("temp wiped disk: %v", a.LastMetric.DiskPercent)
+	}
+	// disk：容量字段更新
+	s.UpdateMetrics("tier-001", &proto.MetricsPayload{
+		Class: proto.MetricsClassDisk, Timestamp: 4000, DiskTotalKB: 100, DiskUsedKB: 60, DiskPercent: 60,
+	})
+	a, _ = s.GetAgent("tier-001")
+	if a.LastMetric.DiskPercent != 60 || a.LastMetric.CPUPercent != 12 {
+		t.Errorf("disk tier wrong merge: disk=%v cpu=%v", a.LastMetric.DiskPercent, a.LastMetric.CPUPercent)
+	}
+	// host：uptime/load/procs 更新
+	s.UpdateMetrics("tier-001", &proto.MetricsPayload{
+		Class: proto.MetricsClassHost, Timestamp: 5000, UptimeSec: 999, Load1: 2, Load5: 2, Load15: 2, Procs: 120,
+	})
+	a, _ = s.GetAgent("tier-001")
+	if a.LastMetric.Procs != 120 || a.LastMetric.Load1 != 2 || a.LastMetric.UptimeSec != 999 {
+		t.Errorf("host tier did not land: %+v", a.LastMetric)
+	}
+
+	// 环：全量 + fast 各追加一点；temp/disk/host 不追加
+	pts := s.Series("tier-001")
+	if len(pts) != 2 {
+		t.Fatalf("series len = %d, want 2 (legacy + fast only)", len(pts))
+	}
+	// fast 点的 disk/load 取合并态（disk=55 时尚未有 disk 级报文，沿用全量值）
+	if pts[1].Disk != 55 || pts[1].CPU != 12 {
+		t.Errorf("fast ring point wrong: %+v", pts[1])
 	}
 }

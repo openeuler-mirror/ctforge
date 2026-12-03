@@ -154,8 +154,20 @@ type DiscoverPayload struct {
 	Port        int     `json:"port"` // agent 控制通道端口（备用）
 }
 
+// MetricsClass 分级上报的 class 标记值（见 MetricsPayload.Class）
+const (
+	MetricsClassFast = "fast" // 1s：cpu/mem/swap + net/disk_io/tcp
+	MetricsClassTemp = "temp" // 5s：hwmon 温度
+	MetricsClassDisk = "disk" // 30s：磁盘容量使用率
+	MetricsClassHost = "host" // 60s：uptime/load/procs
+)
+
 type MetricsPayload struct {
-	Timestamp      int64   `json:"timestamp"`
+	Timestamp int64 `json:"timestamp"`
+	// Class 分级上报标记（v2 agent）：fast/temp/disk/host 四级频率各自独立上报，
+	// 每级报文只携带本级字段的最新值，未携带字段为零值。
+	// 空 = 旧版全量报文（所有字段一次上报），服务端按全量处理。
+	Class          string  `json:"class,omitempty"`
 	UptimeSec      uint64  `json:"uptime_sec"`
 	CPUPercent     float64 `json:"cpu_percent"`
 	CPUStealPct    float64 `json:"cpu_steal_percent,omitempty"` // 虚机被宿主偷走的时间占比

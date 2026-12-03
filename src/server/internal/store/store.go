@@ -357,25 +357,92 @@ func (s *Store) UpdateHeartbeat(agentID string, hb *proto.HeartbeatPayload) {
 	}
 }
 
+// UpdateMetrics 合并一条指标报文（分级部分报文按 Class 字段选择性覆盖）：
+//   fast(1s)：cpu/mem/swap + net/disk_io/tcp 扩展——唯一驱动时序环追加的级别
+//   temp(5s)/disk(30s)/host(60s)：各自覆盖所属字段，不动其他级
+//   ""（旧版全量）：整包替换（兼容未升级 agent）
+// Agent 字段在 agentsMu 下更新（与 UpdateHeartbeat/RecordNet 等同锁互斥）；
+// 时序点在 seriesMu 下追加：两把锁各管各的，不能交叉持有
 func (s *Store) UpdateMetrics(agentID string, m *proto.MetricsPayload) {
-	// Agent 字段在 agentsMu 下更新（与 UpdateHeartbeat/RecordNet 等同锁互斥）；
-	// 时序点在 seriesMu 下追加：两把锁各管各的，不能交叉持有
+	var pt *MetricPoint
 	s.agentsMu.Lock()
 	if a, ok := s.agents[agentID]; ok {
-		a.LastMetric = m
+		mergeMetric(a, m)
 		a.LastSeen = time.Now()
 		a.Online = true
+		// 环只在 fast/全量上追加：1s 节奏下 240 点 ≈ 4 分钟滑动窗，
+		// 供主机卡片 sparkline 与 tsdb 降级视图；disk/load 取合并态
+		// 里最近一次 disk/host 报文的值（最长 30s/60s 旧，可接受）
+		if m.Class == "" || m.Class == proto.MetricsClassFast {
+			lm := a.LastMetric
+			pt = &MetricPoint{Timestamp: m.Timestamp, CPU: m.CPUPercent, Mem: m.MemPercent, Disk: lm.DiskPercent, Load1: lm.Load1}
+		}
 	}
 	s.agentsMu.Unlock()
 
-	s.seriesMu.Lock()
-	p := MetricPoint{Timestamp: m.Timestamp, CPU: m.CPUPercent, Mem: m.MemPercent, Disk: m.DiskPercent, Load1: m.Load1}
-	arr := append(s.series[agentID], p)
-	if len(arr) > maxMetricPoints {
-		arr = arr[len(arr)-maxMetricPoints:]
+	if pt != nil {
+		s.seriesMu.Lock()
+		arr := append(s.series[agentID], *pt)
+		if len(arr) > maxMetricPoints {
+			arr = arr[len(arr)-maxMetricPoints:]
+		}
+		s.series[agentID] = arr
+		s.seriesMu.Unlock()
 	}
-	s.series[agentID] = arr
-	s.seriesMu.Unlock()
+}
+
+// mergeMetric 把一条（可能部分的）指标报文合并进主机当前指标态。
+// 分级上报后 fast 报文不含磁盘/host 字段，直接整包替换会把这些字段
+// 归零闪断（前端瓦片闪 0、告警误触发），故按 class 选择性覆盖。
+func mergeMetric(a *Agent, m *proto.MetricsPayload) {
+	if a.LastMetric == nil {
+		a.LastMetric = &proto.MetricsPayload{}
+	}
+	lm := a.LastMetric
+	switch m.Class {
+	case proto.MetricsClassFast:
+		lm.Timestamp = m.Timestamp
+		lm.CPUPercent = m.CPUPercent
+		lm.CPUStealPct = m.CPUStealPct
+		lm.MemTotalKB = m.MemTotalKB
+		lm.MemUsedKB = m.MemUsedKB
+		lm.MemPercent = m.MemPercent
+		lm.MemAvailableKB = m.MemAvailableKB
+		lm.MemCachedKB = m.MemCachedKB
+		lm.MemBuffersKB = m.MemBuffersKB
+		lm.SwapTotalKB = m.SwapTotalKB
+		lm.SwapUsedKB = m.SwapUsedKB
+		lm.SwapPercent = m.SwapPercent
+		if len(m.Net) > 0 {
+			lm.Net = m.Net
+		}
+		if len(m.DiskIO) > 0 {
+			lm.DiskIO = m.DiskIO
+		}
+		if m.TCP != nil {
+			lm.TCP = m.TCP
+		}
+	case proto.MetricsClassTemp:
+		lm.Timestamp = m.Timestamp
+		if len(m.Temps) > 0 {
+			lm.Temps = m.Temps
+		}
+	case proto.MetricsClassDisk:
+		lm.Timestamp = m.Timestamp
+		lm.DiskTotalKB = m.DiskTotalKB
+		lm.DiskUsedKB = m.DiskUsedKB
+		lm.DiskPercent = m.DiskPercent
+	case proto.MetricsClassHost:
+		lm.Timestamp = m.Timestamp
+		lm.UptimeSec = m.UptimeSec
+		lm.Load1 = m.Load1
+		lm.Load5 = m.Load5
+		lm.Load15 = m.Load15
+		lm.Procs = m.Procs
+	default: // 旧版全量报文：整包替换
+		cp := *m
+		a.LastMetric = &cp
+	}
 }
 
 // UpdateCtforgeDaemon 更新 agent 上报的 ctforged 守护进程状态
