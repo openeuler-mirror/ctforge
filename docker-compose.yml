@@ -129,7 +129,8 @@ services:
       - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       # 仅绑本机回环供调试直连；正式入口走 8080 反代
-      - "127.0.0.1:3000:3000"
+      # （容器外端口用 3300：宿主机 3000 已被其他常驻服务占用）
+      - "127.0.0.1:3300:3000"
     networks:
       - ctforge-net
     logging:
