@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"strconv"
 	"time"
@@ -22,7 +23,7 @@ type SeriesPoint struct {
 
 // Series 一条序列：Name 为展示名（label 值拼接；标量家族为空）。
 type Series struct {
-	Name   string       `json:"name"`
+	Name   string        `json:"name"`
 	Points []SeriesPoint `json:"points"`
 }
 
@@ -113,16 +114,27 @@ func labelName(m map[string]string) string {
 }
 
 // toFloat 解析 VM 返回的 number（json number 或字符串数字）。
+// NaN/Inf 一律拒绝：Prometheus/VM 序列化 NaN 为 "NaN" 字符串，
+// ParseFloat 照单全收——而 encoding/json 无法序列化 NaN，一个坏点
+// 就能让整个面板 API 响应损坏。与写侧（convert.go isFinite）对称。
 func toFloat(v any) (float64, bool) {
+	var f float64
 	switch x := v.(type) {
 	case float64:
-		return x, true
+		f = x
 	case string:
-		f, err := strconv.ParseFloat(x, 64)
-		return f, err == nil
+		parsed, err := strconv.ParseFloat(x, 64)
+		if err != nil {
+			return 0, false
+		}
+		f = parsed
 	default:
 		return 0, false
 	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, false
+	}
+	return f, true
 }
 
 // formatPromStep 把 Duration 转成 Prometheus step 字符串（30s/2m/2h）。

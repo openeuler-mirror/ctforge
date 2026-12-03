@@ -61,16 +61,51 @@ func TestQueryRangeDisabled(t *testing.T) {
 
 func TestFormatPromStep(t *testing.T) {
 	cases := map[time.Duration]string{
-		30 * time.Second:  "30s",
-		2 * time.Minute:   "2m",
-		8 * time.Minute:   "8m",
-		30 * time.Minute:  "30m",
-		2 * time.Hour:     "2h",
-		90 * time.Second:  "90s",
+		30 * time.Second: "30s",
+		2 * time.Minute:  "2m",
+		8 * time.Minute:  "8m",
+		30 * time.Minute: "30m",
+		2 * time.Hour:    "2h",
+		90 * time.Second: "90s",
 	}
 	for d, want := range cases {
 		if got := formatPromStep(d); got != want {
 			t.Errorf("formatPromStep(%v) = %q, want %q", d, got, want)
 		}
+	}
+}
+
+// TestQueryRangeSkipsNonFinite VM 可掷回 "NaN"/"Inf" 字符串值（Prometheus
+// 序列化惯例；共享时序库的外部写入者也能把坏值写进去）。toFloat 原样放行
+// 的话——encoding/json 无法序列化 NaN，一个坏点就让整个面板 API 响应损坏。
+// 读侧必须与写侧（convert.go isFinite）对称地丢弃非有限值。
+func TestQueryRangeSkipsNonFinite(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{
+			"status": "success",
+			"data": {
+				"resultType": "matrix",
+				"result": [
+					{"metric": {"agent_id": "a1", "iface": "eth0"},
+					 "values": [[1700000000, "NaN"], [1700000030, "1024"], [1700000060, "+Inf"]]}
+				]
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	w := NewWriter(srv.URL)
+	series, err := w.QueryRange(`x`, time.Unix(1700000000, 0), time.Unix(1700000100, 0), 30*time.Second)
+	if err != nil {
+		t.Fatalf("QueryRange: %v", err)
+	}
+	if len(series) != 1 {
+		t.Fatalf("series = %d, want 1", len(series))
+	}
+	if len(series[0].Points) != 1 {
+		t.Fatalf("非有限值必须被丢弃，实际 points = %+v", series[0].Points)
+	}
+	if series[0].Points[0].V != 1024 {
+		t.Errorf("唯一存活点应为 1024，实际 %+v", series[0].Points[0])
 	}
 }
