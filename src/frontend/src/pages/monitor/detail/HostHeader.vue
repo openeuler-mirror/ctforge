@@ -72,7 +72,7 @@
         <div class="stat-value">{{ fmtUptime(agent?.last_metrics?.uptime_sec) }}</div>
       </div>
       <div class="stat">
-        <div class="stat-label">ctforged 状态</div>
+        <div class="stat-label">CTForge 状态</div>
         <div class="stat-value">
           <t-tag v-if="!agent" theme="default" variant="light">-</t-tag>
           <t-tag v-else-if="agent.ctforge_state === 'running'" theme="success" variant="light">运行中</t-tag>

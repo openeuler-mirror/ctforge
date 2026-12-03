@@ -187,7 +187,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
   {
     title: '安全',
     items: [
-      { value: 'intrusion', label: '入侵检测', desc: 'ctforged 模块加载/卸载、实时事件流', icon: 'layers', perm: 'agent.view' },
+      { value: 'intrusion', label: '入侵检测', desc: 'CTForge 模块加载/卸载、实时事件流', icon: 'layers', perm: 'agent.view' },
       { value: 'security', label: '安全审计', desc: '合规检查/防火墙/SSH/监听端口', icon: 'check-circle', perm: 'agent.security' },
       { value: 'hardening', label: '主机加固', desc: '基线检查/一键加固、实时扫描', icon: 'secured', perm: 'agent.cmd.exec' },
       { value: 'scan', label: '自定义扫描', desc: '勾选探测项、按需扫描与报告下载', icon: 'search', perm: 'agent.cmd.exec' },
