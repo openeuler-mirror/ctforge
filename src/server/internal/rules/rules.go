@@ -18,7 +18,7 @@ type Rule struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Enabled  bool     `json:"enabled"`
-	Kinds    []string `json:"kinds"`     // offline / high_cpu / high_mem / high_disk / ssh_brute / net_spike / *
+	Kinds    []string `json:"kinds"`     // offline / high_cpu / high_mem / high_swap / high_disk / ssh_brute / net_spike / *
 	MinLevel string   `json:"min_level"` // info / warning / critical
 	Channels []string `json:"channels"`  // 渠道 ID 列表
 	// 发送时间段：如 ["09:00-22:00"]，空=全天
