@@ -201,3 +201,80 @@ func TestNormalizeTS(t *testing.T) {
 		t.Error("fallback should use server now")
 	}
 }
+
+// countLines 按指标名统计行数
+func countLines(lines []Line) map[string]int {
+	n := map[string]int{}
+	for _, l := range lines {
+		n[l.Name]++
+	}
+	return n
+}
+
+// TestConvertClassFilter 分级上报的族过滤：每级报文只输出本级族，
+// 不得把零值字段写成伪序列（fast 级尤其不能带磁盘容量/host 计数）。
+func TestConvertClassFilter(t *testing.T) {
+	// fast：cpu/mem/swap + net/disk_io/tcp，不带 host/disk/temps
+	fast := &proto.MetricsPayload{
+		Class: proto.MetricsClassFast, Timestamp: 1700000000000,
+		CPUPercent: 11, MemPercent: 22,
+		Net:    []proto.NetRateItem{{Name: "eth0", RxBps: 1, TxBps: 2}},
+		DiskIO: []proto.DiskIOItem{{Name: "sda", ReadKbps: 1, WriteKbps: 1, ReadIops: 1, WriteIops: 1, UtilPct: 1}},
+		TCP:    &proto.TCPStates{Total: 5, Established: 2},
+	}
+	n := countLines(Convert("a", "h", fast))
+	for _, want := range []string{"ctforge_cpu_usage_percent", "ctforge_mem_usage_percent",
+		"ctforge_net_rx_bytes_per_sec", "ctforge_disk_read_iops", "ctforge_tcp_connections"} {
+		if n[want] == 0 {
+			t.Errorf("fast missing %s", want)
+		}
+	}
+	for _, not := range []string{"ctforge_load1", "ctforge_uptime_seconds", "ctforge_procs",
+		"ctforge_disk_total_bytes", "ctforge_disk_used_bytes", "ctforge_disk_usage_percent",
+		"ctforge_temperature_celsius"} {
+		if n[not] != 0 {
+			t.Errorf("fast must not emit %s (%d lines)", not, n[not])
+		}
+	}
+
+	// temp：只有温度族
+	temp := &proto.MetricsPayload{
+		Class: proto.MetricsClassTemp, Timestamp: 1700000000000, CPUPercent: 99,
+		Temps: []proto.TempItem{{Name: "k10temp", Label: "Tctl", Celsius: 45}},
+	}
+	n = countLines(Convert("a", "h", temp))
+	if n["ctforge_temperature_celsius"] != 1 {
+		t.Errorf("temp tier: temperature lines = %d", n["ctforge_temperature_celsius"])
+	}
+	if n["ctforge_cpu_usage_percent"] != 0 {
+		t.Error("temp tier must not emit cpu")
+	}
+
+	// disk：只有容量族
+	disk := &proto.MetricsPayload{
+		Class: proto.MetricsClassDisk, Timestamp: 1700000000000, CPUPercent: 99,
+		DiskTotalKB: 100, DiskUsedKB: 50, DiskPercent: 50,
+	}
+	n = countLines(Convert("a", "h", disk))
+	if n["ctforge_disk_usage_percent"] != 1 || n["ctforge_disk_total_bytes"] != 1 {
+		t.Errorf("disk tier lines = %v", n)
+	}
+	if n["ctforge_cpu_usage_percent"] != 0 || n["ctforge_mem_usage_percent"] != 0 {
+		t.Error("disk tier must not emit cpu/mem")
+	}
+
+	// host：只有 load/uptime/procs
+	host := &proto.MetricsPayload{
+		Class: proto.MetricsClassHost, Timestamp: 1700000000000, CPUPercent: 99,
+		Load1: 1, Load5: 1, Load15: 1, UptimeSec: 100, Procs: 10,
+	}
+	n = countLines(Convert("a", "h", host))
+	for _, want := range []string{"ctforge_load1", "ctforge_load5", "ctforge_load15", "ctforge_uptime_seconds", "ctforge_procs"} {
+		if n[want] != 1 {
+			t.Errorf("host tier: %s = %d", want, n[want])
+		}
+	}
+	if n["ctforge_cpu_usage_percent"] != 0 {
+		t.Error("host tier must not emit cpu")
+	}
+}

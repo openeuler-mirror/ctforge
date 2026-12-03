@@ -57,13 +57,42 @@ func Convert(agentID, hostname string, m *proto.MetricsPayload) []Line {
 	}
 	kb := func(v uint64) float64 { return float64(v) * 1024 }
 
+	// 分级上报：temp/disk/host 级报文只输出本级族，直接短路返回。
+	switch m.Class {
+	case proto.MetricsClassTemp:
+		for _, s := range m.Temps {
+			sensor := s.Label
+			if sensor == "" {
+				sensor = fmt.Sprintf("temp%d", s.TempIndex)
+			}
+			add("ctforge_temperature_celsius", s.Celsius, lblChip, s.Name, lblSensor, sensor)
+		}
+		return lines
+	case proto.MetricsClassDisk:
+		add("ctforge_disk_total_bytes", kb(m.DiskTotalKB))
+		add("ctforge_disk_used_bytes", kb(m.DiskUsedKB))
+		add("ctforge_disk_usage_percent", m.DiskPercent)
+		return lines
+	case proto.MetricsClassHost:
+		add("ctforge_load1", m.Load1)
+		add("ctforge_load5", m.Load5)
+		add("ctforge_load15", m.Load15)
+		add("ctforge_uptime_seconds", float64(m.UptimeSec))
+		add("ctforge_procs", float64(m.Procs))
+		return lines
+	}
+
+	/* fast 级与旧版全量共用主体：cpu/mem/swap + net/disk_io/tcp。
+	 * fast 报文不含 host/disk 字段（零值），族输出由下方 class 门拦下。 */
 	add("ctforge_cpu_usage_percent", m.CPUPercent)
 	add("ctforge_cpu_steal_percent", m.CPUStealPct)
-	add("ctforge_load1", m.Load1)
-	add("ctforge_load5", m.Load5)
-	add("ctforge_load15", m.Load15)
-	add("ctforge_uptime_seconds", float64(m.UptimeSec))
-	add("ctforge_procs", float64(m.Procs))
+	if m.Class == "" { // 旧版全量才带 load/uptime/procs（fast 不含）
+		add("ctforge_load1", m.Load1)
+		add("ctforge_load5", m.Load5)
+		add("ctforge_load15", m.Load15)
+		add("ctforge_uptime_seconds", float64(m.UptimeSec))
+		add("ctforge_procs", float64(m.Procs))
+	}
 
 	add("ctforge_mem_total_bytes", kb(m.MemTotalKB))
 	add("ctforge_mem_used_bytes", kb(m.MemUsedKB))
@@ -74,9 +103,11 @@ func Convert(agentID, hostname string, m *proto.MetricsPayload) []Line {
 
 	add("ctforge_swap_usage_percent", m.SwapPercent)
 
-	add("ctforge_disk_total_bytes", kb(m.DiskTotalKB))
-	add("ctforge_disk_used_bytes", kb(m.DiskUsedKB))
-	add("ctforge_disk_usage_percent", m.DiskPercent)
+	if m.Class == "" { // 旧版全量才带磁盘容量族（fast 不含）
+		add("ctforge_disk_total_bytes", kb(m.DiskTotalKB))
+		add("ctforge_disk_used_bytes", kb(m.DiskUsedKB))
+		add("ctforge_disk_usage_percent", m.DiskPercent)
+	}
 
 	for _, n := range m.Net {
 		add("ctforge_net_rx_bytes_per_sec", n.RxBps, lblIface, n.Name)
