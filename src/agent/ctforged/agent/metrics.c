@@ -33,8 +33,8 @@ static int read_cpu(uint64_t *idle_all, uint64_t *total, uint64_t *steal_out) {
 }
 
 /* 采样最小间隔（毫秒）。cpu_percent_sample 的调用方不止一处：主循环心跳、
- * 指标上报、握手/发现都走 ctc_collect_metrics。默认 10s 心跳与 30s 指标
- * 恰好整倍数对齐，会在同一循环迭代里背靠背触发——第二次采集的差值窗口
+ * fast 级指标上报、握手/发现都走 cpu 采样。多档间隔若整倍数对齐，会在
+ * 同一循环迭代里背靠背触发——第二次采集的差值窗口
  * 塌缩到微秒级，/proc/stat 的 jiffies 在窗口内只前进 0~几个 tick：
  * dt=0 时守卫报 0%，dt>0 而 idle 未走时报精确 100%，CPU 曲线二值化，
  * 服务端告警引擎被单点 100% 反复误触发。
@@ -83,17 +83,30 @@ static double cpu_percent_sample(double *steal_pct_out) {
     return pct;
 }
 
-void ctc_collect_metrics(ctc_metrics *m) {
-    memset(m, 0, sizeof(*m));
+/* ---- 分级采集：每级只采本级字段（其余保持调用方给定的初值），
+ * 供四级上报各自组包；ctc_collect_metrics 组合全量（心跳摘要用）。
+ * 子采集器不 memset：同一 ctc_metrics 分级复用时互不冲刷 ---- */
 
-    /* uptime & load */
+/* host 级：uptime & load & 进程数 */
+void ctc_collect_host(ctc_metrics *m) {
     FILE *f = fopen("/proc/uptime", "r");
     if (f) { double up = 0; fscanf(f, "%lf", &up); m->uptime_sec = (uint64_t)up; fclose(f); }
     f = fopen("/proc/loadavg", "r");
     if (f) { fscanf(f, "%lf %lf %lf", &m->load1, &m->load5, &m->load15); fclose(f); }
 
-    /* meminfo */
-    f = fopen("/proc/meminfo", "r");
+    DIR *d = opendir("/proc");
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL)
+            if (isdigit((unsigned char)e->d_name[0])) m->procs++;
+        closedir(d);
+    }
+}
+
+/* fast 级：meminfo + cpu 使用率（net/disk_io/tcp 扩展数组由各自的
+ * json 采集器独立差分，不经过 ctc_metrics） */
+void ctc_collect_fast(ctc_metrics *m) {
+    FILE *f = fopen("/proc/meminfo", "r");
     if (f) {
         char key[64]; unsigned long long val; char unit[16];
         uint64_t avail = 0, free_ = 0, buffers = 0, cached = 0, sfree = 0;
@@ -122,7 +135,11 @@ void ctc_collect_metrics(ctc_metrics *m) {
             m->swap_percent = 100.0 * (double)m->swap_used_kb / (double)m->swap_total_kb;
     }
 
-    /* disk (/) */
+    m->cpu_percent = cpu_percent_sample(&m->cpu_steal_percent);
+}
+
+/* disk 级：根分区容量 */
+void ctc_collect_disk(ctc_metrics *m) {
     struct statvfs sv;
     if (statvfs("/", &sv) == 0) {
         uint64_t bsize = sv.f_frsize ? sv.f_frsize : sv.f_bsize;
@@ -131,15 +148,11 @@ void ctc_collect_metrics(ctc_metrics *m) {
         m->disk_used_kb = m->disk_total_kb > freekb ? m->disk_total_kb - freekb : 0;
         if (m->disk_total_kb) m->disk_percent = 100.0 * (double)m->disk_used_kb / (double)m->disk_total_kb;
     }
+}
 
-    /* process count */
-    DIR *d = opendir("/proc");
-    if (d) {
-        struct dirent *e;
-        while ((e = readdir(d)) != NULL)
-            if (isdigit((unsigned char)e->d_name[0])) m->procs++;
-        closedir(d);
-    }
-
-    m->cpu_percent = cpu_percent_sample(&m->cpu_steal_percent);
+void ctc_collect_metrics(ctc_metrics *m) {
+    memset(m, 0, sizeof(*m));
+    ctc_collect_host(m);
+    ctc_collect_fast(m);
+    ctc_collect_disk(m);
 }

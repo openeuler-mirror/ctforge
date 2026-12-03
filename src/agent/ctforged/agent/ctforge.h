@@ -122,7 +122,11 @@ typedef struct {
     char agent_id[128];
     char name[128];
     char token[256];
-    int  metrics_interval;   /* 秒 */
+    int  metrics_interval;   /* 秒（旧版全量周期，兼容读取，不再驱动上报） */
+    int  fast_interval;      /* 秒：fast 级（cpu/mem/swap/net/disk_io/tcp）上报节奏，默认 1 */
+    int  temp_interval;      /* 秒：温度上报节奏，默认 5 */
+    int  disk_interval;      /* 秒：磁盘容量上报节奏，默认 30 */
+    int  host_interval;      /* 秒：uptime/load/procs 上报节奏，默认 60 */
     int  heartbeat_interval; /* 秒 */
     int  log_level;          /* 0 debug 1 info 2 warn 3 error */
     int  use_tls;            /* 1=TLS 连接（默认），0=明文（仅联调） */
@@ -274,6 +278,10 @@ typedef struct {
     double   disk_percent;
     int      procs;
 } ctc_metrics;
+/* 分级采集：每级只填本级字段（详见 metrics.c）；全量组合供心跳摘要 */
+void ctc_collect_host(ctc_metrics *m);
+void ctc_collect_fast(ctc_metrics *m);
+void ctc_collect_disk(ctc_metrics *m);
 void ctc_collect_metrics(ctc_metrics *m);
 
 /* 配置 */
