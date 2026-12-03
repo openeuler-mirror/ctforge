@@ -110,6 +110,12 @@ func (s *Server) collectDutyData(sess *auth.Session, window time.Duration) ai.Du
 		if e.At < cutoff {
 			continue
 		}
+		// 可见性隔离：与同函数的告警循环、handleHistory、StatsVisible
+		// 同一纪律——不可见主机的上下线事件不得进 prompt（主机名会经
+		// 模型输出泄给受限用户）。放在 40 条截断之前，配额只花在可见主机。
+		if visible != nil && !visible[e.AgentID] {
+			continue
+		}
 		eb := ai.EventBrief{Host: e.Hostname, Kind: e.Kind, At: ai.FmtTime(e.At)}
 		if e.Kind == "offline" && e.DurationS > 0 {
 			eb.Note = "离线 " + (time.Duration(e.DurationS) * time.Second).String()
