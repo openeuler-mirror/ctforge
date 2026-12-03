@@ -261,10 +261,13 @@ unsigned char *ctc_base64_decode(const char *b64, size_t *outlen);
 typedef struct {
     uint64_t uptime_sec;
     double   cpu_percent;
+    double   cpu_steal_percent; /* 虚机被宿主偷走的时间占比 */
     double   load1, load5, load15;
     uint64_t mem_total_kb, mem_used_kb;
     double   mem_percent;
+    uint64_t mem_available_kb, mem_cached_kb, mem_buffers_kb;
     uint64_t swap_total_kb, swap_used_kb;
+    double   swap_percent;
     uint64_t disk_total_kb, disk_used_kb;
     double   disk_percent;
     int      procs;

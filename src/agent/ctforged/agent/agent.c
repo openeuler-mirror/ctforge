@@ -98,15 +98,17 @@ static void send_heartbeat(int fd, const ctc_metrics *m, const char *local_ip) {
 static void send_metrics(int fd, const ctc_metrics *m) {
     char payload[1024];
     snprintf(payload, sizeof(payload),
-             "{\"timestamp\":%lld,\"uptime_sec\":%llu,\"cpu_percent\":%.2f,"
+             "{\"timestamp\":%lld,\"uptime_sec\":%llu,\"cpu_percent\":%.2f,\"cpu_steal_percent\":%.2f,"
              "\"load1\":%.2f,\"load5\":%.2f,\"load15\":%.2f,"
              "\"mem_total_kb\":%llu,\"mem_used_kb\":%llu,\"mem_percent\":%.2f,"
-             "\"swap_total_kb\":%llu,\"swap_used_kb\":%llu,"
+             "\"mem_available_kb\":%llu,\"mem_cached_kb\":%llu,\"mem_buffers_kb\":%llu,"
+             "\"swap_total_kb\":%llu,\"swap_used_kb\":%llu,\"swap_percent\":%.2f,"
              "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f,\"procs\":%d}",
-             now_ms(), (unsigned long long)m->uptime_sec, m->cpu_percent,
+             now_ms(), (unsigned long long)m->uptime_sec, m->cpu_percent, m->cpu_steal_percent,
              m->load1, m->load5, m->load15,
              (unsigned long long)m->mem_total_kb, (unsigned long long)m->mem_used_kb, m->mem_percent,
-             (unsigned long long)m->swap_total_kb, (unsigned long long)m->swap_used_kb,
+             (unsigned long long)m->mem_available_kb, (unsigned long long)m->mem_cached_kb, (unsigned long long)m->mem_buffers_kb,
+             (unsigned long long)m->swap_total_kb, (unsigned long long)m->swap_used_kb, m->swap_percent,
              (unsigned long long)m->disk_total_kb, (unsigned long long)m->disk_used_kb, m->disk_percent,
              m->procs);
     ctc_send_simple(fd, MSG_METRICS, payload);
