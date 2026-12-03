@@ -41,6 +41,8 @@ services:
       CTF_SSH: "${CTF_SSH:-:2222}"
       # 额外证书 SAN，逗号分隔（例：10.0.0.5,ct.example.com）
       CTF_TLS_SAN: "${CTF_TLS_SAN:-}"
+      # 时序库（VictoriaMetrics）写入地址；置空禁用时序存储
+      CTF_TSD_URL: "${CTF_TSD_URL:-http://victoria-metrics:8428}"
     networks:
       - ctforge-net
     logging:
@@ -59,11 +61,94 @@ services:
       timeout: 3s
       retries: 3
       start_period: 10s
+    depends_on:
+      - victoria-metrics
+
+  # VictoriaMetrics：单机版时序库（Prometheus 兼容协议）
+  # server 经内网写 /api/v1/import；保留 30 天（30s 粒度 × 6 主机量级 <1GB）
+  victoria-metrics:
+    image: victoriametrics/victoria-metrics:v1.115.0
+    container_name: ctforge-vm
+    restart: unless-stopped
+    command:
+      - -retentionPeriod=30d
+      - -storageDataPath=/storage
+      - -httpListenAddr=:8428
+    volumes:
+      - vm-data:/storage
+    ports:
+      # 仅绑本机回环供调试查询；正式链路走 ctforge-net 内网
+      - "127.0.0.1:8428:8428"
+    networks:
+      - ctforge-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8428/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  # Grafana：时序可视化（仪表盘 provision 自 deploy/grafana）
+  # 正式入口经 ctforge-server 反代 /grafana（带 CTForge 会话校验）；
+  # 匿名 Viewer 只读，编辑需 admin 登录（默认密码见 GRAFANA_ADMIN_PASSWORD）
+  grafana:
+    image: grafana/grafana:11.6.0
+    container_name: ctforge-grafana
+    restart: unless-stopped
+    depends_on:
+      - victoria-metrics
+    environment:
+      TZ: Asia/Shanghai
+      # 子路径部署（反代不剥前缀，Grafana 自认 /grafana 根）
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SERVER_ROOT_URL: "${CTF_PUBLIC_URL:-http://127.0.0.1:8080}/grafana"
+      # 匿名只读 + iframe 嵌入（写操作仍需 admin 登录）
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Viewer"
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-ctforge-admin}"
+      # 关闭外联上报
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      # 仅绑本机回环供调试直连；正式入口走 8080 反代
+      - "127.0.0.1:3000:3000"
+    networks:
+      - ctforge-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
 
 volumes:
   ctforge-data:
     driver: local
   ctforge-certs:
+    driver: local
+  vm-data:
+    driver: local
+  grafana-data:
     driver: local
 
 networks:

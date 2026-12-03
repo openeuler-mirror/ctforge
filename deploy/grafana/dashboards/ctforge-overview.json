@@ -1,0 +1,89 @@
+{
+  "uid": "ctforge-overview",
+  "title": "主机总览",
+  "description": "CTForge 全部受管主机的关键指标横向对比",
+  "tags": ["ctforge"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "time": { "from": "now-3h", "to": "now" },
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "CPU 使用率（全部主机）",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 10, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_cpu_usage_percent", "legendFormat": "{{host}} ({{agent_id}})" }
+      ]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "内存使用率（全部主机）",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 10, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_mem_usage_percent", "legendFormat": "{{host}}" }
+      ]
+    },
+    {
+      "id": 3, "type": "stat", "title": "当前 CPU / 内存 / 磁盘",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 8 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 1, "color": { "mode": "thresholds" }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 50 }, { "color": "orange", "value": 75 }, { "color": "red", "value": 90 } ] } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "cpu" }, "properties": [ { "id": "unit", "value": "percent" }, { "id": "max", "value": 100 } ] },
+          { "matcher": { "id": "byName", "options": "mem" }, "properties": [ { "id": "unit", "value": "percent" }, { "id": "max", "value": 100 } ] },
+          { "matcher": { "id": "byName", "options": "disk" }, "properties": [ { "id": "unit", "value": "percent" }, { "id": "max", "value": 100 } ] },
+          { "matcher": { "id": "byName", "options": "swap" }, "properties": [ { "id": "unit", "value": "percent" }, { "id": "max", "value": 100 } ] }
+        ]
+      },
+      "options": { "orientation": "auto", "textMode": "value_and_name", "colorMode": "background", "graphMode": "none", "justifyMode": "auto", "reduceOptions": { "calcs": [ "lastNotNull" ], "fields": "", "values": false } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_cpu_usage_percent", "legendFormat": "cpu" },
+        { "refId": "B", "expr": "ctforge_mem_usage_percent", "legendFormat": "mem" },
+        { "refId": "C", "expr": "ctforge_disk_usage_percent", "legendFormat": "disk" },
+        { "refId": "D", "expr": "ctforge_swap_usage_percent", "legendFormat": "swap" }
+      ]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "负载（1m）",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 18 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_load1", "legendFormat": "{{host}}" }
+      ]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "网络吞吐合计",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 18 },
+      "fieldConfig": {
+        "defaults": { "unit": "Bps", "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "refId": "A", "expr": "sum by (agent_id) (ctforge_net_rx_bytes_per_sec)", "legendFormat": "{{agent_id}} ↓" },
+        { "refId": "B", "expr": "sum by (agent_id) (ctforge_net_tx_bytes_per_sec)", "legendFormat": "{{agent_id}} ↑" }
+      ]
+    }
+  ]
+}
