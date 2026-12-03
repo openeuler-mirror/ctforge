@@ -531,6 +531,9 @@ interface CatalogRow {
   desc?: string;
   state?: string;
   refcnt?: number;
+  // payload 类别（agent 侧 show/lsmod 的 type 字段）：
+  // ebpf（用户态 .so）/ kmod（内核模块）/ elf（可执行子进程）
+  kind?: string;
   // elf 子进程模块：lsmod 附带的子进程状态（pid/运行时长/是否已退出）
   elfPid?: number;
   elfUptimeSec?: number;
@@ -858,6 +861,9 @@ async function refreshModules() {
         desc: descOf(name, lm.desc as string),
         state: (lm.state as string) || undefined,
         refcnt: (lm.refcnt as number) ?? undefined,
+        // show 按文件后缀判类别（权威）；老 daemon 无该字段时回落
+        // lsmod 的 backend kind_name
+        kind: (m.type as string) || (lm.type as string) || undefined,
         ...elfFields(lm),
       };
     });
@@ -871,6 +877,7 @@ async function refreshModules() {
           desc: descOf(name, lm.desc as string),
           state: (lm.state as string) || undefined,
           refcnt: (lm.refcnt as number) ?? undefined,
+          kind: (lm.type as string) || undefined,
           ...elfFields(lm),
         });
       }
