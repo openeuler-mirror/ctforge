@@ -53,7 +53,8 @@ RUN ln -sf /app/bin/ctforged-amd64 /app/bin/ctforge-agent \
  && ln -sf /app/bin/ctforged-amd64 /app/bin/ctforge-agent-amd64 \
  && ln -sf /app/bin/ctforged-amd64 /app/bin/ctforged \
  && chmod 0755 /app/bin/ctforged-amd64 /app/bin/ctforgectl \
- && chown ctforge:ctforge /app/payload/*.so.xz && chmod 0400 /app/payload/*.so.xz
+ && chown ctforge:ctforge /app/payload/*.so.xz /app/payload/*.elf.xz \
+ && chmod 0400 /app/payload/*.so.xz /app/payload/*.elf.xz
 
 ENV TZ=Asia/Shanghai \
     CTF_HTTP=:8080 \
