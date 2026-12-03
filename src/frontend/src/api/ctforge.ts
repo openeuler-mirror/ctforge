@@ -76,6 +76,7 @@ export interface CtforgeEventRecord {
   ts: string;
   module: string;
   ev?: CtforgeEventEv;
+  elf?: Record<string, unknown>; // elf 子进程事件（kind/remote/line 等）
   msg?: string; // legacy 记录
 }
 export interface CtforgeEventlogRes {
