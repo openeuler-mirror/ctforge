@@ -565,6 +565,116 @@ static int elf_write_all(int fd, const char *buf, size_t len)
 	return 0;
 }
 
+/* ---- rpc round-trip ---- */
+
+/* a child call must answer well inside the agent-side ctforge
+ * request timeouts (server allows 15s for mod, 20s for insmod)
+ */
+#define ELF_RPC_TIMEOUT_SEC 10
+
+static atomic_int elf_taskid_seq;
+
+/*
+ * elf_rpc - run one request/reply round-trip against the child.
+ *
+ * Builds the request line (the daemon JSON-RPC shape: type 0,
+ * a fresh taskid, the method and the argument string inside
+ * reqmsg), publishes the taskid under the rpc lock, writes the
+ * line and waits for the reader to complete the slot.
+ *
+ * Returns 0 and hands the reply data object to *reply_out (owned
+ * by the caller) when the child answered; -1 with *err_out set
+ * when the call failed (timeout, an exited child, a write
+ * error). An unsolicited reply to a different taskid is dropped
+ * by the reader.
+ */
+static int elf_rpc(struct module_info *mi, const char *method,
+		   const char *args, json_object **reply_out,
+		   const char **err_out)
+{
+	struct payload_elf_proc *ctx = mi->elf;
+	char *args_esc = NULL, *line = NULL;
+	struct timespec deadline;
+	int taskid, ret = -1;
+
+	*reply_out = NULL;
+	*err_out = "internal error";
+
+	args_esc = elf_json_escape(args ? args : "");
+	if (!args_esc) {
+		*err_out = "out of memory";
+		goto out;
+	}
+	taskid = atomic_fetch_add(&elf_taskid_seq, 1) + 1;
+	if (asprintf(&line,
+		     "{\"jsonrpc\":\"6.0\",\"type\":0,\"taskid\":%d,"
+		     "\"method\":\"%s\",\"reqmsg\":{\"params\":\"%s\"}}\n",
+		     taskid, method, args_esc) < 0) {
+		line = NULL;
+		*err_out = "out of memory";
+		goto out;
+	}
+
+	pthread_mutex_lock(&ctx->rpc_lock);
+	if (ctx->exited) {
+		pthread_mutex_unlock(&ctx->rpc_lock);
+		*err_out = "child exited";
+		goto out;
+	}
+	if (ctx->wait_taskid != -1) {
+		/* the module op lock serialises dispatches per
+		 * module, so this can only be a leftover from a
+		 * timed-out call: refuse rather than corrupt it
+		 */
+		pthread_mutex_unlock(&ctx->rpc_lock);
+		*err_out = "a previous call is still pending";
+		goto out;
+	}
+	ctx->wait_taskid = taskid;
+	ctx->wait_code = 0;
+	if (ctx->wait_reply) {
+		json_object_put(ctx->wait_reply);
+		ctx->wait_reply = NULL;
+	}
+
+	if (elf_write_all(ctx->stdin_fd, line, strlen(line)) < 0) {
+		ctx->wait_taskid = -1;
+		pthread_mutex_unlock(&ctx->rpc_lock);
+		*err_out = "write to child failed";
+		goto out;
+	}
+
+	clock_gettime(CLOCK_REALTIME, &deadline);
+	deadline.tv_sec += ELF_RPC_TIMEOUT_SEC;
+	while (ctx->wait_taskid != -1 && !ctx->exited) {
+		int rc = pthread_cond_timedwait(&ctx->rpc_done,
+						&ctx->rpc_lock, &deadline);
+
+		if (rc == ETIMEDOUT) {
+			ctx->wait_taskid = -1;	/* the reply is dropped */
+			pthread_mutex_unlock(&ctx->rpc_lock);
+			*err_out = "child call timed out";
+			goto out;
+		}
+	}
+	if (ctx->exited && ctx->wait_taskid != -1) {
+		ctx->wait_taskid = -1;
+		pthread_mutex_unlock(&ctx->rpc_lock);
+		*err_out = "child exited";
+		goto out;
+	}
+	/* the reader completed the slot */
+	*reply_out = ctx->wait_reply;
+	ctx->wait_reply = NULL;
+	ret = (int)ctx->wait_code;
+	pthread_mutex_unlock(&ctx->rpc_lock);
+
+out:
+	free(args_esc);
+	free(line);
+	return ret;
+}
+
 static int elf_load(struct ctforged_params *s, const char *params)
 {
 	struct module_info *mi = s->modinfo;
