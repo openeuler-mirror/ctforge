@@ -123,7 +123,7 @@
       </template>
       <t-alert v-if="upgradeTargets.length" theme="warning" style="margin-bottom: 12px">
         {{ upgradeTargets.length }} 台主机 agent 版本低于 {{ effectiveVersion || '最新' }}，可勾选后批量升级。
-        升级为换代合体二进制并重启 ctforged（约 10 秒断连，模块与规则不受影响）。
+        升级为换代合体二进制并重启 CTForge（约 10 秒断连，模块与规则不受影响）。
       </t-alert>
       <t-table
         :data="agents"
