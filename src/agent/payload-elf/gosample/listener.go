@@ -42,6 +42,7 @@ func startListener() error {
 	if err != nil {
 		return err
 	}
+	setListener(ln)
 	listenerRunning.Store(true)
 
 	go func() {
