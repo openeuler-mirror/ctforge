@@ -4,7 +4,7 @@
     <div class="mp-livebar">
       <span class="live-dot"></span>
       <span>自动刷新中</span>
-      <span class="dim">每 15 秒 · 最近更新 {{ lastUpdateText }}</span>
+      <span class="dim">每 5 秒 · 最近更新 {{ lastUpdateText }}</span>
     </div>
 
     <!-- 时序库不可用降级提示 -->
@@ -394,8 +394,9 @@ function onResize() {
 
 const stepText = computed(() => (stepSec.value >= 3600 ? `${stepSec.value / 3600}h` : stepSec.value >= 60 ? `${stepSec.value / 60}m` : stepSec.value ? `${stepSec.value}s` : ''));
 
-/** 自动刷新：挂载即拉取，此后每 15s 一轮；后台标签页暂停、切回补刷 */
-const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, 15);
+/** 自动刷新：挂载即拉取，此后每 5s 一轮（图表步长 30s，5s 轮询保证新点出现即上屏；
+ * 后台标签页暂停、切回补刷；上轮未完成自动跳过，不堆积） */
+const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, 5);
 
 const lastUpdateText = computed(() =>
   lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('HH:mm:ss') : '—');
