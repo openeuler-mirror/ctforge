@@ -358,9 +358,11 @@ func (s *Store) UpdateHeartbeat(agentID string, hb *proto.HeartbeatPayload) {
 }
 
 // UpdateMetrics 合并一条指标报文（分级部分报文按 Class 字段选择性覆盖）：
-//   fast(1s)：cpu/mem/swap + net/disk_io/tcp 扩展——唯一驱动时序环追加的级别
-//   temp(5s)/disk(30s)/host(60s)：各自覆盖所属字段，不动其他级
-//   ""（旧版全量）：整包替换（兼容未升级 agent）
+//
+//	fast(1s)：cpu/mem/swap + net/disk_io/tcp 扩展——唯一驱动时序环追加的级别
+//	temp(5s)/disk(30s)/host(60s)：各自覆盖所属字段，不动其他级
+//	""（旧版全量）：整包替换（兼容未升级 agent）
+//
 // Agent 字段在 agentsMu 下更新（与 UpdateHeartbeat/RecordNet 等同锁互斥）；
 // 时序点在 seriesMu 下追加：两把锁各管各的，不能交叉持有
 func (s *Store) UpdateMetrics(agentID string, m *proto.MetricsPayload) {
@@ -471,6 +473,7 @@ func (s *Store) AddLog(agentID string, e LogEntry) {
 //   - Alerts：AddAlert/ResolveAlert 会原地改既有元素（Detail/Level/CreatedAt/Resolved…）
 //   - Asset：ClearOrgRefs 会原地改 OrgID
 //   - HBHistory/LatencyHist/NetRxHist/NetTxHist：append 会写共享底层数组
+//
 // 其余指针/切片字段（LastHB/LastMetric/Services/PkgUpdates/Security/NetIfaces）
 // 只被整体替换、安装后不再改写，共享不可变对象是安全的。
 func cloneAgent(a *Agent) *Agent {
@@ -999,6 +1002,25 @@ func (s *Store) ClearOrgRefs(orgID string) int {
 	for _, a := range s.agents {
 		if a.Asset != nil && a.Asset.OrgID == orgID {
 			a.Asset.OrgID = ""
+			n++
+		}
+	}
+	if n > 0 && s.OnPersist != nil {
+		go s.OnPersist()
+	}
+	s.agentsMu.Unlock()
+	return n
+}
+
+// ClearAssetOwner 清理所有资产中对指定账户的责任人引用（删除账户时调用）。
+// 责任人清空后按 assetOwner 语义回落默认 admin——否则资产悬挂已删用户名，
+// 同名新账户重建时会静默继承全部"遗产"资产。与 ClearOrgRefs 对称。
+func (s *Store) ClearAssetOwner(username string) int {
+	s.agentsMu.Lock()
+	n := 0
+	for _, a := range s.agents {
+		if a.Asset != nil && a.Asset.Owner == username {
+			a.Asset.Owner = ""
 			n++
 		}
 	}

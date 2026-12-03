@@ -34,8 +34,8 @@ import (
 	"ctforge/server/internal/proto"
 	"ctforge/server/internal/rules"
 	"ctforge/server/internal/store"
-	"ctforge/server/internal/tsdb"
 	"ctforge/server/internal/tasks"
+	"ctforge/server/internal/tsdb"
 )
 
 type Server struct {
@@ -74,7 +74,7 @@ type Deps struct {
 	AI        *ai.Analyzer
 	Settings  *store.Settings
 	AICfgPath string
-	DataDir   string // 运行时数据目录（持久化 deploy_config.json）
+	DataDir   string       // 运行时数据目录（持久化 deploy_config.json）
 	TSDb      *tsdb.Writer // 时序库查询器（nil = 未启用）
 }
 
@@ -1009,7 +1009,10 @@ func (s *Server) handleAccountByName(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, 40002, err.Error())
 			return
 		}
-		ok(w, map[string]any{"ok": true})
+		// 资产责任人级联：与删除部门清 OrgID 引用（ClearOrgRefs）对称。
+		// 不清理则资产悬挂已删用户名，同名新账户重建时静默继承资产。
+		n := s.st.ClearAssetOwner(name)
+		ok(w, map[string]any{"ok": true, "cleared_assets": n})
 	default:
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 	}

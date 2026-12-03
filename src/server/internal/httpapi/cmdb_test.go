@@ -90,3 +90,55 @@ func TestCmdbProjectArchTierMerge(t *testing.T) {
 		t.Fatalf("列表行未回显 asset 字段: %+v", row)
 	}
 }
+
+// TestAccountDeleteClearsAssetOwner 删除账户必须级联清理资产责任人引用：
+// PUT 时校验"责任人须为存在且启用的账户"，但删除侧若不回收，资产悬挂
+// 已删用户名——CMDB 列表展示幽灵责任人，且同名新账户重建时静默继承
+// 全部遗产资产。与删除部门清 OrgID（ClearOrgRefs）对称。
+func TestAccountDeleteClearsAssetOwner(t *testing.T) {
+	s, sess := newCmdbTestServer(t)
+
+	// 建 alice 并登记为 h1 责任人
+	if err := s.auth.CreateAccount("alice", "pass123", auth.RoleViewer, "alice", ""); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	rec := doCmdbPut(s, sess, "/api/cmdb/h1", `{"owner":"alice"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("登记责任人应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	if a := s.st.GetAsset("h1"); a == nil || a.Owner != "alice" {
+		t.Fatalf("登记后责任人不符: %+v", a)
+	}
+
+	// 删除账户 alice
+	req := httptest.NewRequest(http.MethodDelete, "/api/accounts/alice", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxSession, sess))
+	rec2 := httptest.NewRecorder()
+	s.handleAccountByName(rec2, req)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("删除账户应 200，实际 %d body=%s", rec2.Code, rec2.Body.String())
+	}
+
+	// 责任人必须已级联清空（回落 admin），不得悬挂已删用户名
+	if a := s.st.GetAsset("h1"); a == nil || a.Owner != "" {
+		t.Fatalf("删除账户后资产责任人仍悬挂已删用户: %+v", a)
+	}
+	req3 := httptest.NewRequest(http.MethodGet, "/api/cmdb", nil)
+	req3 = req3.WithContext(context.WithValue(req3.Context(), ctxSession, sess))
+	rec3 := httptest.NewRecorder()
+	s.handleCMDB(rec3, req3)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("列表应 200，实际 %d", rec3.Code)
+	}
+	var resp struct {
+		Data []struct {
+			Owner string `json:"owner"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec3.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(resp.Data) != 1 || resp.Data[0].Owner != "admin" {
+		t.Fatalf("列表责任人应为 admin（默认回落），实际 %+v", resp.Data)
+	}
+}
