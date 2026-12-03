@@ -43,6 +43,8 @@ services:
       CTF_TLS_SAN: "${CTF_TLS_SAN:-}"
       # 时序库（VictoriaMetrics）写入地址；置空禁用时序存储
       CTF_TSD_URL: "${CTF_TSD_URL:-http://victoria-metrics:8428}"
+      # Grafana 反代上游；置空不挂 /grafana 路由
+      CTF_GRAFANA_URL: "${CTF_GRAFANA_URL:-http://grafana:3000}"
     networks:
       - ctforge-net
     logging:

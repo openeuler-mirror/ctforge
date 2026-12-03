@@ -56,6 +56,7 @@ func main() {
 	serverName := flag.String("name", envOr("CTF_NAME", ""), "server display name (default hostname)")
 	agentBin := flag.String("agent-bin", envOr("CTF_AGENT_BIN", ""), "path to agent binary served at /download/agent")
 	vmURL := flag.String("tsdb-url", envOr("CTF_TSD_URL", ""), "VictoriaMetrics base url for time series storage (empty = disabled)")
+	grafanaURL := flag.String("grafana-url", envOr("CTF_GRAFANA_URL", ""), "Grafana upstream url to reverse-proxy at /grafana (empty = disabled)")
 	flag.Parse()
 
 	st := store.New(*dataDir)
@@ -351,6 +352,12 @@ func main() {
 	root.Handle("/api/", api.Handler())
 	root.Handle("/ws/", api.Handler())
 	root.Handle("/download/", api.Handler())
+	// Grafana 反代（子路径不剥前缀；会话经 ctf_grafana cookie 桥接）
+	if gh := httpapi.NewGrafanaHandler(*grafanaURL, authMgr); gh != nil {
+		root.Handle("/grafana", gh)
+		root.Handle("/grafana/", gh)
+		log.Printf("[ctforge-server] grafana proxy enabled: %s -> /grafana", *grafanaURL)
+	}
 	if *staticDir != "" {
 		fs := http.FileServer(http.Dir(*staticDir))
 		root.Handle("/", spaHandler(*staticDir, fs))
