@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -45,6 +46,42 @@ func TestCtforgeRequestParsing(t *testing.T) {
 	}
 	if req.Subcmd != "stats" {
 		t.Errorf("expected subcmd=stats, got %s", req.Subcmd)
+	}
+}
+
+// TestCtforgeEventRecordParsing 验证事件 JSONL 三类记录的解析：
+// eBPF v1 结构化（ev）、elf 子进程事件（elf）、legacy 字符串（msg）。
+// eventlog 把整行作为 RawMessage 透传，这里的解析只服务 module 过滤
+// 与 ts 健全性检查，任何一类记录不得让另一类消失。
+func TestCtforgeEventRecordParsing(t *testing.T) {
+	lines := []string{
+		`{"ts":"2026-12-02T10:00:00","module":"auditfile","ev":{"ver":1,"type":3,"action":"deny"}}`,
+		`{"ts":"2026-12-02T10:00:01","module":"gosample","elf":{"kind":"data","remote":"10.0.0.1:1234","line":"hello"}}`,
+		`{"ts":"2026-12-02T10:00:02","module":"legacymod","msg":"denied open /etc/shadow"}`,
+	}
+	var elfSeen, evSeen, msgSeen bool
+	for _, line := range lines {
+		var rec ctforgeEventRecord
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatalf("record does not parse: %v (%s)", err, line)
+		}
+		if rec.Ts == "" || rec.Module == "" {
+			t.Fatalf("ts/module missing: %s", line)
+		}
+		switch rec.Module {
+		case "gosample":
+			elfSeen = len(rec.Elf) > 0
+			if len(rec.Ev) > 0 {
+				t.Error("elf record carries an ev field")
+			}
+		case "auditfile":
+			evSeen = len(rec.Ev) > 0
+		case "legacymod":
+			msgSeen = rec.Msg != ""
+		}
+	}
+	if !elfSeen || !evSeen || !msgSeen {
+		t.Fatalf("record classes lost: elf=%v ev=%v msg=%v", elfSeen, evSeen, msgSeen)
 	}
 }
 

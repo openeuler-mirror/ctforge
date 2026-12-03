@@ -252,11 +252,14 @@ func (s *Server) handleCtforgeLogs(w http.ResponseWriter, r *http.Request, id st
 	ok(w, res)
 }
 
-// ctforgeEventRecord 事件收集器 JSONL 行（v1 结构化记录；legacy 记录无 ev 字段）
+// ctforgeEventRecord 事件收集器 JSONL 行
+// （v1 结构化记录 ev 字段；legacy 记录 msg 字段；elf 子进程事件 elf 字段——
+// 三类记录其余字段不一致，均以 RawMessage 透传给前端）
 type ctforgeEventRecord struct {
 	Ts     string          `json:"ts"`
 	Module string          `json:"module"`
 	Ev     json.RawMessage `json:"ev"`
+	Elf    json.RawMessage `json:"elf"`
 	Msg    string          `json:"msg"`
 }
 
