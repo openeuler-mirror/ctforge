@@ -1,22 +1,10 @@
 <template>
-  <div class="mp-root">
-    <!-- 顶条：活体指示（左） + 区间切换（右） -->
-    <div class="mp-topbar">
-      <div class="live-bar">
-        <span class="live-dot"></span>
-        <span>自动刷新中</span>
-        <span class="live-sub">每 15 秒 · 最近更新 {{ lastUpdateText }}</span>
-      </div>
-      <div class="range-pills">
-        <button
-          v-for="r in RANGES"
-          :key="r"
-          class="range-pill mono"
-          :class="{ active: range === r }"
-          :disabled="tsdbDown"
-          @click="switchRange(r)"
-        >{{ r.toUpperCase() }}</button>
-      </div>
+  <div>
+    <!-- 顶条：活体指示 -->
+    <div class="mp-livebar">
+      <span class="live-dot"></span>
+      <span>自动刷新中</span>
+      <span class="dim">每 15 秒 · 最近更新 {{ lastUpdateText }}</span>
     </div>
 
     <!-- 时序库不可用降级提示 -->
@@ -26,52 +14,52 @@
       </template>
     </t-alert>
 
-    <!-- Hero：主机快照（数值瓦片 + 阈值进度条 + 次级明细行） -->
-    <div class="hud-card mp-hero">
-      <span class="hud-corner-tr"></span>
-      <span class="hud-corner-bl"></span>
+    <!-- 实时快照：数值瓦片 + 迷你进度条 -->
+    <t-card title="实时快照" :bordered="false" :loading="!lm">
       <div class="mp-tiles">
         <div v-for="t in tiles" :key="t.label" class="mp-tile">
-          <span class="mp-tile-k mono">{{ t.label }}</span>
+          <span class="mp-tile-k">{{ t.label }}</span>
           <span class="mp-tile-v" :style="t.color ? { color: t.color } : {}">
             {{ t.value }}<span v-if="t.unit" class="mp-tile-u">{{ t.unit }}</span>
           </span>
           <div v-if="t.pct != null" class="mp-tile-track">
             <i class="mp-tile-fill" :class="`lv-${t.level}`" :style="{ width: `${Math.min(100, t.pct)}%` }"></i>
           </div>
-          <span v-else class="mp-tile-nobar mono"></span>
+          <div v-else class="mp-tile-nobar"></div>
         </div>
       </div>
       <div v-if="detailLine" class="mp-detail dim">{{ detailLine }}</div>
-    </div>
+    </t-card>
 
-    <!-- 历史趋势：单一大面板，精选六图（2×3） -->
-    <div class="hud-card mp-trend">
-      <span class="hud-corner-tr"></span>
-      <span class="hud-corner-bl"></span>
-      <div class="mp-trend-head">
-        <span class="mp-trend-title">历史趋势</span>
-        <span class="mp-trend-sub mono">{{ range.toUpperCase() }} · STEP {{ stepText || '—' }}</span>
-      </div>
+    <!-- 历史趋势：精选六图（区间切换在卡片右上） -->
+    <t-card title="历史趋势" :bordered="false" style="margin-top: 12px">
+      <template #actions>
+        <div class="range-pills">
+          <button
+            v-for="r in RANGES"
+            :key="r"
+            class="range-pill"
+            :class="{ active: range === r }"
+            :disabled="tsdbDown"
+            @click="switchRange(r)"
+          >{{ r.toUpperCase() }}</button>
+          <span v-if="stepText" class="dim mp-step">{{ stepText }}</span>
+        </div>
+      </template>
       <div class="mp-chart-grid">
         <div v-for="c in chartDefs" v-show="hasSeries(c)" :key="c.key" class="mp-chart">
           <div class="mp-chart-cap">
-            <span class="mp-chart-label mono">{{ c.title }}</span>
-            <span class="mp-chart-unit mono dim">{{ c.unit }}</span>
+            <span class="mp-chart-label">{{ c.title }}</span>
+            <span class="dim mp-chart-unit">{{ c.unit }}</span>
           </div>
           <div :ref="setChartEl(c.key)" class="mp-chart-body"></div>
         </div>
       </div>
       <div v-if="!anySeries && !tsdbDown" class="mp-empty dim">暂无时序数据（主机刚接入，稍候自动积累）</div>
-    </div>
+    </t-card>
 
     <!-- 日志（保留） -->
-    <div class="hud-card mp-log">
-      <span class="hud-corner-tr"></span>
-      <span class="hud-corner-bl"></span>
-      <div class="mp-trend-head">
-        <span class="mp-trend-title">日志</span>
-      </div>
+    <t-card title="日志" :bordered="false" style="margin-top: 12px">
       <t-table :data="logs" :columns="logColumns" row-key="timestamp" :loading="loadingLogs" size="small" hover>
         <template #level="{ row }">
           <t-tag :theme="logTheme(row.level)" variant="light" size="small">{{ row.level }}</t-tag>
@@ -80,7 +68,7 @@
           {{ dayjs(row.timestamp).format('MM-DD HH:mm:ss') }}
         </template>
       </t-table>
-    </div>
+    </t-card>
   </div>
 </template>
 
@@ -93,9 +81,9 @@ import { getLogs, getTSDb, getMetrics, type Agent, type LogEntry, type TSDbData 
 import { useAutoRefresh } from '@/hooks';
 
 /**
- * 监控面板（主机详情）：Hero 快照 + 单面板精选时序趋势。
- * 精选六图（CPU/内存/网络/磁盘IO/TCP/温度）克制呈现——全量族走
- * Grafana 时序视图；本面板保证一眼优雅。
+ * 监控面板（主机详情）：实时快照 + 历史趋势 + 日志。
+ * 容器与详情页其余页签统一（标准 t-card）；精选六图（CPU/内存/网络/
+ * 磁盘IO/TCP/温度）——全量族走 Grafana 时序页签。
  * 数据源：VictoriaMetrics（1h~30d 预设 + 保峰聚合）；未启用降级 2h 环形。
  */
 const props = defineProps<{ agentId: string; meta?: Agent | null }>();
@@ -105,7 +93,7 @@ const range = ref('1h');
 const stepSec = ref(0);
 const tsdbDown = ref(false);
 
-/* ================= Hero 快照 ================= */
+/* ================= 实时快照 ================= */
 
 const lm = computed(() => props.meta?.last_metrics || null);
 
@@ -115,7 +103,7 @@ function levelOf(v: number): number {
   return 0;
 }
 function levelColor(lv: number): string {
-  return lv === 3 ? '#f43f5e' : lv === 2 ? '#f59e0b' : '';
+  return lv === 3 ? '#D9494B' : lv === 2 ? '#E37318' : '';
 }
 
 type Tile = { label: string; value: string; unit?: string; pct?: number; level?: number; color?: string };
@@ -131,7 +119,7 @@ const tiles = computed<Tile[]>(() => {
     { label: '负载', value: (m.load1 ?? 0).toFixed(2) },
   ];
   if ((m.swap_total_kb ?? 0) > 0)
-    out.push({ label: 'Swap', value: f1(m.swap_percent ?? 0), unit: '%', pct: m.swap_percent ?? 0, level: (m.swap_percent ?? 0) >= 80 ? 3 : 0, color: (m.swap_percent ?? 0) >= 80 ? '#f43f5e' : '' });
+    out.push({ label: 'Swap', value: f1(m.swap_percent ?? 0), unit: '%', pct: m.swap_percent ?? 0, level: (m.swap_percent ?? 0) >= 80 ? 3 : 0, color: (m.swap_percent ?? 0) >= 80 ? '#D9494B' : '' });
   return out;
 });
 
@@ -170,14 +158,14 @@ type ChartDef = {
   bytes?: boolean;
 };
 
-const MULTI_PALETTE = ['#22d3ee', '#34d399', '#fbbf24', '#fb7185', '#c084fc', '#38bdf8', '#f97316', '#4ade80'];
+const MULTI_PALETTE = ['#0594FA', '#00A870', '#E37318', '#D9494B', '#834EC2', '#0594FA', '#ED7B2F', '#00A870'];
 
 const chartDefs: ChartDef[] = [
-  { key: 'cpu', title: 'CPU 使用率', unit: '%', families: ['cpu'], colors: ['#3b82f6'], yMax: 100 },
-  { key: 'mem', title: '内存使用率', unit: '%', families: ['mem'], colors: ['#10b981'], yMax: 100 },
-  { key: 'net', title: '网络吞吐', unit: 'B/s', families: ['net_rx', 'net_tx'], colors: ['#3b82f6', '#34d399'], bytes: true },
-  { key: 'disk_io', title: '磁盘 IO', unit: 'B/s', families: ['disk_r', 'disk_w'], colors: ['#3b82f6', '#34d399'], bytes: true },
-  { key: 'tcp', title: 'TCP 连接状态', unit: 'COUNT', families: ['tcp'], colors: MULTI_PALETTE },
+  { key: 'cpu', title: 'CPU 使用率', unit: '%', families: ['cpu'], colors: ['#0052D9'], yMax: 100 },
+  { key: 'mem', title: '内存使用率', unit: '%', families: ['mem'], colors: ['#00A870'], yMax: 100 },
+  { key: 'net', title: '网络吞吐', unit: 'B/s', families: ['net_rx', 'net_tx'], colors: ['#0052D9', '#00A870'], bytes: true },
+  { key: 'disk_io', title: '磁盘 IO', unit: 'B/s', families: ['disk_r', 'disk_w'], colors: ['#0052D9', '#00A870'], bytes: true },
+  { key: 'tcp', title: 'TCP 连接状态', unit: '个', families: ['tcp'], colors: MULTI_PALETTE },
   { key: 'temp', title: '硬件温度', unit: '°C', families: ['temp'], colors: MULTI_PALETTE },
 ];
 
@@ -208,7 +196,7 @@ function bytesFmt(v: number): string {
   return `${Math.round(v)}`;
 }
 
-/** 泛化渲染：渐变面积 + 稀疏虚线网格 + mono 轴 + 暗色色点 tooltip */
+/** 泛化渲染：渐变面积 + 稀疏虚线网格 + 色点 tooltip（配色与全站图表一致） */
 function renderChart(c: ChartDef) {
   const el = chartEls[c.key];
   if (!el) return;
@@ -242,11 +230,11 @@ function renderChart(c: ChartDef) {
         connectNulls: true,
         sampling: 'lttb',
         data: one.points.map((p) => [p.t, p.v]),
-        lineStyle: { width: 2, color, shadowColor: `${color}55`, shadowBlur: 5 },
+        lineStyle: { width: 2, color },
         itemStyle: { color },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: `${color}3A` },
+            { offset: 0, color: `${color}33` },
             { offset: 1, color: `${color}00` },
           ]),
         },
@@ -272,11 +260,11 @@ function renderChart(c: ChartDef) {
         itemWidth: 6,
         itemHeight: 6,
         itemGap: 10,
-        textStyle: { fontSize: 10, color: 'rgba(148, 163, 184, 0.9)', fontFamily: 'IBM Plex Mono, Menlo, monospace' },
+        textStyle: { fontSize: 10, color: 'rgba(148, 163, 184, 0.9)', fontFamily: 'Menlo, Consolas, monospace' },
       },
       tooltip: {
         trigger: 'axis',
-        backgroundColor: 'rgba(10, 14, 24, 0.92)',
+        backgroundColor: 'rgba(20, 20, 26, 0.92)',
         borderColor: 'rgba(148, 163, 184, 0.2)',
         padding: [8, 10],
         textStyle: { color: '#e2e8f0', fontSize: 11 },
@@ -296,7 +284,7 @@ function renderChart(c: ChartDef) {
         type: 'time',
         axisLabel: {
           color: 'rgba(148, 163, 184, 0.8)',
-          fontFamily: 'IBM Plex Mono, Menlo, monospace',
+          fontFamily: 'Menlo, Consolas, monospace',
           fontSize: 10,
           hideOverlap: true,
         },
@@ -310,7 +298,7 @@ function renderChart(c: ChartDef) {
         splitNumber: 2,
         axisLabel: {
           color: 'rgba(148, 163, 184, 0.8)',
-          fontFamily: 'IBM Plex Mono, Menlo, monospace',
+          fontFamily: 'Menlo, Consolas, monospace',
           fontSize: 10,
           formatter: (v: number) => (c.bytes ? bytesFmt(v) : v),
         },
@@ -422,19 +410,12 @@ defineExpose({ refresh });
 </script>
 
 <style scoped>
-/* ---- 顶条 ---- */
-.mp-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-.live-bar {
+/* ---- 活体指示条 ---- */
+.mp-livebar {
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-bottom: 12px;
   color: var(--td-text-color-placeholder);
   font-size: 12px;
 }
@@ -449,22 +430,75 @@ defineExpose({ refresh });
   0%, 100% { opacity: 1; }
   50% { opacity: 0.3; }
 }
-.live-sub {
-  margin-left: 4px;
+
+/* ---- 快照瓦片 ---- */
+.mp-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 18px 28px;
+}
+.mp-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mp-tile-k {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+}
+.mp-tile-v {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--td-text-color-primary);
+}
+.mp-tile-u {
+  font-size: 12px;
+  font-weight: 500;
+  margin-left: 2px;
+  opacity: 0.55;
+}
+.mp-tile-track {
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--td-bg-color-component, rgba(148, 163, 184, 0.15));
+  margin-top: 2px;
+}
+.mp-tile-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.6s ease;
+  background: var(--td-brand-color);
+}
+.mp-tile-fill.lv-2 { background: var(--td-warning-color); }
+.mp-tile-fill.lv-3 { background: var(--td-error-color); }
+.mp-tile-nobar {
+  height: 5px;
+  margin-top: 2px;
+}
+.mp-detail {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--td-component-stroke, rgba(148, 163, 184, 0.15));
+  font-size: 12px;
 }
 
+/* ---- 区间切换 pills（趋势卡右上） ---- */
 .range-pills {
   display: inline-flex;
+  align-items: center;
   gap: 4px;
 }
 .range-pill {
-  padding: 2px 11px;
+  padding: 1px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--td-component-stroke, rgba(148, 163, 184, 0.35));
   background: transparent;
   color: var(--td-text-color-secondary);
   font-size: 11px;
-  letter-spacing: 0.08em;
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -481,105 +515,16 @@ defineExpose({ refresh });
   opacity: 0.4;
   cursor: not-allowed;
 }
-
-/* ---- Hero 快照 ---- */
-.mp-hero {
-  border-radius: 10px;
-  padding: 18px 22px 14px;
-  margin-bottom: 14px;
-}
-.mp-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 18px 26px;
-}
-.mp-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.mp-tile-k {
+.mp-step {
   font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--td-text-color-secondary);
-}
-:root[theme-mode='dark'] .mp-tile-k {
-  color: var(--ctf-cyan, #06b6d4);
-  opacity: 0.85;
-}
-.mp-tile-v {
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-  color: var(--td-text-color-primary);
-}
-:root[theme-mode='dark'] .mp-tile-v {
-  text-shadow: 0 0 10px currentColor;
-  opacity: 0.95;
-}
-.mp-tile-u {
-  font-size: 12px;
-  font-weight: 600;
-  margin-left: 2px;
-  opacity: 0.55;
-}
-.mp-tile-track {
-  height: 5px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: rgba(148, 163, 184, 0.18);
-  margin-top: 2px;
-}
-.mp-tile-fill {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  transition: width 0.6s ease;
-  background: linear-gradient(90deg, #06b6d4, #3b82f6);
-}
-.mp-tile-fill.lv-2 { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
-.mp-tile-fill.lv-3 { background: linear-gradient(90deg, #e11d48, #f43f5e); }
-.mp-tile-nobar {
-  height: 5px;
-  margin-top: 2px;
-}
-.mp-detail {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(148, 163, 184, 0.12);
-  font-size: 12px;
-  letter-spacing: 0.02em;
+  margin-left: 6px;
 }
 
-/* ---- 趋势大面板 ---- */
-.mp-trend {
-  border-radius: 10px;
-  padding: 18px 22px 20px;
-}
-.mp-trend-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 14px;
-}
-.mp-trend-title {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-}
-.mp-trend-sub {
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  color: var(--td-text-color-placeholder);
-}
+/* ---- 图表网格 ---- */
 .mp-chart-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px 28px;
+  gap: 18px 28px;
 }
 @media (max-width: 900px) {
   .mp-chart-grid {
@@ -593,19 +538,12 @@ defineExpose({ refresh });
   margin-bottom: 2px;
 }
 .mp-chart-label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--td-text-color-secondary);
-}
-:root[theme-mode='dark'] .mp-chart-label {
-  color: var(--ctf-cyan, #06b6d4);
-  opacity: 0.8;
 }
 .mp-chart-unit {
   font-size: 10px;
-  letter-spacing: 0.1em;
 }
 .mp-chart-body {
   height: 168px;
@@ -614,12 +552,5 @@ defineExpose({ refresh });
   text-align: center;
   padding: 30px 0;
   font-size: 12px;
-}
-
-/* ---- 日志 ---- */
-.mp-log {
-  border-radius: 10px;
-  padding: 18px 22px;
-  margin-top: 14px;
 }
 </style>
