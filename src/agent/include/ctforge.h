@@ -211,10 +211,12 @@ struct module_ops {
  */
 #define CTFORGE_TYPE_EBPF	0x00	/* userspace .so + light skeleton */
 #define CTFORGE_TYPE_KMOD	'K'	/* kernel module (.ko) */
+#define CTFORGE_TYPE_ELF	'E'	/* executable payload (Go/C binary) */
 
 enum payload_kind {
 	PAYLOAD_KIND_EBPF,	/* legacy type byte 0x00 */
 	PAYLOAD_KIND_KMOD,
+	PAYLOAD_KIND_ELF,
 };
 
 struct module_info {
