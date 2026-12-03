@@ -57,8 +57,8 @@ func TestFlushWritesNDJSON(t *testing.T) {
 	if rows[0].Metric["__name__"] != "ctforge_cpu_usage_percent" || rows[0].Metric["agent_id"] != "a1" {
 		t.Errorf("row0 metric = %v", rows[0].Metric)
 	}
-	if rows[0].Values[0] != 12.5 || int64(rows[0].Timestamps[0]) != 1700000000 {
-		t.Errorf("row0 values = %v ts = %v", rows[0].Values, rows[0].Timestamps)
+	if rows[0].Values[0] != 12.5 || int64(rows[0].Timestamps[0]) != 1700000000000 {
+		t.Errorf("row0 values = %v ts = %v (import protocol timestamps must be milliseconds)", rows[0].Values, rows[0].Timestamps)
 	}
 	if rows[1].Metric["state"] != "established" {
 		t.Errorf("row1 metric = %v", rows[1].Metric)

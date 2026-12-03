@@ -147,7 +147,7 @@ func (w *Writer) flush(lines []Line) {
 			Metric     map[string]string `json:"metric"`
 			Values     []float64         `json:"values"`
 			Timestamps []float64         `json:"timestamps"`
-		}{metric, []float64{l.Value}, []float64{float64(l.TS)}}
+		}{metric, []float64{l.Value}, []float64{float64(l.TS) * 1000}} // import 协议时间戳为毫秒（查询协议才是秒）
 		if err := enc.Encode(row); err != nil {
 			continue
 		}
