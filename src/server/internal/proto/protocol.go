@@ -155,21 +155,26 @@ type DiscoverPayload struct {
 }
 
 type MetricsPayload struct {
-	Timestamp   int64   `json:"timestamp"`
-	UptimeSec   uint64  `json:"uptime_sec"`
-	CPUPercent  float64 `json:"cpu_percent"`
-	Load1       float64 `json:"load1"`
-	Load5       float64 `json:"load5"`
-	Load15      float64 `json:"load15"`
-	MemTotalKB  uint64  `json:"mem_total_kb"`
-	MemUsedKB   uint64  `json:"mem_used_kb"`
-	MemPercent  float64 `json:"mem_percent"`
-	SwapTotalKB uint64  `json:"swap_total_kb"`
-	SwapUsedKB  uint64  `json:"swap_used_kb"`
-	DiskTotalKB uint64  `json:"disk_total_kb"`
-	DiskUsedKB  uint64  `json:"disk_used_kb"`
-	DiskPercent float64 `json:"disk_percent"`
-	Procs       int     `json:"procs"`
+	Timestamp      int64   `json:"timestamp"`
+	UptimeSec      uint64  `json:"uptime_sec"`
+	CPUPercent     float64 `json:"cpu_percent"`
+	CPUStealPct    float64 `json:"cpu_steal_percent,omitempty"` // 虚机被宿主偷走的时间占比
+	Load1          float64 `json:"load1"`
+	Load5          float64 `json:"load5"`
+	Load15         float64 `json:"load15"`
+	MemTotalKB     uint64  `json:"mem_total_kb"`
+	MemUsedKB      uint64  `json:"mem_used_kb"`
+	MemPercent     float64 `json:"mem_percent"`
+	MemAvailableKB uint64  `json:"mem_available_kb,omitempty"` // 可用内存（权威值）
+	MemCachedKB    uint64  `json:"mem_cached_kb,omitempty"`
+	MemBuffersKB   uint64  `json:"mem_buffers_kb,omitempty"`
+	SwapTotalKB    uint64  `json:"swap_total_kb"`
+	SwapUsedKB     uint64  `json:"swap_used_kb"`
+	SwapPercent    float64 `json:"swap_percent,omitempty"` // swap 使用率（内存压力领先指标）
+	DiskTotalKB    uint64  `json:"disk_total_kb"`
+	DiskUsedKB     uint64  `json:"disk_used_kb"`
+	DiskPercent    float64 `json:"disk_percent"`
+	Procs          int     `json:"procs"`
 }
 
 type HeartbeatPayload struct {
