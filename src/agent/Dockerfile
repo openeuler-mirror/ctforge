@@ -54,6 +54,7 @@ COPY src/agent/ctforged/        ./src/agent/ctforged/
 COPY src/agent/ctforgectl/      ./src/agent/ctforgectl/
 COPY src/agent/ctforge-signer/  ./src/agent/ctforge-signer/
 COPY src/agent/payload-ebpf/    ./src/agent/payload-ebpf/
+COPY src/agent/payload-elf/     ./src/agent/payload-elf/
 
 # 全量构建链：
 #   vendored libbpf 头 → /usr/include/bpf/（与 patched libbpf.a 同源配套）
