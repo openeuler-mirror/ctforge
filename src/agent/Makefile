@@ -60,12 +60,14 @@ install: all
 	# build-host tool and is never installed to target hosts
 	install -m 644 ctforged/ctforged.service $(DESTDIR)/etc/systemd/system/ctforged.service
 	make -C payload-ebpf install DESTDIR=${DESTDIR}
+	make -C payload-elf install DESTDIR=${DESTDIR}
 	make -C payload-kmod install DESTDIR=${DESTDIR}
 	@echo "-> Install CTForge success"
 
 PHONY += uninstall
 uninstall:
 	make -C payload-ebpf uninstall DESTDIR=${DESTDIR}
+	make -C payload-elf uninstall DESTDIR=${DESTDIR}
 	make -C payload-kmod uninstall DESTDIR=${DESTDIR}
 	[ -f $(DESTDIR)/etc/ctforge/ctforge.cfg ]             && rm -f $(DESTDIR)/etc/ctforge/ctforge.cfg             || :
 	[ -f $(DESTDIR)/usr/sbin/ctforged ]                   && rm -f $(DESTDIR)/usr/sbin/ctforged                   || :
