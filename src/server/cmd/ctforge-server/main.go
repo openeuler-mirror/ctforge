@@ -306,7 +306,7 @@ func main() {
 	// SSH 跳板机（JumpServer）：复用 web 账户 + agentconn 终端通道
 	var sshGW *sshgateway.Server
 	if *sshPort != "" {
-		sshGW = sshgateway.New(st, authMgr, agentSrv)
+		sshGW = sshgateway.New(st, authMgr, agentSrv, permsMgr)
 		if err := sshGW.Start(*sshPort, *dataDir+"/ssh_host_rsa_key"); err != nil {
 			log.Printf("[main] ssh gateway disabled: %v", err)
 			sshGW = nil

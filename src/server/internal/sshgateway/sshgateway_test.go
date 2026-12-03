@@ -2,9 +2,12 @@ package sshgateway
 
 import (
 	"io"
+	"path/filepath"
 	"testing"
 	"time"
 
+	"ctforge/server/internal/auth"
+	"ctforge/server/internal/perms"
 	"ctforge/server/internal/store"
 )
 
@@ -235,5 +238,102 @@ func TestPaginateAgentsFallsBackOnExactBoundary(t *testing.T) {
 	got, page, totalPages = paginateAgents(mk(45), 2, 20)
 	if page != 2 || totalPages != 3 || len(got) != 5 {
 		t.Fatalf("45 台第 3 页错误: page=%d totalPages=%d len=%d", page, totalPages, len(got))
+	}
+}
+
+// TestSSHGatewayHostListScopedToGrants 跳板机主机列表必须按机器级授权过滤。
+// 此前网关认证通过即列出全部在线主机且连接不做任何权限校验——无任何授权
+// 的账户经 :2222 也能看到并打开所有主机终端，而网页终端入口按
+// requirePerm(PermTerminal, agentID) 机器级校验。列表必须与网页同口径。
+func TestSSHGatewayHostListScopedToGrants(t *testing.T) {
+	authMgr, err := auth.NewManager(filepath.Join(t.TempDir(), "auth.json"))
+	if err != nil {
+		t.Fatalf("auth.NewManager: %v", err)
+	}
+	// auth.NewManager 自动创建 admin（RoleAdmin），无需显式建
+	if err := authMgr.CreateAccount("scoped-op", "passwd123", auth.RoleOperator, "", ""); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	permsMgr, err := perms.NewManager(filepath.Join(t.TempDir(), "perms.json"))
+	if err != nil {
+		t.Fatalf("perms.NewManager: %v", err)
+	}
+	// 仅授权 hostA 的终端权限
+	if err := permsMgr.UpsertGrant(&perms.Grant{
+		Username:    "scoped-op",
+		Permissions: []string{perms.PermTerminal},
+		Scope:       perms.MachineScope{Agents: []string{"hostA"}},
+	}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	st := store.New(t.TempDir())
+	st.Register(&store.Agent{AgentID: "hostA", Hostname: "hostA", IP: "10.0.0.1", Online: true, Approval: "approved"})
+	st.Register(&store.Agent{AgentID: "hostB", Hostname: "hostB", IP: "10.0.0.2", Online: true, Approval: "approved"})
+
+	ids := func(agents []*store.Agent) []string {
+		var out []string
+		for _, a := range agents {
+			out = append(out, a.AgentID)
+		}
+		return out
+	}
+
+	// 受限用户：主机列表只含授权主机（越权主机不可见）
+	gw := New(st, authMgr, nil, permsMgr)
+	got := ids(gw.onlineAgentsFor("scoped-op", auth.RoleOperator))
+	if len(got) != 1 || got[0] != "hostA" {
+		t.Fatalf("scoped-op 的主机列表应只含授权主机 hostA，实际: %v", got)
+	}
+	// admin：不受限
+	got = ids(gw.onlineAgentsFor("admin", auth.RoleAdmin))
+	if len(got) != 2 {
+		t.Fatalf("admin 的主机列表应含全部在线主机，实际: %v", got)
+	}
+	// perms 未接入（nil）：保持旧的全放行行为
+	gwNoPerms := New(st, authMgr, nil, nil)
+	if got = ids(gwNoPerms.onlineAgentsFor("scoped-op", auth.RoleOperator)); len(got) != 2 {
+		t.Fatalf("未接入权限系统时应保持全放行，实际: %v", got)
+	}
+}
+
+// TestSSHGatewayCanTerminalMatrix canTerminal 与网页 hasPerm(PermTerminal)
+// 同口径：admin 全权；显式授权用户严格机器级；无授权用户 L2 默认拒绝。
+func TestSSHGatewayCanTerminalMatrix(t *testing.T) {
+	authMgr, err := auth.NewManager(filepath.Join(t.TempDir(), "auth.json"))
+	if err != nil {
+		t.Fatalf("auth.NewManager: %v", err)
+	}
+	if err := authMgr.CreateAccount("nogrants", "passwd123", auth.RoleOperator, "", ""); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	permsMgr, err := perms.NewManager(filepath.Join(t.TempDir(), "perms.json"))
+	if err != nil {
+		t.Fatalf("perms.NewManager: %v", err)
+	}
+	if err := permsMgr.UpsertGrant(&perms.Grant{
+		Username:    "scoped-op",
+		Permissions: []string{perms.PermTerminal},
+		Scope:       perms.MachineScope{Agents: []string{"hostA"}},
+	}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	st := store.New(t.TempDir())
+	gw := New(st, authMgr, nil, permsMgr)
+
+	if !gw.canTerminal("scoped-op", auth.RoleOperator, "hostA") {
+		t.Fatal("授权范围内主机 canTerminal 应为 true")
+	}
+	if gw.canTerminal("scoped-op", auth.RoleOperator, "hostB") {
+		t.Fatal("授权范围外主机 canTerminal 应为 false")
+	}
+	if !gw.canTerminal("admin", auth.RoleAdmin, "hostB") {
+		t.Fatal("admin canTerminal 应为 true")
+	}
+	if gw.canTerminal("nogrants", auth.RoleOperator, "hostA") {
+		t.Fatal("无授权用户的 PermTerminal 应默认拒绝（L2）")
+	}
+	gwNoPerms := New(st, authMgr, nil, nil)
+	if !gwNoPerms.canTerminal("nogrants", auth.RoleOperator, "hostA") {
+		t.Fatal("未接入权限系统时应保持全放行")
 	}
 }
