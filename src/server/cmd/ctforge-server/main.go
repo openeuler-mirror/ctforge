@@ -64,8 +64,9 @@ func main() {
 
 	// 时序库旁路（VictoriaMetrics）：非致命组件——不可达只告警不退出，
 	// 队列丢弃的样本 30s 后由下一轮上报自愈。
+	var tsdbW *tsdb.Writer
 	if *vmURL != "" {
-		tsdbW := tsdb.NewWriter(*vmURL)
+		tsdbW = tsdb.NewWriter(*vmURL)
 		tsdbW.Start()
 		defer tsdbW.Stop()
 		if err := tsdbW.Ping(); err != nil {
@@ -295,6 +296,7 @@ func main() {
 		AI: aiAnalyzer, AICfgPath: aiCfgPath,
 		DataDir:  *dataDir,
 		Settings: settings,
+		TSDb:     tsdbW,
 	})
 
 	go func() {
