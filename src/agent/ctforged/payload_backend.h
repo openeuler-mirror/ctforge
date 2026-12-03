@@ -45,6 +45,12 @@ struct payload_backend {
 	 */
 	json_object *(*dispatch)(struct module_info *mi, int argc,
 				 char **argv);
+
+	/* Optional: add backend-specific live state fields to one
+	 * lsmod entry (MOD_OBJ). Called under module_list_lock; may
+	 * be NULL (nothing to add).
+	 */
+	void (*status)(struct module_info *mi, json_object *mod_obj);
 };
 
 extern const struct payload_backend ebpf_backend;

@@ -970,6 +970,34 @@ static json_object *elf_dispatch(struct module_info *mi, int argc,
 	return res;
 }
 
+/*
+ * elf_status - lsmod live-state fields for an elf module: the
+ * child pid, how long it has been up, and whether it already
+ * exited (a crashed child stays listed until rmmod collects it,
+ * and the exit state is what tells the two apart).
+ *
+ * Snapshot under the rpc lock: the reader flips exited and
+ * records started_at concurrently.
+ */
+static void elf_status(struct module_info *mi, json_object *mod_obj)
+{
+	struct payload_elf_proc *ctx = mi->elf;
+
+	if (!ctx)
+		return;
+	pthread_mutex_lock(&ctx->rpc_lock);
+	json_object_object_add(mod_obj, "pid",
+			       json_object_new_int((int)ctx->pid));
+	json_object_object_add(mod_obj, "uptime_sec",
+			       json_object_new_int64(
+				       (int64_t)(time(NULL) -
+						 ctx->started_at)));
+	json_object_object_add(mod_obj, "exited",
+			       json_object_new_boolean(ctx->exited ?
+						       true : false));
+	pthread_mutex_unlock(&ctx->rpc_lock);
+}
+
 const struct payload_backend elf_backend = {
 	.kind = PAYLOAD_KIND_ELF,
 	.file_suffix = ".elf.xz",
@@ -977,4 +1005,5 @@ const struct payload_backend elf_backend = {
 	.load = elf_load,
 	.unload = elf_unload,
 	.dispatch = elf_dispatch,
+	.status = elf_status,
 };
