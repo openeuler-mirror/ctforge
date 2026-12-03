@@ -14,6 +14,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 )
@@ -48,6 +49,10 @@ type notification struct {
 
 var stdoutMu sync.Mutex
 
+// stdoutW is the notification/reply sink; production always uses
+// the real stdout pipe, tests intercept the stream here.
+var stdoutW io.Writer = os.Stdout
+
 // writeLine marshals v and appends the newline the daemon's line
 // reader needs; a broken pipe means the daemon is gone and the
 // child should exit rather than spin on failed writes.
@@ -58,7 +63,7 @@ func writeLine(v interface{}) error {
 	}
 	stdoutMu.Lock()
 	defer stdoutMu.Unlock()
-	_, err = fmt.Fprintf(os.Stdout, "%s\n", b)
+	_, err = fmt.Fprintf(stdoutW, "%s\n", b)
 	return err
 }
 
