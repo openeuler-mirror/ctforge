@@ -64,6 +64,12 @@ func (e *Engine) check() {
 
 		// ---- 离线检测 ----
 		if !a.Online {
+			// 离线打断资源阈值的连续命中：streak 若跨离线期冻结，重连首轮
+			// （读的还是离线前的陈旧 LastMetric）会直接达标告警，
+			// 连续 rounds 轮的防毛刺语义在闪断场景完全失效。
+			e.miss(a.AgentID, "high_cpu")
+			e.miss(a.AgentID, "high_mem")
+			e.miss(a.AgentID, "high_disk")
 			// 从未在线过（刚批准还没连上）跳过
 			if a.LastSeen.IsZero() {
 				continue
