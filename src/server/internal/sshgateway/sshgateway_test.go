@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ctforge/server/internal/auth"
+	"ctforge/server/internal/httpapi"
 	"ctforge/server/internal/perms"
 	"ctforge/server/internal/store"
 )
@@ -335,5 +336,54 @@ func TestSSHGatewayCanTerminalMatrix(t *testing.T) {
 	gwNoPerms := New(st, authMgr, nil, nil)
 	if !gwNoPerms.canTerminal("nogrants", auth.RoleOperator, "hostA") {
 		t.Fatal("未接入权限系统时应保持全放行")
+	}
+}
+
+// fakeTermConn 满足 httpapi.agentTermConn 接口的最小替身（不触网）。
+type fakeTermConn struct{ id string }
+
+func (f *fakeTermConn) SendNoWait(msgType, sessionID string, payload any) error { return nil }
+func (f *fakeTermConn) CloseTerm(sessionID string)                              {}
+func (f *fakeTermConn) AgentID() string                                         { return f.id }
+
+// TestResumeSuspendedExactOwnerMatch 恢复挂起会话的 owner 匹配必须精确：
+// 此前的"后缀==用户名"+EqualFold 匹配——用户名允许含冒号（CreateAccount
+// 只校验长度）且大小写敏感（accounts map key）——用户 bob 能匹配
+// ssh:alice:bob / sess:BOB 的挂起会话，直接接管他人存活终端。
+// 同文件 listSuspendedUnified / deleteSuspended 一直是精确匹配。
+func TestResumeSuspendedExactOwnerMatch(t *testing.T) {
+	reg := httpapi.GetTermRegistry()
+
+	add := func(id, owner string) {
+		reg.Add(httpapi.NewTermSessionForSuspend(id, "a1", owner, "", &fakeTermConn{id: "a1"}, nil))
+	}
+	remove := func(id string) { reg.Remove(id) }
+
+	// 冒号用户与大小写变体的挂起会话（受害者的会话）
+	add("t-ssh-alicebob", "ssh:alice:bob")
+	add("t-sess-BOB", "sess:BOB")
+	defer func() {
+		remove("t-ssh-alicebob")
+		remove("t-sess-BOB")
+	}()
+
+	s := &Server{}
+	// 攻击者 bob：两种受害会话都不得命中
+	sess := &Session{user: "bob"}
+	if got := s.resumeSuspended(sess, "t-ssh-alicebob", ""); got != "" {
+		t.Fatalf("bob 不应能恢复 ssh:alice:bob 的会话（后缀匹配越权），命中 %q", got)
+	}
+	if got := s.resumeSuspended(sess, "t-sess-BOB", ""); got != "" {
+		t.Fatalf("bob 不应能恢复 sess:BOB 的会话（大小写越权），命中 %q", got)
+	}
+
+	// 真正的属主：精确三形态可恢复
+	ownerSess := &Session{user: "alice:bob"}
+	if got := s.resumeSuspended(ownerSess, "t-ssh-alicebob", ""); got != "t-ssh-alicebob" {
+		t.Fatalf("属主 alice:bob 应能恢复自己的会话，实际 %q", got)
+	}
+	bobUpper := &Session{user: "BOB"}
+	if got := s.resumeSuspended(bobUpper, "t-sess-BOB", ""); got != "t-sess-BOB" {
+		t.Fatalf("属主 BOB 应能恢复自己的网页会话，实际 %q", got)
 	}
 }
