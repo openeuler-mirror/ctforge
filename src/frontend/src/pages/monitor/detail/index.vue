@@ -66,6 +66,7 @@
         <ServicesPanel v-else-if="view === 'services'" :agent-id="query.agent" />
         <PackagesPanel v-else-if="view === 'packages'" :agent-id="query.agent" />
         <DockerPanel v-else-if="view === 'docker'" :agent-id="query.agent" />
+        <LibvirtPanel v-else-if="view === 'libvirt'" :agent-id="query.agent" />
         <PortFwdPanel v-else-if="view === 'portfwd'" :agent-id="query.agent" />
         <SysUsersPanel v-else-if="view === 'sysusers'" :agent-id="query.agent" />
         <ExecPanel v-else-if="view === 'exec'" :agent-id="query.agent" />
@@ -105,6 +106,7 @@ import CmdbPanel from './CmdbPanel.vue';
 import ConfigPanel from './ConfigPanel.vue';
 import DiskSmartPanel from './DiskSmartPanel.vue';
 import DockerPanel from './DockerPanel.vue';
+import LibvirtPanel from './LibvirtPanel.vue';
 import ExecPanel from './ExecPanel.vue';
 import HardwarePanel from './HardwarePanel.vue';
 import HostHeader from './HostHeader.vue';
@@ -180,6 +182,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'services', label: '系统服务', desc: 'systemd unit 启停/过滤', icon: 'desktop', perm: 'agent.service' },
       { value: 'packages', label: '软件包更新', desc: '检查更新、升级、更新历史', icon: 'app', perm: 'agent.pkg' },
       { value: 'docker', label: 'Docker', desc: '容器/镜像/Compose/日志', icon: 'layers', perm: 'agent.view' },
+      { value: 'libvirt', label: '虚拟机管理', desc: 'KVM 虚机检测与生命周期管控', icon: 'cloud', perm: 'agent.view' },
       { value: 'portfwd', label: '端口转发', desc: '该主机的转发规则管理', icon: 'link', perm: 'agent.portfwd' },
       { value: 'sysusers', label: '系统账户', desc: '账户列表/改密/锁定解锁', icon: 'user', perm: 'agent.sysuser' },
       { value: 'exec', label: '命令执行', desc: '命令/快捷命令/输出与历史', icon: 'code', perm: 'agent.cmd.exec' },
