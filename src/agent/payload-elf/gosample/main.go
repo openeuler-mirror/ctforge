@@ -40,7 +40,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 )
 
 func main() {
@@ -78,6 +80,18 @@ func main() {
 	// means the stdin loop below is about to run, not that every
 	// subsystem is hot
 	writeNotify("ready", cfg.snapshot())
+
+	// signal parity with the daemon escalation: a child that
+	// missed (or ignored) the shutdown rpc gets SIGTERM next and
+	// SIGKILL after; treat SIGTERM/SIGINT as the same graceful
+	// exit so the escalation never needs its last step for us
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		sig := <-sigCh
+		fmt.Fprintf(os.Stderr, "gosample: received %v, shutting down\n", sig)
+		gracefulExit()
+	}()
 
 	// the listener observes the world: bind the configured
 	// address in the background; a bind failure is fatal - the
