@@ -33,6 +33,7 @@ import (
 	"ctforge/server/internal/sshgateway"
 	"ctforge/server/internal/store"
 	"ctforge/server/internal/tasks"
+	"ctforge/server/internal/tsdb"
 	"ctforge/server/internal/tlscfg"
 )
 
@@ -54,10 +55,24 @@ func main() {
 	dataDir := flag.String("data", envOr("CTF_DATA", "."), "data dir for server_id / tasks / rules")
 	serverName := flag.String("name", envOr("CTF_NAME", ""), "server display name (default hostname)")
 	agentBin := flag.String("agent-bin", envOr("CTF_AGENT_BIN", ""), "path to agent binary served at /download/agent")
+	vmURL := flag.String("tsdb-url", envOr("CTF_TSD_URL", ""), "VictoriaMetrics base url for time series storage (empty = disabled)")
 	flag.Parse()
 
 	st := store.New(*dataDir)
 	agentSrv := agentconn.NewServer(st, *token)
+
+	// 时序库旁路（VictoriaMetrics）：非致命组件——不可达只告警不退出，
+	// 队列丢弃的样本 30s 后由下一轮上报自愈。
+	if *vmURL != "" {
+		tsdbW := tsdb.NewWriter(*vmURL)
+		tsdbW.Start()
+		defer tsdbW.Stop()
+		if err := tsdbW.Ping(); err != nil {
+			log.Printf("[ctforge-server] warning: tsdb not reachable yet (%v); will keep retrying via flush", err)
+		}
+		agentSrv.SetTSDBWriter(tsdbW)
+		log.Printf("[ctforge-server] tsdb writer enabled: %s", *vmURL)
+	}
 
 	authMgr, err := auth.NewManager(*stdAuthFile)
 	if err != nil {

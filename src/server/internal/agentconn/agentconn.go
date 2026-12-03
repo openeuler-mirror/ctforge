@@ -11,6 +11,7 @@ import (
 
 	"ctforge/server/internal/proto"
 	"ctforge/server/internal/store"
+	"ctforge/server/internal/tsdb"
 )
 
 type Server struct {
@@ -35,6 +36,9 @@ type Server struct {
 	OnApprovalChange func() // 批准状态变更回调（用于持久化）
 	OnPFData         func(p *proto.PortForwardDataPayload)
 	OnOnline         func(agentID, hostname, ip string, latency float64)
+
+	// 时序库写入器（main 注入，nil = 未启用时序存储）
+	tsdbW *tsdb.Writer
 }
 
 // SetIdentity 设置服务端身份（批准制握手必需）
@@ -67,6 +71,9 @@ type AgentConn struct {
 func NewServer(st *store.Store, token string) *Server {
 	return &Server{st: st, token: token, sessions: make(map[string]*AgentConn)}
 }
+
+// SetTSDBWriter 注入时序库写入器（main 启动时调用；nil 即不旁路上报）。
+func (s *Server) SetTSDBWriter(w *tsdb.Writer) { s.tsdbW = w }
 
 // peerIP 取连接对端地址（server 视角的来源地址）。与 agent 自报 ip 分开
 // 落库（store.Agent.SourceIP）：部署侧 NAT/docker 网关会把来源改写成一
@@ -412,6 +419,13 @@ func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 		var mt proto.MetricsPayload
 		if err := proto.DecodePayload(m, &mt); err == nil {
 			s.st.UpdateMetrics(ac.AgentID, &mt)
+			if s.tsdbW != nil {
+				hostname := ""
+				if a, ok := s.st.GetAgent(ac.AgentID); ok {
+					hostname = a.Hostname
+				}
+				s.tsdbW.Enqueue(tsdb.Convert(ac.AgentID, hostname, &mt))
+			}
 		}
 	case proto.MsgLog:
 		var lg proto.LogPayload
