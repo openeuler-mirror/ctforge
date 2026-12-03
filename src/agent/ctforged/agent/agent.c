@@ -34,6 +34,10 @@ extern char *ctc_docker_images_json(void);
 extern char *ctc_docker_inspect_json(const char *container_id);
 extern char *ctc_docker_create_json(const char *payload_json);
 extern char *ctc_docker_compose_json(const char *payload_json);
+/* libvirt.c 虚拟机管理 */
+extern char *ctc_libvirt_list_json(void);
+extern char *ctc_libvirt_info_json(const char *domain);
+extern char *ctc_libvirt_action_json(const char *domain, const char *action);
 
 /* tls.c */
 extern int ctc_tls_write(int fd, const void *buf, int n);
@@ -484,6 +488,24 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
         result = ctc_docker_create_json(msg->payload ? msg->payload : "{}");
     } else if (!strcmp(t, MSG_DOCKER_COMPOSE)) {
         result = ctc_docker_compose_json(msg->payload ? msg->payload : "{}");
+    } else if (!strcmp(t, MSG_LIBVIRT_LIST)) {
+        result = ctc_libvirt_list_json();
+    } else if (!strcmp(t, MSG_LIBVIRT_INFO)) {
+        char dom[128] = "";
+        if (msg->payload)
+            ctc_json_get_string(msg->payload, "domain", dom, sizeof(dom));
+        if (dom[0])
+            result = ctc_libvirt_info_json(dom);
+        else
+            result = strdup("{\"ok\":false,\"error\":\"missing domain\"}");
+    } else if (!strcmp(t, MSG_LIBVIRT_ACTION)) {
+        char dom[128] = "", act[32] = "";
+        if (msg->payload &&
+            ctc_json_get_string(msg->payload, "domain", dom, sizeof(dom)) &&
+            ctc_json_get_string(msg->payload, "action", act, sizeof(act)))
+            result = ctc_libvirt_action_json(dom, act);
+        else
+            result = strdup("{\"ok\":false,\"error\":\"bad payload\"}");
     } else if (!strcmp(t, MSG_DOCKER_LOGS)) {
         char cid[128] = "";
         int lines = 200;
