@@ -41,6 +41,9 @@ type Server struct {
 	tsdbW *tsdb.Writer
 }
 
+// TSDb 返回时序库写入/查询器（httpapi 查询转发用；nil = 未启用）。
+func (s *Server) TSDb() *tsdb.Writer { return s.tsdbW }
+
 // SetIdentity 设置服务端身份（批准制握手必需）
 func (s *Server) SetIdentity(id, name, ip string, port int) {
 	s.serverID = id

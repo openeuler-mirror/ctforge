@@ -34,6 +34,7 @@ import (
 	"ctforge/server/internal/proto"
 	"ctforge/server/internal/rules"
 	"ctforge/server/internal/store"
+	"ctforge/server/internal/tsdb"
 	"ctforge/server/internal/tasks"
 )
 
@@ -54,6 +55,7 @@ type Server struct {
 	aiCfgPath string
 	dataDir   string // 运行时数据目录（持久化 deploy_config 等）
 	settings  *store.Settings
+	tsdb      *tsdb.Writer // 时序库（nil = 未启用；监控面板查询转发用）
 }
 
 // Deps 服务端依赖注入
@@ -73,6 +75,7 @@ type Deps struct {
 	Settings  *store.Settings
 	AICfgPath string
 	DataDir   string // 运行时数据目录（持久化 deploy_config.json）
+	TSDb      *tsdb.Writer // 时序库查询器（nil = 未启用）
 }
 
 func New(d Deps) *Server {
@@ -84,6 +87,7 @@ func New(d Deps) *Server {
 		perms: d.Perms, hist: d.Hist, pf: d.PF,
 		ai: d.AI, aiCfgPath: d.AICfgPath,
 		dataDir: d.DataDir, settings: d.Settings,
+		tsdb: d.TSDb,
 	}
 	s.routes()
 	s.loadDeployConfig()
@@ -403,6 +407,8 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 	switch parts[1] {
 	case "metrics":
 		s.handleMetrics(w, r, id)
+	case "tsdb":
+		s.handleTSDb(w, r, id)
 	case "logs":
 		s.handleLogs(w, r, id)
 	case "logs-analyze":

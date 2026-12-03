@@ -1,0 +1,76 @@
+package tsdb
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func TestQueryRangeParsesMatrix(t *testing.T) {
+	// VM 掷回 matrix：两条序列（eth0 按_iface 标签拆组），值混用数字/字符串
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("query") == "" || q.Get("step") == "" || q.Get("start") == "" || q.Get("end") == "" {
+			t.Errorf("missing query params: %v", q)
+		}
+		_, _ = w.Write([]byte(`{
+			"status": "success",
+			"data": {
+				"resultType": "matrix",
+				"result": [
+					{"metric": {"__name__": "ctforge_net_rx_bytes_per_sec", "agent_id": "a1", "iface": "eth0"},
+					 "values": [[1700000000, "1024"], [1700000030, 2048]]},
+					{"metric": {"__name__": "ctforge_temperature_celsius", "agent_id": "a1", "chip": "k10temp", "sensor": "Tctl"},
+					 "values": [[1700000000, 45.5]]}
+				]
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	w := NewWriter(srv.URL)
+	series, err := w.QueryRange(`ctforge_net_rx_bytes_per_sec{agent_id="a1"}`,
+		time.Unix(1700000000, 0), time.Unix(1700000100, 0), 30*time.Second)
+	if err != nil {
+		t.Fatalf("QueryRange: %v", err)
+	}
+	if len(series) != 2 {
+		t.Fatalf("series = %d, want 2", len(series))
+	}
+	if series[0].Name != "eth0" {
+		t.Errorf("series0 name = %q, want eth0", series[0].Name)
+	}
+	if len(series[0].Points) != 2 || series[0].Points[1].T != 1700000030000 {
+		t.Errorf("series0 points = %+v (t 应为毫秒)", series[0].Points)
+	}
+	if series[0].Points[0].V != 1024 {
+		t.Errorf("string-typed value not parsed: %+v", series[0].Points[0])
+	}
+	if series[1].Name != "k10temp/Tctl" {
+		t.Errorf("series1 name = %q, want k10temp/Tctl", series[1].Name)
+	}
+}
+
+func TestQueryRangeDisabled(t *testing.T) {
+	w := NewWriter("")
+	if _, err := w.QueryRange("x", time.Now(), time.Now(), time.Minute); err != ErrDisabled {
+		t.Errorf("disabled query err = %v, want ErrDisabled", err)
+	}
+}
+
+func TestFormatPromStep(t *testing.T) {
+	cases := map[time.Duration]string{
+		30 * time.Second:  "30s",
+		2 * time.Minute:   "2m",
+		8 * time.Minute:   "8m",
+		30 * time.Minute:  "30m",
+		2 * time.Hour:     "2h",
+		90 * time.Second:  "90s",
+	}
+	for d, want := range cases {
+		if got := formatPromStep(d); got != want {
+			t.Errorf("formatPromStep(%v) = %q, want %q", d, got, want)
+		}
+	}
+}

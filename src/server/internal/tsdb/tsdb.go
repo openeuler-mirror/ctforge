@@ -12,6 +12,7 @@ package tsdb
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"sync/atomic"
@@ -45,6 +46,9 @@ const (
 	queueDepth    = 4096 // 待写消息数（每条消息一批行）
 	warnEveryMs   = 30_000
 )
+
+// ErrDisabled 未配置 TSDB 地址时的查询哨兵（面板层据此提示「时序库未启用」）。
+var ErrDisabled = errors.New("tsdb disabled")
 
 // NewWriter 创建写入器；url 为空返回禁用态（Start/Enqueue 均 no-op）。
 func NewWriter(url string) *Writer {
