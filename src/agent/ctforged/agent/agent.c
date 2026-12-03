@@ -96,14 +96,16 @@ static void send_heartbeat(int fd, const ctc_metrics *m, const char *local_ip) {
 }
 
 static void send_metrics(int fd, const ctc_metrics *m) {
-    char payload[1024];
-    snprintf(payload, sizeof(payload),
+    /* 基础指标 + 扩展采样一次上报。扩展数组随网卡/磁盘/传感器数量浮动
+     * （上限合计约 10KB），固定 1024 缓冲装不下，改动态分配。 */
+    char base[1280];
+    snprintf(base, sizeof(base),
              "{\"timestamp\":%lld,\"uptime_sec\":%llu,\"cpu_percent\":%.2f,\"cpu_steal_percent\":%.2f,"
              "\"load1\":%.2f,\"load5\":%.2f,\"load15\":%.2f,"
              "\"mem_total_kb\":%llu,\"mem_used_kb\":%llu,\"mem_percent\":%.2f,"
              "\"mem_available_kb\":%llu,\"mem_cached_kb\":%llu,\"mem_buffers_kb\":%llu,"
              "\"swap_total_kb\":%llu,\"swap_used_kb\":%llu,\"swap_percent\":%.2f,"
-             "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f,\"procs\":%d}",
+             "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f,\"procs\":%d",
              now_ms(), (unsigned long long)m->uptime_sec, m->cpu_percent, m->cpu_steal_percent,
              m->load1, m->load5, m->load15,
              (unsigned long long)m->mem_total_kb, (unsigned long long)m->mem_used_kb, m->mem_percent,
@@ -111,7 +113,25 @@ static void send_metrics(int fd, const ctc_metrics *m) {
              (unsigned long long)m->swap_total_kb, (unsigned long long)m->swap_used_kb, m->swap_percent,
              (unsigned long long)m->disk_total_kb, (unsigned long long)m->disk_used_kb, m->disk_percent,
              m->procs);
+
+    char *net = ctc_net_rates_json();
+    char *dio = ctc_disk_io_arr_json();
+    char *tcp = ctc_tcp_states_json();
+    char *tmp = ctc_temps_json();
+
+    size_t cap = strlen(base) + strlen(net) + strlen(dio) + strlen(tcp) + strlen(tmp) + 64;
+    char *payload = malloc(cap);
+    if (!payload) {
+        free(net); free(dio); free(tcp); free(tmp);
+        return;
+    }
+    snprintf(payload, cap,
+             "%s,\"net\":%s,\"disk_io\":%s,\"tcp\":%s,\"temps\":%s}",
+             base, net, dio, tcp, tmp);
     ctc_send_simple(fd, MSG_METRICS, payload);
+
+    free(net); free(dio); free(tcp); free(tmp);
+    free(payload);
 }
 
 /* 尝试连接单个 host，返回 fd 或 -1 */
