@@ -76,6 +76,15 @@
                 {{ row.loaded ? '已加载' : '未加载' }}
               </t-tag>
             </template>
+            <template #kind="{ row }">
+              <t-tag
+                v-if="kindMeta(row.kind)"
+                :theme="kindMeta(row.kind)!.theme"
+                variant="light"
+                size="small"
+              >{{ kindMeta(row.kind)!.label }}</t-tag>
+              <template v-else>-</template>
+            </template>
             <template #desc="{ row }">{{ row.desc || '-' }}</template>
             <template #state="{ row }">
               <!-- kmod：lsmod 的 state 字符串；elf：子进程 pid/运行时长，退出标红 -->
@@ -633,6 +642,7 @@ function onCatalogPageChange(info: { current: number; pageSize: number }): void 
 const catalogColumns: PrimaryTableCol[] = [
   { colKey: 'row-select', type: 'multiple', width: 46 },
   { title: '模块名', colKey: 'name', width: 180, ellipsis: true },
+  { title: '类别', colKey: 'kind', width: 96 },
   { title: '描述', colKey: 'desc', ellipsis: true },
   { title: '状态', colKey: 'loaded', width: 100 },
   { title: '运行状态', colKey: 'state', width: 110, ellipsis: true },
@@ -640,6 +650,19 @@ const catalogColumns: PrimaryTableCol[] = [
   { title: '模块路径', colKey: 'path', ellipsis: true },
   { title: '操作', colKey: 'op', width: 120, fixed: 'right' },
 ];
+
+// payload 类别 → 展示标签与配色（与 agent 侧 backend kind_name 对应；
+// 未知类别显示原文，缺失显示 -）
+const MODULE_KIND_META: Record<string, { label: string; theme: 'primary' | 'warning' | 'success' | 'default' }> = {
+  ebpf: { label: 'eBPF', theme: 'primary' },
+  kmod: { label: '内核模块', theme: 'warning' },
+  elf: { label: 'ELF 可执行', theme: 'success' },
+};
+
+function kindMeta(kind?: string): { label: string; theme: 'primary' | 'warning' | 'success' | 'default' } | null {
+  if (!kind) return null;
+  return MODULE_KIND_META[kind] || { label: kind, theme: 'default' };
+}
 
 // ---------- 事件收集器 ----------
 interface EventsData {
