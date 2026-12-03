@@ -1461,6 +1461,11 @@ watch(tab, (v) => {
 let statusTimer: ReturnType<typeof setInterval> | null = null;
 onMounted(() => {
   loadAgents();
+  // 嵌入详情页时主机已由 agentId 绑定，loadAgents 直接返回，不触发
+  // 任何数据域的首次拉取——页面进来是空的，要等手动点刷新。
+  // 这里补上首次刷新：全局视图 loadAgents 成功路径会自己调
+  // onAgentChange，此处 currentAgent 尚为空、守卫自然跳过，不会重复。
+  if (currentAgent.value) onAgentChange();
   // 版本基准一次获取（服务端内置版本随镜像构建固定，无需轮询）
   getVersions()
     .then((v) => {
