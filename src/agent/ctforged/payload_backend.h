@@ -49,6 +49,7 @@ struct payload_backend {
 
 extern const struct payload_backend ebpf_backend;
 extern const struct payload_backend kmod_backend;
+extern const struct payload_backend elf_backend;
 
 /* NULL-terminated registry of every backend */
 const struct payload_backend *const *payload_backend_all(void);
