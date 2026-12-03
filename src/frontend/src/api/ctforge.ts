@@ -24,8 +24,14 @@ export const ctforgeLsmod = (agentId: string) =>
 export const ctforgeStatus = (agentId: string) =>
   http.post<never, CtforgeStatus>(`/agents/${agentId}/ctforge/status`, undefined, { timeout: CT_TIMEOUT });
 
-export const ctforgeInsmod = (agentId: string, module: string) =>
-  http.post<never, Record<string, unknown>>(`/agents/${agentId}/ctforge/insmod`, { module }, { timeout: CT_TIMEOUT * 2 });
+// insmod 参数（可选）：kmod module-params / elf 子进程 argv，
+// 空格分隔 key=value（服务端封顶 256）
+export const ctforgeInsmod = (agentId: string, module: string, params?: string) =>
+  http.post<never, Record<string, unknown>>(
+    `/agents/${agentId}/ctforge/insmod`,
+    params ? { module, params } : { module },
+    { timeout: CT_TIMEOUT * 2 },
+  );
 
 export const ctforgeRmmod = (agentId: string, module: string) =>
   http.post<never, Record<string, unknown>>(`/agents/${agentId}/ctforge/rmmod`, { module }, { timeout: CT_TIMEOUT * 2 });
