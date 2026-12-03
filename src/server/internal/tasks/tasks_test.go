@@ -1,9 +1,12 @@
 package tasks
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // newTestManager 构造使用临时目录的 Manager（tick/execute 可直接驱动）。
@@ -165,5 +168,45 @@ func TestParseCronRejectsEmptySegments(t *testing.T) {
 	}
 	if _, err := ParseCron("0,30 3 * * *"); err != nil {
 		t.Fatalf("合法多值不应被误拒: %v", err)
+	}
+}
+
+// TestTruncateKeepsRuneBoundary 记录截断必须落在完整 rune 边界：
+// 字节下刀会把中文（3 字节/字）从中间切断——无效字节进 JSON 序列化，
+// 前端拿到 U+FFFD 乱码尾巴。上限内回退到最近边界，只少不坏。
+func TestTruncateKeepsRuneBoundary(t *testing.T) {
+	// 5 个中文＝15 字节，上限 14 落在第 5 字中间
+	long := strings.Repeat("啊", 5)
+	got := truncate(long, 14)
+	if !utf8.ValidString(got) {
+		t.Fatalf("截断结果含无效 UTF-8 序列: %q", got)
+	}
+	if got != strings.Repeat("啊", 4)+"...(truncated)" {
+		t.Fatalf("应回退到第 4 字后截断，实际 %q", got)
+	}
+	// 恰好边界：不无故丢字
+	got = truncate(long, 15)
+	if got != long {
+		t.Fatalf("边界命中不应截断或丢字，实际 %q", got)
+	}
+	// 短于上限：原样
+	got = truncate("短", 4096)
+	if got != "短" {
+		t.Fatalf("短串应原样返回，实际 %q", got)
+	}
+	// JSON round-trip：截断结果必须能干净编解码
+	for _, n := range []int{1, 2, 3, 4, 13, 14} {
+		s := truncate(long, n)
+		b, err := json.Marshal(map[string]string{"out": s})
+		if err != nil {
+			t.Fatalf("截断结果无法 JSON 序列化（n=%d）: %v", n, err)
+		}
+		var back map[string]string
+		if err := json.Unmarshal(b, &back); err != nil {
+			t.Fatalf("截断结果无法 JSON 反序列化（n=%d）: %v", n, err)
+		}
+		if !utf8.ValidString(back["out"]) {
+			t.Fatalf("JSON 往返后含无效序列（n=%d）: %q", n, back["out"])
+		}
 	}
 }
