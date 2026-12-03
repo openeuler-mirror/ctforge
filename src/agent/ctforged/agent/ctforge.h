@@ -88,6 +88,11 @@
 #define MSG_DOCKER_CREATE   "docker_create"
 #define MSG_DOCKER_COMPOSE  "docker_compose"
 
+/* 虚拟机管理（libvirt：检测/管控/运维目标环境虚机） */
+#define MSG_LIBVIRT_LIST    "libvirt_list"
+#define MSG_LIBVIRT_INFO    "libvirt_info"
+#define MSG_LIBVIRT_ACTION  "libvirt_action"
+
 /* CTForge eBPF 框架桥接消息 */
 #define MSG_CTF_LSMOD       "ctf_lsmod"
 #define MSG_CTF_INSMOD      "ctf_insmod"
@@ -194,6 +199,11 @@ char *ctc_docker_images_json(void);
 char *ctc_docker_inspect_json(const char *container_id);
 char *ctc_docker_create_json(const char *payload_json);
 char *ctc_docker_compose_json(const char *payload_json);
+
+/* 虚拟机管理（libvirt） */
+char *ctc_libvirt_list_json(void);
+char *ctc_libvirt_info_json(const char *domain);
+char *ctc_libvirt_action_json(const char *domain, const char *action);
 
 /* 系统账户管理 */
 char *ctc_sys_user_list_json(void);
