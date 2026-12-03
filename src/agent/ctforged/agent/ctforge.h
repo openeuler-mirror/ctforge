@@ -308,6 +308,8 @@ int ctc_uninstall_request(ctc_config *cfg);
 /* 硬件信息 / 磁盘 IO / 磁盘 SMART（原始数据上报，服务端解析） */
 char *ctc_hardware_json(void);
 char *ctc_disk_io_json(void);
+char *ctc_disk_io_arr_json(void); /* 周期采样：磁盘 IO 裸数组（独立基线，随 metrics 上报） */
+char *ctc_temps_json(void);       /* 周期采样：hwmon 温度（随 metrics 上报） */
 char *ctc_disk_smart_json(void);
 
 /* 登录 / 重启日志（wtmp/btmp/procfs 自研解析） */

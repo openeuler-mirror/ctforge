@@ -307,17 +307,24 @@ char *ctc_hardware_json(void) {
     return out;
 }
 
-/* ---- 磁盘 IO（基于 /proc/diskstats 两次采样差值，与上次调用间隔）---- */
-char *ctc_disk_io_json(void) {
+/* ---- 磁盘 IO（基于 /proc/diskstats 两次采样差值，与上次调用间隔）----
+ * 两个消费方各自独立基线（channel）：按需的硬件面板调用节奏不定，
+ * 周期上报固定 30s——共用基线会互相污染差分窗口。
+ * channel 0 = 按需面板（完整对象 {"timestamp":..,"devices":[..]}）
+ * channel 1 = 周期上报（裸数组 [..]，内嵌进 metrics 消息） */
+static char *disk_io_core(int channel, int bare_array) {
     typedef struct { char name[32]; unsigned long long reads, rmerge, rsect, rtime;
                      unsigned long long writes, wmerge, wsect, wtime, iotime; } DiskStat;
-    static DiskStat prev[64];
-    static int nprev = 0;
-    static time_t prev_time = 0;
+    static DiskStat prev_arr[2][64];
+    static int nprev_arr[2] = {0, 0};
+    static time_t prev_time_arr[2] = {0, 0};
+    DiskStat *prev = prev_arr[channel];
+    int *nprev = &nprev_arr[channel];
+    time_t *prev_time = &prev_time_arr[channel];
 
     DiskStat cur[64]; int ncur = 0;
     FILE *f = fopen("/proc/diskstats", "r");
-    if (!f) return strdup("{\"devices\":[]}");
+    if (!f) return strdup(bare_array ? "[]" : "{\"devices\":[]}");
     char line[512];
     while (fgets(line, sizeof(line), f) && ncur < 64) {
         char name[32] = {0};
@@ -355,21 +362,25 @@ char *ctc_disk_io_json(void) {
     fclose(f);
 
     time_t now = time(NULL);
-    double dt = (prev_time > 0) ? (double)(now - prev_time) : 0;
+    double dt = (*prev_time > 0) ? (double)(now - *prev_time) : 0;
 
     size_t cap = 4096;
     char *out = malloc(cap);
     size_t n = 0;
     struct timespec tsp;
     clock_gettime(CLOCK_REALTIME, &tsp);
-    n += snprintf(out + n, cap - n, "{\"timestamp\":%lld,\"devices\":[",
-                  (long long)tsp.tv_sec * 1000 + tsp.tv_nsec / 1000000);
+    if (bare_array) {
+        n += snprintf(out + n, cap - n, "[");
+    } else {
+        n += snprintf(out + n, cap - n, "{\"timestamp\":%lld,\"devices\":[",
+                      (long long)tsp.tv_sec * 1000 + tsp.tv_nsec / 1000000);
+    }
 
     int first = 1;
     for (int i = 0; i < ncur; i++) {
         double read_kbps = 0, write_kbps = 0, read_iops = 0, write_iops = 0, util = 0;
         if (dt > 0.5) {
-            for (int j = 0; j < nprev; j++) {
+            for (int j = 0; j < *nprev; j++) {
                 if (strcmp(prev[j].name, cur[i].name) != 0) continue;
                 double dr = (double)(cur[i].rsect - prev[j].rsect);
                 double dw = (double)(cur[i].wsect - prev[j].wsect);
@@ -397,11 +408,97 @@ char *ctc_disk_io_json(void) {
         free(e_n);
         first = 0;
     }
-    snprintf(out + n, cap - n, "]}");
+    if (bare_array)
+        snprintf(out + n, cap - n, "]");
+    else
+        snprintf(out + n, cap - n, "]}");
 
     /* 保存本次采样 */
     memcpy(prev, cur, sizeof(DiskStat) * (size_t)ncur);
-    nprev = ncur;
-    prev_time = now;
+    *nprev = ncur;
+    *prev_time = now;
+    return out;
+}
+
+char *ctc_disk_io_json(void) { return disk_io_core(0, 0); }
+char *ctc_disk_io_arr_json(void) { return disk_io_core(1, 1); }
+
+/* ---- 硬件温度（hwmon sysfs 直读，目标机零依赖，无需 lm-sensors） ----
+ * 传感器标识 chip.name + label（label 缺省 tempN）；
+ * 异常值（<=0 或 >150°C）跳过；上限 12 个防 JSON 失控。 */
+char *ctc_temps_json(void) {
+    size_t cap = 4096;
+    char *out = malloc(cap);
+    size_t n = 0;
+    n += snprintf(out + n, cap - n, "[");
+
+    int count = 0;
+    int first = 1;
+    DIR *d = opendir("/sys/class/hwmon");
+    if (!d) {
+        snprintf(out + n, cap - n, "]");
+        return out;
+    }
+    struct dirent *de;
+    while ((de = readdir(d)) && count < 12) {
+        if (de->d_name[0] == '.') continue;
+        char base[256];
+        snprintf(base, sizeof(base), "/sys/class/hwmon/%s", de->d_name);
+
+        char chip[64] = "";
+        char p[300];
+        snprintf(p, sizeof(p), "%s/name", base);
+        FILE *nf = fopen(p, "r");
+        if (nf) {
+            if (fgets(chip, sizeof(chip), nf)) {
+                char *nl = strchr(chip, '\n');
+                if (nl) *nl = 0;
+            }
+            fclose(nf);
+        }
+        if (!chip[0]) continue;
+
+        DIR *td = opendir(base);
+        if (!td) continue;
+        struct dirent *te;
+        while ((te = readdir(td)) && count < 12) {
+            int idx = 0;
+            if (sscanf(te->d_name, "temp%d_input", &idx) != 1 || idx <= 0) continue;
+            snprintf(p, sizeof(p), "%s/temp%d_input", base, idx);
+            FILE *tf = fopen(p, "r");
+            if (!tf) continue;
+            long milli = 0;
+            if (fscanf(tf, "%ld", &milli) != 1) { fclose(tf); continue; }
+            fclose(tf);
+            double c = (double)milli / 1000.0;
+            if (c <= 0 || c > 150) continue; /* 未接线/故障传感器常报 0 或极端值 */
+
+            char label[64] = "";
+            snprintf(p, sizeof(p), "%s/temp%d_label", base, idx);
+            FILE *lf = fopen(p, "r");
+            if (lf) {
+                if (fgets(label, sizeof(label), lf)) {
+                    char *nl = strchr(label, '\n');
+                    if (nl) *nl = 0;
+                }
+                fclose(lf);
+            }
+
+            char *e_chip = hEsc(chip);
+            char *e_label = hEsc(label);
+            if (n < cap)
+                n += snprintf(out + n, cap - n,
+                    "%s{\"name\":\"%s\",\"label\":\"%s\",\"temp_index\":%d,\"celsius\":%.1f}",
+                    first ? "" : ",", e_chip, e_label, idx, c);
+            free(e_chip);
+            free(e_label);
+            first = 0;
+            count++;
+        }
+        closedir(td);
+    }
+    closedir(d);
+    if (n < cap) n += snprintf(out + n, cap - n, "]");
+    else out[cap - 1] = 0;
     return out;
 }
