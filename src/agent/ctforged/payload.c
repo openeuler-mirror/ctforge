@@ -25,7 +25,7 @@ static pthread_mutex_t module_op_lock = PTHREAD_MUTEX_INITIALIZER;
 
 int payload_init(void)
 {
-	char name[NAME_MAX];
+	char line[512];
 	FILE *f;
 	int restored = 0, failed = 0;
 
@@ -37,11 +37,25 @@ int payload_init(void)
 		return 0;
 
 	pr_info("restoring modules from %s", MODULES_LIST_PATH);
-	while (fgets(name, sizeof(name), f)) {
-		name[strcspn(name, "\n")] = '\0';
-		if (name[0] == '\0')
+	while (fgets(line, sizeof(line), f)) {
+		char *name, *params = NULL;
+
+		line[strcspn(line, "\n")] = '\0';
+		if (line[0] == '\0')
 			continue;
-		if (do_one_insmod(name, NULL) == 0) {
+		/* "name[\tparams]": replay the load arguments a module
+		 * was insmod'ed with (kmod module-params, elf child
+		 * argv); a line without a tab restores bare, as before
+		 */
+		name = line;
+		params = strchr(line, '\t');
+		if (params) {
+			*params = '\0';
+			params++;
+			if (!*params)
+				params = NULL;
+		}
+		if (do_one_insmod(name, params) == 0) {
 			restored++;
 		} else {
 			failed++;
@@ -72,8 +86,22 @@ static void modules_list_save(void)
 		pr_err("cannot save module list: %s", strerror(errno));
 		return;
 	}
-	list_for_each_entry(iter, &module_list_head, list)
-		fprintf(f, "%s\n", iter->module_name);
+	list_for_each_entry(iter, &module_list_head, list) {
+		/* one line per module, "name[\tparams]"; a params
+		 * string containing a tab or newline cannot round-trip
+		 * through the line format, so it is dropped from the
+		 * persisted line (the module still restores, without
+		 * arguments). The name gate upstream only allows
+		 * [A-Za-z0-9_-], so only params need the check.
+		 */
+		if (iter->params &&
+		    strcspn(iter->params, "\t\n\r") ==
+			    strlen(iter->params))
+			fprintf(f, "%s\t%s\n", iter->module_name,
+				iter->params);
+		else
+			fprintf(f, "%s\n", iter->module_name);
+	}
 	/* Flush to disk before the rename publishes the list, so a
 	 * crash cannot leave an empty (renamed) file behind
 	 */
@@ -553,6 +581,20 @@ static int do_one_insmod_impl(char *module_name, const char *params)
 		goto err_free;
 	}
 
+	/* retain the load arguments: modules.list replays them at
+	 * daemon restart (kmod module-params, elf child argv)
+	 */
+	if (params && params[0]) {
+		mi->params = strdup(params);
+		if (!mi->params) {
+			pr_err("alloc load params for %s failed",
+			       module_name);
+			probe_be->unload(mi);
+			delete_module(mi);
+			goto err_free;
+		}
+	}
+
 	ret = probe_be->load(s, params);
 	if (ret) {
 		pr_err("module %s backend load failed, ret=%d\n",
@@ -586,6 +628,7 @@ err_free:
 	if (mi->payload_fd != -1)
 		close(mi->payload_fd);
 	free(mi->module_name);
+	free(mi->params);
 	free(mi);
 	free(s);
 	return 1;
@@ -626,6 +669,7 @@ static int do_one_rmmod_impl(char *module_name)
 	collector_unregister(module_name);
 
 	free(mi->module_name);
+	free(mi->params);
 	free(mi);
 	return 0;
 }
