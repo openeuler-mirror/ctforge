@@ -67,11 +67,21 @@ func startListener() error {
 	return nil
 }
 
+// activeConns counts handlers in flight; stats reports it.
+var activeConns atomic.Int64
+
 // handleConn reads newline-terminated lines from one peer and
 // turns each into an event; the cap comes from the live config.
+// The connection itself is an event too - the operator sees a
+// peer arrive in the events stream before it says anything.
 func handleConn(conn net.Conn) {
-	defer conn.Close()
+	defer func() {
+		conn.Close()
+		activeConns.Add(-1)
+	}()
 	remote := conn.RemoteAddr().String()
+	activeConns.Add(1)
+	notifyEvent("conn", map[string]interface{}{"remote": remote})
 
 	sc := bufio.NewScanner(conn)
 	sc.Buffer(make([]byte, 4096), 1024*1024)
