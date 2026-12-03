@@ -3,14 +3,16 @@ export default {
   isSidebarCompact: false,
   showBreadcrumb: false,
   menuAutoCollapsed: false,
-  mode: 'light',
+  // 高端深色默认：TDesign 变量在 :root[theme-mode=dark] 下展开，
+  // pika 同源的深空底（#05050a）+ 冷调青蓝主色
+  mode: 'dark',
   layout: 'side',
   splitMenu: false,
-  sideMode: 'light',
+  sideMode: 'dark',
   isFooterAside: false,
   isSidebarFixed: true,
   isHeaderFixed: true,
   isUseTabsRouter: false,
   showHeader: true,
-  brandTheme: '#0052D9',
+  brandTheme: '#00A9CE',
 };
