@@ -1,13 +1,9 @@
-// ============ CTForge 登录页 · 深空控制台风 ============
-// 场景：深空底 + 30px 网格（径向蒙版淡出）+ 顶部青色光晕 + 双色星云
-// 主体：开放布局（logo/字标直接坐在场景上）+ 玻璃表单卡（HUD 四角）
+// ============ CTForge 登录页 · 亮蓝简洁风（平蓝底 + 中央柔光 + 居中舞台） ============
 
 .login-wrapper {
-  --login-cyan: #06b6d4;
-  --login-cyan-hi: #22d3ee;
-  --login-text-primary: #f1f5f9;
-  --login-text-secondary: rgba(226, 232, 240, 0.85);
-  --login-text-dim: rgba(148, 163, 184, 0.75);
+  --login-text-primary: #ffffff;
+  --login-text-secondary: rgba(222, 238, 255, 0.82);
+  --login-text-dim: rgba(205, 228, 255, 0.72);
 
   height: 100vh;
   display: flex;
@@ -15,63 +11,28 @@
   justify-content: center;
   position: relative;
   overflow: hidden;
-  background-color: #05050a;
+  background-color: #1050e2;
+  background-image:
+    radial-gradient(120% 90% at 50% 38%, rgba(96, 168, 255, 0.38), transparent 68%),
+    linear-gradient(180deg, #1359ee 0%, #1050e2 38%, #1050e2 100%);
 
-  // 网格场景：30px 网格线，中央径向蒙版（越远越淡）
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background-image:
-      linear-gradient(to right, rgba(79, 79, 79, 0.16) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(79, 79, 79, 0.16) 1px, transparent 1px);
-    background-size: 30px 30px;
-    -webkit-mask-image: radial-gradient(70% 60% at 50% 42%, black, transparent 85%);
-    mask-image: radial-gradient(70% 60% at 50% 42%, black, transparent 85%);
-  }
-
-  // 顶部青色光晕（pika 场景同源：1000×300 blur 120）
+  // 精致点阵质感（中央上方，低调不抢戏）
   &::after {
     content: '';
     position: absolute;
-    top: -80px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 1000px;
-    height: 300px;
-    border-radius: 50%;
-    background: rgba(6, 182, 212, 0.18);
-    filter: blur(120px);
+    top: 4%;
+    left: 22%;
+    right: 22%;
+    height: 52%;
     pointer-events: none;
+    background-image: radial-gradient(rgba(235, 246, 255, 0.13) 1px, transparent 1.2px);
+    background-size: 28px 28px;
+    -webkit-mask-image: radial-gradient(72% 62% at 50% 38%, black, transparent 78%);
+    mask-image: radial-gradient(72% 62% at 50% 38%, black, transparent 78%);
   }
 }
 
-// 双色星云：左下紫蓝、右上青（低饱和，衬托主体）
-.login-nebula {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(110px);
-  pointer-events: none;
-
-  &.nebula-l {
-    left: -180px;
-    bottom: -140px;
-    width: 560px;
-    height: 460px;
-    background: rgba(124, 58, 237, 0.12);
-  }
-
-  &.nebula-r {
-    right: -160px;
-    top: -120px;
-    width: 480px;
-    height: 420px;
-    background: rgba(6, 182, 212, 0.1);
-  }
-}
-
-// ============ 居中容器 ============
+// ============ 居中容器（无面板） ============
 
 .login-container {
   width: 400px;
@@ -82,177 +43,199 @@
 .brand-stage {
   display: flex;
   justify-content: center;
-  margin-bottom: 18px;
+  margin-bottom: 20px;
 
   .stage-logo {
-    width: 96px;
+    width: 120px;
     height: auto;
-    filter: drop-shadow(0 0 18px rgba(34, 211, 238, 0.35));
   }
 }
 
 .title-container {
   text-align: center;
 
-  // 字标：CTFORGE 渐变字（青→蓝→紫）+ 等宽小字副题
+  // 品牌一行锁排（logo 上方）：CTForge + 智能安全系统（光心对齐）
   .brand-line {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: center;
-    gap: 12px;
-    margin: 0 0 10px;
+    gap: 14px;
+    margin: 0 0 18px;
     white-space: nowrap;
 
     .title {
-      font-size: 40px;
-      line-height: 1.1;
-      font-weight: 900;
-      font-style: italic;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
+      font-size: 36px;
+      line-height: 1.2;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+      color: var(--login-text-primary);
       margin: 0;
-      background: linear-gradient(100deg, #22d3ee 10%, #3b82f6 55%, #a855f7 95%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      -webkit-text-fill-color: transparent;
+      text-shadow: 0 2px 22px rgba(6, 36, 110, 0.5);
     }
 
     .subtitle {
-      font-size: 13px;
-      font-weight: 500;
-      letter-spacing: 0.32em;
-      text-transform: uppercase;
-      font-family: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
-      color: var(--login-cyan);
+      font-size: 36px;
+      line-height: 1.2;
+      font-weight: 600;
+      letter-spacing: 2px;
+      color: var(--login-text-primary);
+      text-shadow: 0 2px 16px rgba(6, 36, 110, 0.45);
     }
   }
 
-  .brand-sub {
-    margin: 0 0 22px;
-    font-size: 12px;
-    letter-spacing: 0.3em;
-    text-transform: uppercase;
-    font-family: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  .slogan {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 0;
+    font: var(--td-font-body-medium);
     color: var(--login-text-dim);
+    text-shadow: 0 1px 12px rgba(6, 36, 110, 0.4);
+
+    .slogan-dot {
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: rgba(226, 244, 255, 0.7);
+      flex-shrink: 0;
+    }
   }
 }
 
-// ============ 玻璃表单卡（HUD 四角括号） ============
+.item-container {
+  width: 400px;
+  margin-top: var(--td-comp-margin-xxxxl);
 
-.login-form-panel {
-  position: relative;
-  padding: 30px 28px 26px;
-  background: rgba(15, 16, 22, 0.78);
-  border: 1px solid rgba(6, 182, 212, 0.22);
-  box-shadow: 0 0 30px rgba(6, 182, 212, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  &.login-qrcode {
+    .tip-container {
+      margin-bottom: var(--td-comp-margin-l);
+      font: var(--td-font-body-medium);
+      display: flex;
+      align-items: flex-start;
 
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    width: 12px;
-    height: 12px;
-    pointer-events: none;
-    border-color: rgba(6, 182, 212, 0.45);
+      .tip {
+        color: var(--td-text-color-primary);
+        margin-right: var(--td-comp-margin-s);
+      }
+
+      .refresh {
+        display: flex;
+        align-items: center;
+        color: var(--td-brand-color);
+
+        .t-icon {
+          font-size: var(--td-comp-size-xxxs);
+          margin-left: var(--td-comp-margin-xs);
+        }
+
+        &:hover {
+          cursor: pointer;
+        }
+      }
+    }
+
+    .bottom-container {
+      margin-top: 32px;
+    }
   }
-  &::before {
-    top: -1px;
-    left: -1px;
-    border-top: 2px solid;
-    border-left: 2px solid;
+
+  &.login-phone {
+    .bottom-container {
+      margin-top: 66px;
+    }
   }
-  &::after {
-    bottom: -1px;
-    right: -1px;
-    border-bottom: 2px solid;
-    border-right: 2px solid;
+
+  .check-container {
+    display: flex;
+    align-items: center;
+
+    &.remember-pwd {
+      margin-bottom: var(--td-comp-margin-l);
+      justify-content: space-between;
+    }
+
+    span {
+      color: var(--td-brand-color);
+
+      &:hover {
+        cursor: pointer;
+      }
+    }
+  }
+
+  .verification-code {
+    display: flex;
+    align-items: center;
+
+    :deep(.t-form__controls) {
+      width: 100%;
+
+      button {
+        flex-shrink: 0;
+        margin-left: var(--td-comp-margin-l);
+        width: 128px;
+      }
+    }
+  }
+
+  .btn-container {
+    margin-top: var(--td-comp-margin-xxxxl);
   }
 }
 
-// slogan 徽标行：等宽大写 + 青点分隔
-.slogan {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 22px;
+.switch-container {
+  margin-top: var(--td-comp-margin-xxl);
 
-  .slogan-item {
-    font-size: 12px;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    font-family: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
-    color: var(--login-text-secondary);
-    padding: 3px 10px;
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.02);
+  .tip {
+    font: var(--td-font-body-medium);
+    color: var(--td-brand-color);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    margin-right: var(--td-comp-margin-l);
+
+    &:last-child {
+      &::after {
+        display: none;
+      }
+    }
+
+    &::after {
+      content: '';
+      display: block;
+      width: 1px;
+      height: 12px;
+      background: var(--td-component-stroke);
+      margin-left: var(--td-comp-margin-l);
+    }
   }
+}
 
-  .slogan-dot {
-    display: none; // chips 自带描边，不再需要分隔点
+.check-container {
+  font: var(--td-font-body-medium);
+  color: var(--td-text-color-secondary);
+
+  .tip {
+    float: right;
+    font: var(--td-font-body-medium);
+    color: var(--td-brand-color);
   }
 }
 
 .copyright {
+  font: var(--td-font-body-medium);
   position: absolute;
-  bottom: 22px;
-  left: 0;
-  right: 0;
-  text-align: center;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  color: rgba(100, 116, 139, 0.8);
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  color: var(--login-text-dim);
   z-index: 1;
-
-  :deep(a) {
-    color: rgba(148, 163, 184, 0.9);
-    text-decoration: none;
-  }
 }
 
-// ============ 表单元素深空适配 ============
-
-.item-container {
-  .t-input,
-  .t-button {
-    border-radius: 6px;
-  }
-
-  :deep(.t-input) {
-    background: rgba(255, 255, 255, 0.03);
-
-    .t-input__inner {
-      color: var(--login-text-primary);
-    }
-
-    &:hover {
-      border-color: rgba(6, 182, 212, 0.4);
-    }
-
-    &:focus-within {
-      border-color: var(--login-cyan-hi);
-      box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.15);
-    }
-  }
-
-  :deep(.t-form__item) {
-    margin-bottom: 22px;
-  }
-
-  .btn-container :deep(.t-button--theme-primary) {
-    background: linear-gradient(120deg, #0891b2, #0e7490 55%, #1d4ed8);
-    border: none;
-    letter-spacing: 0.28em;
-    font-weight: 600;
-    box-shadow: 0 0 18px rgba(6, 182, 212, 0.28);
-
-    &:hover {
-      background: linear-gradient(120deg, #0ea5b7, #0d80a8 55%, #2563eb);
-      box-shadow: 0 0 26px rgba(34, 211, 238, 0.42);
-    }
+@media screen and (height <= 700px) {
+  .copyright {
+    display: none;
   }
 }
