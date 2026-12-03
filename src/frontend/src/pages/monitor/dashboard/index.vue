@@ -60,9 +60,9 @@
     <!-- 首屏骨架屏：镜像真实布局，避免内容突兀弹入 -->
     <div v-if="firstLoad" class="dash-skeleton">
       <div class="stat-row">
-        <t-card v-for="i in 5" :key="`sk-stat-${i}`" :bordered="false" class="stat-card">
+        <div v-for="i in 5" :key="`sk-stat-${i}`" class="stat-card">
           <t-skeleton :row-col="[{ width: '55%', height: '30px' }, { width: '70%' }]" animation="gradient" />
-        </t-card>
+        </div>
       </div>
       <t-row :gutter="12" style="margin-top: 12px">
         <t-col v-for="i in 4" :key="`sk-res-${i}`" :span="3">
@@ -78,13 +78,19 @@
       </div>
     </div>
 
-    <!-- Row1：统计卡片（5 张等宽；12 栅格无法整除，改用 flex） -->
+    <!-- Row1：统计卡片（StatBlock 风格：幽灵图标 + 等宽大写标签 + 霓虹数字） -->
     <div v-if="!firstLoad && agents.length" class="stat-row">
-      <t-card v-for="c in statCards" :key="c.label" :bordered="false" class="stat-card">
-        <div class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</div>
-        <div class="stat-label">{{ c.label }}</div>
+      <div v-for="c in statCards" :key="c.label" class="stat-card" :class="`tone-${c.tone}`">
+        <div class="stat-ghost"><t-icon :name="c.icon" /></div>
+        <div class="stat-head">
+          <div>
+            <div class="stat-label mono">{{ c.label }}</div>
+            <div class="stat-num" :style="{ color: c.color }">{{ displayValue(c) }}</div>
+          </div>
+          <div class="stat-chip"><t-icon :name="c.icon" /></div>
+        </div>
         <div class="stat-sub dim">{{ c.sub }}</div>
-      </t-card>
+      </div>
     </div>
 
     <!-- 未恢复告警明细：数据已在手，此前统计卡只给计数；行可点进主机详情 -->
@@ -311,7 +317,7 @@ const lastRefreshAbs = computed(() =>
   lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('YYYY-MM-DD HH:mm:ss') : '');
 
 // ---------- 统计卡 ----------
-type StatCard = { label: string; value: number | string; color: string; sub: string };
+type StatCard = { label: string; value: number | string; color: string; sub: string; icon: string; tone: 'cyan' | 'emerald' | 'rose' | 'amber' };
 const statCards = computed<StatCard[]>(() => {
   const o = ov.value || {};
   const online = o.online ?? agents.value.filter((a) => a.online && !a.discovered).length;
@@ -319,11 +325,11 @@ const statCards = computed<StatCard[]>(() => {
   const pending = o.pending ?? agents.value.filter((a) => !!a.discovered).length;
   const avail = o.availability ?? 0;
   return [
-    { label: '主机总数', value: agents.value.length, color: 'var(--td-brand-color)', sub: `已接入 ${agents.value.length - pending} 台` },
-    { label: '在线', value: online, color: '#2BA471', sub: online + offline > 0 ? `占比 ${Math.round((online / (online + offline)) * 100)}%` : '-' },
-    { label: '离线', value: offline, color: '#D9494B', sub: `累计离线 ${o.offline_total || 0} 次` },
-    { label: '未恢复告警', value: alertsOpen.value, color: alertsOpen.value > 0 ? '#D9494B' : '#2BA471', sub: alertsOpen.value > 0 ? '需关注' : '一切正常' },
-    { label: '可用率', value: `${avail}%`, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入' },
+    { label: '主机总数', value: agents.value.length, color: 'var(--td-brand-color)', sub: `已接入 ${agents.value.length - pending} 台`, icon: 'server', tone: 'cyan' },
+    { label: '在线', value: online, color: '#2BA471', sub: online + offline > 0 ? `占比 ${Math.round((online / (online + offline)) * 100)}%` : '-', icon: 'check-circle', tone: 'emerald' },
+    { label: '离线', value: offline, color: '#D9494B', sub: `累计离线 ${o.offline_total || 0} 次`, icon: 'poweroff', tone: 'rose' },
+    { label: '未恢复告警', value: alertsOpen.value, color: alertsOpen.value > 0 ? '#D9494B' : '#2BA471', sub: alertsOpen.value > 0 ? '需关注' : '一切正常', icon: 'error-circle', tone: alertsOpen.value > 0 ? 'rose' : 'emerald' },
+    { label: '可用率', value: `${avail}%`, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入', icon: 'chart-pie', tone: avail >= 99 ? 'emerald' : 'amber' },
   ];
 });
 
@@ -534,15 +540,25 @@ onUnmounted(() => {
   height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
+  animation: health-pulse 2s ease-out infinite;
+}
+@keyframes health-pulse {
+  0% { box-shadow: 0 0 0 0 currentColor; opacity: 1; }
+  70% { box-shadow: 0 0 0 6px transparent; opacity: 0.85; }
+  100% { box-shadow: 0 0 0 0 transparent; opacity: 1; }
+}
+/* 暗色：健康条微光面 + 状态色辉光 */
+:root[theme-mode='dark'] .health-strip {
+  box-shadow: inset 0 0 24px rgba(6, 182, 212, 0.03);
 }
 .health-success { border-left-color: var(--td-success-color); }
-.health-success .health-dot { background: var(--td-success-color); }
+.health-success .health-dot { background: var(--td-success-color); color: var(--td-success-color); }
 .health-success .health-text { color: var(--td-success-color); }
 .health-warning { border-left-color: var(--td-warning-color); }
-.health-warning .health-dot { background: var(--td-warning-color); }
+.health-warning .health-dot { background: var(--td-warning-color); color: var(--td-warning-color); }
 .health-warning .health-text { color: var(--td-warning-color); }
 .health-danger { border-left-color: var(--td-error-color); }
-.health-danger .health-dot { background: var(--td-error-color); }
+.health-danger .health-dot { background: var(--td-error-color); color: var(--td-error-color); }
 .health-danger .health-text { color: var(--td-error-color); }
 .health-text {
   font-size: 13px;
@@ -638,26 +654,99 @@ onUnmounted(() => {
   gap: 12px;
   margin-top: 12px;
 }
+/* StatBlock：色系 tint 描边 + 幽灵图标 + 玻璃面 */
 .stat-row .stat-card {
+  position: relative;
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  padding: 18px 18px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+  transition: border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
 }
-.stat-card :global(.t-card__body) {
-  padding: 14px 18px;
+.stat-row .stat-card:hover {
+  transform: translateY(-2px);
 }
+
+:root[theme-mode='dark'] .stat-row .stat-card {
+  background: rgba(15, 16, 22, 0.7);
+  border-color: rgba(6, 182, 212, 0.18);
+  box-shadow: 0 0 15px rgba(6, 182, 212, 0.04);
+}
+
+/* 色系族：亮色中性 tint，暗色荧光 tint（cyan/emerald/rose/amber） */
+.stat-card.tone-cyan { border-color: rgba(6, 182, 212, 0.35); }
+.stat-card.tone-emerald { border-color: rgba(16, 185, 129, 0.35); }
+.stat-card.tone-rose { border-color: rgba(244, 63, 94, 0.35); }
+.stat-card.tone-amber { border-color: rgba(245, 158, 11, 0.35); }
+:root[theme-mode='dark'] .stat-card.tone-cyan { border-color: rgba(6, 182, 212, 0.3); background: rgba(6, 182, 212, 0.04); }
+:root[theme-mode='dark'] .stat-card.tone-emerald { border-color: rgba(52, 211, 153, 0.3); background: rgba(52, 211, 153, 0.04); }
+:root[theme-mode='dark'] .stat-card.tone-rose { border-color: rgba(251, 113, 133, 0.3); background: rgba(251, 113, 133, 0.04); }
+:root[theme-mode='dark'] .stat-card.tone-amber { border-color: rgba(251, 191, 36, 0.3); background: rgba(251, 191, 36, 0.04); }
+
+/* 幽灵图标：右下角大图标低透明度斜置 */
+.stat-ghost {
+  position: absolute;
+  right: -12px;
+  bottom: -14px;
+  font-size: 88px;
+  opacity: 0.07;
+  transform: rotate(-15deg);
+  pointer-events: none;
+  color: currentColor;
+}
+:root[theme-mode='dark'] .stat-ghost {
+  opacity: 0.1;
+}
+
+.stat-head {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+/* 图标 chip：小方形 tint 面 */
+.stat-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  font-size: 17px;
+}
+.tone-cyan .stat-chip { color: #06b6d4; background: rgba(6, 182, 212, 0.1); }
+.tone-emerald .stat-chip { color: #10b981; background: rgba(16, 185, 129, 0.1); }
+.tone-rose .stat-chip { color: #f43f5e; background: rgba(244, 63, 94, 0.1); }
+.tone-amber .stat-chip { color: #f59e0b; background: rgba(245, 158, 11, 0.1); }
+
 .stat-num {
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 34px;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 36px;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
+  margin-top: 6px;
+}
+/* 暗色霓虹：数字按卡色发光 */
+:root[theme-mode='dark'] .stat-num {
+  text-shadow: 0 0 12px currentColor;
 }
 .stat-label {
-  font-size: 13px;
-  margin-top: 4px;
-  color: var(--td-text-color-primary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--td-text-color-secondary);
 }
 .stat-sub {
-  margin-top: 2px;
+  margin-top: 8px;
 }
 /* 资源卡等高：flex 行拉伸（t-row 不拉伸子项），延迟卡无进度条也齐平 */
 .res-row {
