@@ -195,6 +195,29 @@ export const searchAgents = (keyword = '', limit = 20, onlineOnly = true) =>
   );
 export const getAgent = (id: string) => http.get<never, Agent>(`/agents/${id}`);
 export const getMetrics = (id: string) => http.get<never, MetricPoint[]>(`/agents/${id}/metrics`);
+
+/** 时序库序列点（t=毫秒） */
+export interface TSDbPoint {
+  t: number;
+  v: number;
+}
+
+/** 时序库单序列（name=label 展示名，标量家族为空） */
+export interface TSDbSeries {
+  name: string;
+  points: TSDbPoint[];
+}
+
+/** /agents/{id}/tsdb 响应：按指标家族分组的序列集 */
+export interface TSDbData {
+  range: string;
+  step_sec: number;
+  series: Record<string, TSDbSeries[]>;
+}
+
+/** 主机详情监控面板数据源：VictoriaMetrics 时序（1h~30d 预设区间） */
+export const getTSDb = (id: string, range: string) =>
+  http.get<never, TSDbData>(`/agents/${id}/tsdb?range=${encodeURIComponent(range)}`);
 export const getLogs = (id: string, limit = 200) =>
   http.get<never, LogEntry[]>(`/agents/${id}/logs?limit=${limit}`);
 export const analyzeLogs = (id: string, keyword = '', level = '', limit = 200) =>
