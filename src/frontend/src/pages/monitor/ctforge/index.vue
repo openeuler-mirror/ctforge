@@ -13,15 +13,15 @@
       <template #actions>
         <t-space>
           <t-tag v-if="daemonState" :theme="daemonState === 'running' ? 'success' : 'danger'" variant="light">
-            ctforged {{ daemonState }}
+            CTForge {{ daemonState }}
           </t-tag>
-          <t-button theme="warning" v-if="canDeploy" :loading="deploying" @click="onDeploy">部署 ctforged</t-button>
+          <t-button theme="warning" v-if="canDeploy" :loading="deploying" @click="onDeploy">部署 CTForge</t-button>
         </t-space>
       </template>
 
       <t-alert theme="info" style="margin-bottom: 16px">
         <template #icon><t-icon name="info-circle" /></template>
-        通过 CTForge 代理管理目标主机上的 ctforged 守护进程：模块目录（加载/卸载/详情）、
+        通过 CTForge 代理管理目标主机上的 CTForge 守护进程：模块目录（加载/卸载/详情）、
         实时事件流、限时规则与日志查看。模块详情（配置/状态/事件/日志）仅对已加载模块开放。
       </t-alert>
 
@@ -116,7 +116,7 @@
               >加载</t-link>
             </template>
             <template #empty>
-              <t-empty description="暂无模块，确认主机已部署 ctforged" />
+              <t-empty description="暂无模块，确认主机已部署 CTForge" />
             </template>
           </t-table>
         </t-tab-panel>
@@ -127,7 +127,7 @@
           <t-card
             v-if="statusPhase === 'ok' || statusPhase === 'stale'"
             :bordered="false"
-            title="ctforged 状态"
+            title="CTForge 状态"
             style="margin-bottom: 16px"
           >
             <template #actions>
@@ -152,13 +152,13 @@
               <template #message>
                 <div class="status-error-box">
                   <div>
-                    当前 ctforged <b>{{ ctforgeOutdated.current }}</b> 低于服务端最新
+                    当前 CTForge <b>{{ ctforgeOutdated.current }}</b> 低于服务端最新
                     <b>{{ ctforgeOutdated.latest }}</b>，建议升级后获得新功能与修复。
                   </div>
                   <div class="status-error-hint">
-                    点击下方按钮一键部署服务端内置的最新版本（全家桶：ctforged + ctforgectl + payload）。
+                    点击下方按钮一键部署服务端内置的最新版本（全家桶：CTForge 守护进程 + ctforgectl + payload）。
                     <t-button v-if="canDeploy" size="small" theme="warning" variant="outline" style="margin-left: 8px" :loading="deploying" @click="onDeploy">
-                      部署最新 ctforged
+                      部署最新 CTForge
                     </t-button>
                   </div>
                 </div>
@@ -171,17 +171,17 @@
               <div class="status-error-box">
                 <div>未获取到守护进程状态：{{ statusErrorText }}</div>
                 <div class="status-error-hint">
-                  常见原因：ctforged 未安装 / 版本过旧 / 主机网络异常。
+                  常见原因：CTForge 未安装 / 版本过旧 / 主机网络异常。
                   <t-button size="small" variant="outline" style="margin-left: 8px" @click="refreshStatus">重试</t-button>
                   <t-button v-if="canDeploy" size="small" theme="warning" variant="outline" :loading="deploying" @click="onDeploy">
-                    部署 ctforged
+                    部署 CTForge
                   </t-button>
                 </div>
               </div>
             </template>
           </t-alert>
 
-          <t-card v-else-if="statusPhase === 'loading'" :bordered="false" title="ctforged 状态" style="margin-bottom: 16px">
+          <t-card v-else-if="statusPhase === 'loading'" :bordered="false" title="CTForge 状态" style="margin-bottom: 16px">
             <t-skeleton :row-col="[{ size: 'small' }, { width: '70%' }, { width: '40%' }]" animation="gradient" />
           </t-card>
 
@@ -355,7 +355,7 @@
             <template v-else-if="!metaLoading">
               <t-alert theme="warning" style="margin-bottom: 12px">
                 此模块或该版本二进制未提供配置元数据（meta），暂用子命令模式；
-                部署最新 ctforged 后即可获得可视化配置表单。
+                部署最新 CTForge 后即可获得可视化配置表单。
               </t-alert>
               <raw-cmd-box :agent-id="currentAgent" :module="drawerName" @changed="onMetaChanged" />
             </template>
@@ -804,7 +804,7 @@ async function refreshStatus() {
     // ctforged 业务错误信封（{"code":-1,"msg":...}）与老 agent 白名单拒绝（{error:...}）
     // 统一记为失败原因：status 保留上次成功数据（stale-while-error），由卡片降级呈现
     const em = errObjMsg(res);
-    if (isCtfError(res)) statusErrorText.value = ctfErrMsg(res, 'ctforged 返回错误');
+    if (isCtfError(res)) statusErrorText.value = ctfErrMsg(res, 'CTForge 返回错误');
     else if (em) statusErrorText.value = em;
     else {
       status.value = res;
@@ -851,7 +851,7 @@ async function refreshModules() {
     const errMsg = errObjMsg(showRes);
     if (errMsg) {
       if (errMsg.includes('method not allowed')) {
-        MessagePlugin.warning('目标主机 agent 版本过旧，不支持模块目录查询，仅显示已加载模块；请重新部署 ctforged 升级');
+        MessagePlugin.warning('目标主机 agent 版本过旧，不支持模块目录查询，仅显示已加载模块；请重新部署 CTForge 升级');
       } else {
         MessagePlugin.error(`加载模块目录失败: ${errMsg}`);
       }
@@ -936,9 +936,9 @@ async function refreshEvents() {
     if (myToken !== eventsToken) return;
     if (isCtfError(res)) {
       // stale-while-error：保留上次收集器状态（标签不闪空），仅提示
-      MessagePlugin.error(ctfErrMsg(res, 'ctforged 返回错误'));
+      MessagePlugin.error(ctfErrMsg(res, 'CTForge 返回错误'));
     } else if (errObjMsg(res)) {
-      MessagePlugin.warning(`读取事件收集器失败: ${errObjMsg(res)}（agent 版本过旧时请重新部署 ctforged）`);
+      MessagePlugin.warning(`读取事件收集器失败: ${errObjMsg(res)}（agent 版本过旧时请重新部署 CTForge）`);
     } else {
       const { code: _c, ...rest } = (res || {}) as Record<string, unknown>;
       eventsData.value = rest as EventsData;
@@ -961,7 +961,7 @@ async function refreshTtl() {
     const em = errObjMsg(res);
     if (em) {
       ttlRules.value = [];
-      MessagePlugin.warning(`读取限时规则失败: ${em}（agent 版本过旧时请重新部署 ctforged）`);
+      MessagePlugin.warning(`读取限时规则失败: ${em}（agent 版本过旧时请重新部署 CTForge）`);
       return;
     }
     const obj = (res || {}) as Record<string, unknown>;
@@ -1180,7 +1180,7 @@ async function refreshDump() {
       )}）；可在「配置」页下发子命令，或查看「事件」页`;
     } else if (errObjMsg(res)) {
       dumpData.value = null;
-      dumpError.value = `读取失败: ${errObjMsg(res)}（agent 版本过旧时请重新部署 ctforged）`;
+      dumpError.value = `读取失败: ${errObjMsg(res)}（agent 版本过旧时请重新部署 CTForge）`;
     } else {
       const { code: _c, msg: _m, ...rest } = (res || {}) as Record<string, unknown>;
       const hasContent = Object.keys(rest).length > 0;
@@ -1257,7 +1257,7 @@ async function onTtlApply() {
     const params = `apply ${ttlForm.seconds} ${applyCmd} -- ${revertCmd}`;
     const res = await ctforgeTtl(currentAgent.value, params);
     if (isCtfError(res)) {
-      MessagePlugin.error(`下发失败: ${ctfErrMsg(res, 'ctforged 返回错误')}`);
+      MessagePlugin.error(`下发失败: ${ctfErrMsg(res, 'CTForge 返回错误')}`);
     } else {
       MessagePlugin.success(`限时规则已下发（id=${(res as { id?: number })?.id ?? '?'}，到期自动回滚）`);
     }
@@ -1285,7 +1285,7 @@ async function doTtlCancel(id: string) {
   try {
     const res = await ctforgeTtl(currentAgent.value, `cancel ${id}`);
     if (isCtfError(res)) {
-      MessagePlugin.error(`取消失败: ${ctfErrMsg(res, 'ctforged 返回错误')}`);
+      MessagePlugin.error(`取消失败: ${ctfErrMsg(res, 'CTForge 返回错误')}`);
     } else {
       MessagePlugin.success(`已取消规则 ${id}（当前生效状态保持）`);
     }
@@ -1360,8 +1360,8 @@ async function batchRun(names: string[], fn: (n: string) => Promise<unknown>) {
 async function onDeploy() {
   if (!currentAgent.value) return;
   const dialog = DialogPlugin.confirm({
-    header: '部署 / 升级 ctforged',
-    body: `确认在主机 ${currentAgent.value} 上部署最新 ctforged 全家桶？将下载二进制与 payload 并在数秒后自动重启服务（连接会短暂中断）。`,
+    header: '部署 / 升级 CTForge',
+    body: `确认在主机 ${currentAgent.value} 上部署最新 CTForge 全家桶？将下载二进制与 payload 并在数秒后自动重启服务（连接会短暂中断）。`,
     confirmBtn: { content: '部署', theme: 'warning' },
     onConfirm: () => {
       dialog.destroy();
@@ -1377,7 +1377,7 @@ async function doDeploy() {
   try {
     const res = await ctforgeDeploy(currentAgent.value);
     if (res.ok) {
-      MessagePlugin.success('ctforged 部署完成，服务将在数秒后自动重启');
+      MessagePlugin.success('CTForge 部署完成，服务将在数秒后自动重启');
       setTimeout(() => {
         refreshStatus();
         refreshModules();
