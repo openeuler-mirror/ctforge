@@ -140,12 +140,19 @@ export interface Agent {
     timestamp: number;
     uptime_sec: number;
     cpu_percent: number;
+    cpu_steal_percent?: number; // 虚机被宿主偷走的时间占比
     load1: number;
     load5: number;
     load15: number;
     mem_total_kb: number;
     mem_used_kb: number;
     mem_percent: number;
+    mem_available_kb?: number; // 可用内存（权威值）
+    mem_cached_kb?: number;
+    mem_buffers_kb?: number;
+    swap_total_kb?: number;
+    swap_used_kb?: number;
+    swap_percent?: number; // swap 使用率（内存压力领先指标）
     disk_total_kb: number;
     disk_used_kb: number;
     disk_percent: number;

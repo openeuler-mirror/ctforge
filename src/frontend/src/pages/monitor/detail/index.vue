@@ -50,7 +50,7 @@
 
       <div class="view-body">
         <OverviewPanel v-if="view === 'overview'" :agent-id="query.agent" :meta="agent" />
-        <MonitorPanel v-else-if="view === 'monitor'" :agent-id="query.agent" />
+        <MonitorPanel v-else-if="view === 'monitor'" :agent-id="query.agent" :meta="agent" />
         <HardwarePanel v-else-if="view === 'hardware'" :agent-id="query.agent" :meta="agent" />
         <CmdbPanel v-else-if="view === 'cmdb'" :agent-id="query.agent" :meta="agent" @refresh="fetchAgent" />
         <DiskSmartPanel v-else-if="view === 'disks'" :agent-id="query.agent" :meta="agent" />
