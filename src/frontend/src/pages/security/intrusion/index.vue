@@ -4,7 +4,7 @@
       <template #title>
         <t-space align="center">
           <span>入侵检测</span>
-          <span class="dim">ctforged 守护状态 · 安全事件流（各主机上报）</span>
+          <span class="dim">CTForge 守护状态 · 安全事件流（各主机上报）</span>
         </t-space>
       </template>
       <template #actions>
@@ -21,7 +21,7 @@
           <div class="sum-cell"><span class="sum-num">{{ unresolvedCount }}</span><span class="sum-label">未恢复事件</span></div>
         </div>
 
-        <t-card :bordered="false" class="sub-card" header="ctforged 守护状态">
+        <t-card :bordered="false" class="sub-card" header="CTForge 守护状态">
           <t-table :data="agents" :columns="daemonColumns" row-key="agent_id" size="small" hover @row-click="goIntrusion">
             <template #host="{ row }">
               <span class="host-name">{{ hostname(row.agent_id) }}</span>
@@ -145,7 +145,7 @@ function formatMs(ms: number) {
 
 const daemonColumns: PrimaryTableCol[] = [
   { colKey: 'host', title: '主机', width: 200, ellipsis: true },
-  { colKey: 'state', title: 'ctforged', width: 110 },
+  { colKey: 'state', title: 'CTForge', width: 110 },
   { colKey: 'online', title: '在线状态', width: 100 },
 ];
 const eventColumns: PrimaryTableCol[] = [
