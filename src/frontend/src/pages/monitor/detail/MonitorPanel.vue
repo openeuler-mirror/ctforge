@@ -10,7 +10,7 @@
     <!-- 时序库不可用降级提示 -->
     <t-alert v-if="tsdbDown" theme="warning" style="margin-bottom: 12px">
       <template #message>
-        时序库未启用或不可达，已回退为 2 小时内存环形数据——仅 CPU/内存可用
+        时序库未启用或不可达，已回退为 4 分钟内存环形数据——仅 CPU/内存可用
       </template>
     </t-alert>
 
@@ -84,12 +84,13 @@ import { useAutoRefresh } from '@/hooks';
  * 监控面板（主机详情）：实时快照 + 历史趋势 + 日志。
  * 容器与详情页其余页签统一（标准 t-card）；精选六图（CPU/内存/网络/
  * 磁盘IO/TCP/温度）——全量族走 Grafana 时序页签。
- * 数据源：VictoriaMetrics（1h~30d 预设 + 保峰聚合）；未启用降级 2h 环形。
+ * 数据源：VictoriaMetrics（10m~30d 预设 + 保峰聚合，10m/1h 秒级步长）；
+ * 未启用降级内存环形（fast 族 1s 上报下 4 分钟窗口）。
  */
 const props = defineProps<{ agentId: string; meta?: Agent | null }>();
 
-const RANGES = ['1h', '6h', '12h', '24h', '7d', '30d'];
-const range = ref('1h');
+const RANGES = ['10m', '1h', '6h', '12h', '24h', '7d', '30d'];
+const range = ref('10m');
 const stepSec = ref(0);
 const tsdbDown = ref(false);
 
@@ -368,7 +369,7 @@ async function fetchAll() {
     data.value = t;
     stepSec.value = t.step_sec;
   } else if (tsdbDown.value && !legacy.value) {
-    /* 降级数据源：仅首次拉取（2h 环形，无区间切换） */
+    /* 降级数据源：仅首次拉取（fast 族 1s 上报，环形 4 分钟窗口，无区间切换） */
     const m = await getMetrics(props.agentId).catch(() => []);
     legacy.value = m as any;
   }
@@ -394,8 +395,8 @@ function onResize() {
 
 const stepText = computed(() => (stepSec.value >= 3600 ? `${stepSec.value / 3600}h` : stepSec.value >= 60 ? `${stepSec.value / 60}m` : stepSec.value ? `${stepSec.value}s` : ''));
 
-/** 自动刷新：挂载即拉取，此后每 5s 一轮（图表步长 30s，5s 轮询保证新点出现即上屏；
- * 后台标签页暂停、切回补刷；上轮未完成自动跳过，不堆积） */
+/** 自动刷新：挂载即拉取，此后每 5s 一轮（fast 族 1s 采样、10m 视图 1s 步长，
+ * 5s 轮询保证新点落库即上屏；后台标签页暂停、切回补刷；上轮未完成自动跳过，不堆积） */
 const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, 5);
 
 const lastUpdateText = computed(() =>
