@@ -454,6 +454,21 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 		default:
 			fail(w, http.StatusNotFound, 40400, "not found")
 		}
+	case "libvirt":
+		sub := ""
+		if idx := strings.Index(r.URL.Path, "/libvirt/"); idx >= 0 {
+			sub = r.URL.Path[idx+len("/libvirt/"):]
+		}
+		switch sub {
+		case "list":
+			s.handleLibvirtList(w, r, id)
+		case "info":
+			s.handleLibvirtInfo(w, r, id)
+		case "action":
+			s.handleLibvirtAction(w, r, id)
+		default:
+			fail(w, http.StatusNotFound, 40400, "not found")
+		}
 	case "services":
 		s.handleServices(w, r, id)
 	case "packages":
