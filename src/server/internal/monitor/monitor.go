@@ -107,12 +107,28 @@ func (e *Engine) check() {
 				if e.hit(a.AgentID, "high_mem", 2) {
 					e.raise(a.AgentID, a.Hostname, "high_mem", "critical",
 						fmt.Sprintf("%s 内存使用率 %.1f%%", a.Hostname, m.MemPercent),
-						fmt.Sprintf("内存：%.1f%%（%d MB / %d MB）",
-							m.MemPercent, m.MemUsedKB/1024, m.MemTotalKB/1024))
+						fmt.Sprintf("内存：%.1f%%（%d MB / %d MB）\n可用：约 %d MB\nSwap：%.1f%%",
+							m.MemPercent, m.MemUsedKB/1024, m.MemTotalKB/1024, m.MemAvailableKB/1024, m.SwapPercent))
 				}
 			} else {
 				e.miss(a.AgentID, "high_mem")
 				e.clear(a.AgentID, "high_mem")
+			}
+
+			// swap 使用率：内存压力的领先指标——页面缓存被挤压、匿名页
+			// 开始换出时 swap 先于主内存百分比抬头。仅对配置了 swap 的
+			// 主机生效（无 swap 的容器/精简镜像恒 0 不触发）；阈值 80%，
+			// 连续 2 轮防抖，级别 warning（尚未到内存耗尽的 critical 程度）
+			if m.SwapTotalKB > 0 && m.SwapPercent >= 80 {
+				if e.hit(a.AgentID, "high_swap", 2) {
+					e.raise(a.AgentID, a.Hostname, "high_swap", "warning",
+						fmt.Sprintf("%s 交换分区使用率 %.1f%%", a.Hostname, m.SwapPercent),
+						fmt.Sprintf("Swap：%.1f%%（%d MB / %d MB）\n内存使用率：%.1f%%",
+							m.SwapPercent, m.SwapUsedKB/1024, m.SwapTotalKB/1024, m.MemPercent))
+				}
+			} else {
+				e.miss(a.AgentID, "high_swap")
+				e.clear(a.AgentID, "high_swap")
 			}
 
 			if m.DiskPercent >= 90 {
