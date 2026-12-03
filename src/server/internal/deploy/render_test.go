@@ -74,3 +74,29 @@ func TestGenScriptFullBundle(t *testing.T) {
 	}
 	t.Logf("渲染脚本已写入 %s（%d 字节）", out, len(script))
 }
+
+// TestGenScriptProcdBranchGuardsOnlyProcd procd 分支条件必须只认 /sbin/procd。
+// 此前的条件 `[ -f /sbin/procd ] || [ -d /etc/init.d ] && [ -f /sbin/init ]`
+// 在 POSIX shell 中 &&/|| 等优先级左结合，实际语义是
+// `([ -f /sbin/procd ] || [ -d /etc/init.d ]) && [ -f /sbin/init ]`——
+// 真 SysV 系统（有 /etc/init.d 与 /sbin/init、无 procd）会被劫进 OpenWrt
+// procd 分支：分支体写 `#!/bin/sh /etc/rc.common` + USE_PROCD=1 的 OpenWrt
+// 专用格式，SysV 机器没有 /etc/rc.common，`/etc/init.d/ctforged enable`
+// 执行失败且 set -e 生效无兜底——安装器在服务注册步崩溃退出，daemon 永不启动。
+func TestGenScriptProcdBranchGuardsOnlyProcd(t *testing.T) {
+	script := GenScript(&ScriptParams{ServerHost: "192.168.122.1", ServerPort: 9000})
+	// procd 分支条件必须精确为 [ -f /sbin/procd ]（procd 二进制为 OpenWrt 独有）
+	if !strings.Contains(script, "elif [ -f /sbin/procd ]; then") {
+		t.Fatalf("procd 分支条件必须只认 /sbin/procd（当前条件把 SysV 系统劫进 rc.common 分支）")
+	}
+	// 不允许把 init 标记 OR/AND 进 procd 分支（等优先级左结合会劫持 SysV）
+	for _, bad := range []string{"[ -f /sbin/procd ] ||", "&& [ -f /sbin/init ]"} {
+		if strings.Contains(script, bad) {
+			t.Fatalf("procd 分支条件含劫持性子句 %q（SysV 系统会被劫进 rc.common 分支后崩溃）", bad)
+		}
+	}
+	// SysV 分支保持存在（procd 收窄后由其承接无 procd 的 init.d 系统）
+	if !strings.Contains(script, "elif [ -d /etc/init.d ]; then") {
+		t.Fatalf("SysV init 分支缺失（procd 收窄后由其承接 init.d 系统）")
+	}
+}
