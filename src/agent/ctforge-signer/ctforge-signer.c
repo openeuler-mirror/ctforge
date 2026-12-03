@@ -255,7 +255,9 @@ int do_sign(char *key_path, char *input_file, enum payload_kind kind)
 
 	ret = do_sign_tail(key_path, input_file,
 			   kind == PAYLOAD_KIND_KMOD ?
-			   CTFORGE_TYPE_KMOD : CTFORGE_TYPE_EBPF);
+			   CTFORGE_TYPE_KMOD :
+			   kind == PAYLOAD_KIND_ELF ?
+			   CTFORGE_TYPE_ELF : CTFORGE_TYPE_EBPF);
 	if (ret == 0)
 		pr_info("add tail sign ok!");
 
@@ -433,13 +435,13 @@ int do_remove_sign(char *input_file)
 void usage(char *exec_name)
 {
 	printf("Usage:\n");
-	printf("  %s -s [-k /PATH/TO/PRIVATE.KEY] [-t ebpf|kmod] -i /PATH/TO/FILENAME\n",
+	printf("  %s -s [-k /PATH/TO/PRIVATE.KEY] [-t ebpf|kmod|elf] -i /PATH/TO/FILENAME\n",
 	       exec_name);
 	printf("     sign a payload (eBPF sections + tail for -t ebpf,\n");
-	printf("     tail sign only for kmod);\n");
+	printf("     tail sign only for kmod/elf - an executable payload);\n");
 	printf("     without -k uses the compiled-in default key\n");
 	printf("     (kmod payloads use their own compiled-in pair)\n");
-	printf("  %s -v [-k /PATH/TO/PUBLIC.KEY] [-t ebpf|kmod] -i /PATH/TO/FILENAME\n",
+	printf("  %s -v [-k /PATH/TO/PUBLIC.KEY] [-t ebpf|kmod|elf] -i /PATH/TO/FILENAME\n",
 	       exec_name);
 	printf("     verify payload signature; the kind is read from the\n");
 	printf("     file's type byte; without -k uses the default key\n");
@@ -542,8 +544,11 @@ int main(int argc, char *argv[])
 				opt_kind = PAYLOAD_KIND_EBPF;
 			} else if (!strcmp(optarg, "kmod")) {
 				opt_kind = PAYLOAD_KIND_KMOD;
+			} else if (!strcmp(optarg, "elf")) {
+				opt_kind = PAYLOAD_KIND_ELF;
 			} else {
-				pr_err("unknown payload type '%s' (ebpf|kmod)", optarg);
+				pr_err("unknown payload type '%s' (ebpf|kmod|elf)",
+				       optarg);
 				usage(argv[0]);
 			}
 			break;
