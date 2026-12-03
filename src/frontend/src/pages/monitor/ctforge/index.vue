@@ -37,6 +37,11 @@
             >
               <template #prefix-icon><t-icon name="search" /></template>
             </t-input>
+            <t-select
+              v-model="kindFilter"
+              style="width: 130px"
+              :options="kindFilterOptions"
+            />
             <t-radio-group v-model="loadedFilter" variant="default-filled">
               <t-radio-button value="all">全部 {{ catalog.length }}</t-radio-button>
               <t-radio-button value="loaded">已加载 {{ loadedCount }}</t-radio-button>
@@ -552,6 +557,12 @@ const catalog = ref<CatalogRow[]>([]);
 const loadingModules = ref(false);
 const moduleFilter = ref('');
 const loadedFilter = ref('all');
+// payload 类别筛选（'' = 全部）；选项由 MODULE_KIND_META 生成
+const kindFilter = ref('');
+const kindFilterOptions = computed(() => [
+  { label: '全部类别', value: '' },
+  ...Object.entries(MODULE_KIND_META).map(([value, meta]) => ({ label: meta.label, value })),
+]);
 const acting = ref(false);
 // 部署 ctforged 需 system.deploy；模块加载/卸载与限时规则属内核模块级写操作需 agent.upgrade
 // （页面 perm 仅 agent.view：读状态/目录/事件/日志对所有可见用户开放）
@@ -613,6 +624,7 @@ const filteredCatalog = computed(() => {
   let list = catalog.value;
   if (loadedFilter.value === 'loaded') list = list.filter((m) => m.loaded);
   else if (loadedFilter.value === 'unloaded') list = list.filter((m) => !m.loaded);
+  if (kindFilter.value) list = list.filter((m) => m.kind === kindFilter.value);
   const kw = moduleFilter.value.trim().toLowerCase();
   if (kw)
     list = list.filter(
