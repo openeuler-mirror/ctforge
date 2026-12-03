@@ -25,11 +25,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { getToken } from '@/utils/auth';
+import { useSettingStore } from '@/store';
 
 const props = defineProps<{ agentId: string }>();
 
+const settingStore = useSettingStore();
 const loading = ref(true);
 const unsupported = ref(false);
 
@@ -48,7 +50,9 @@ function bridgeSessionCookie() {
 const frameSrc = computed(() => {
   if (!props.agentId) return '';
   // d/ctforge-host 为 provision 的「主机详情」仪表盘 uid
-  return `/grafana/d/ctforge-host?orgId=1&refresh=30s&kiosk&var-agent=${encodeURIComponent(props.agentId)}&theme=light`;
+  // 主题跟随控制台（dark 下 Grafana 用 dark；亮色用 light）
+  const theme = settingStore.displayMode === 'dark' ? 'dark' : 'light';
+  return `/grafana/d/ctforge-host?orgId=1&refresh=30s&kiosk&var-agent=${encodeURIComponent(props.agentId)}&theme=${theme}`;
 });
 
 function onLoad() {
@@ -87,7 +91,7 @@ onMounted(() => {
   min-height: 1400px;
   border-radius: 6px;
   overflow: hidden;
-  background: #fff;
+  background: var(--td-bg-color-container, #fff);
 }
 .grafana-frame {
   width: 100%;
@@ -101,7 +105,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.8);
+  background: var(--td-bg-color-container, #fff);
   pointer-events: none;
 }
 </style>

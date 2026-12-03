@@ -111,17 +111,29 @@ function renderChart(el: HTMLElement | undefined, name: string, data: MetricPoin
     xAxis: {
       type: 'category',
       data: data.map((p) => dayjs(p.timestamp).format('HH:mm:ss')),
-      axisLabel: { hideOverlap: true },
+      axisLabel: { hideOverlap: true, color: 'rgba(148, 163, 184, 0.9)', fontFamily: 'IBM Plex Mono, Menlo, monospace' },
+      axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.3)' } },
     },
-    yAxis: { type: 'value', max: key === 'load1' ? undefined : 100 },
+    yAxis: {
+      type: 'value',
+      max: key === 'load1' ? undefined : 100,
+      axisLabel: { color: 'rgba(148, 163, 184, 0.9)', fontFamily: 'IBM Plex Mono, Menlo, monospace' },
+      splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.15)' } },
+    },
     series: [{
       name,
       type: 'line',
       data: data.map((p) => Math.round((p[key] as number) * 100) / 100),
       smooth: true,
       showSymbol: false,
-      areaStyle: { opacity: 0.15 },
-      lineStyle: { color },
+      /* 渐变面积 + 线光晕（暗色荧光质感） */
+      areaStyle: {
+        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          { offset: 0, color: `${color}55` },
+          { offset: 1, color: `${color}00` },
+        ]),
+      },
+      lineStyle: { color, width: 2, shadowColor: `${color}80`, shadowBlur: 6 },
       itemStyle: { color },
     }],
   });
@@ -129,10 +141,10 @@ function renderChart(el: HTMLElement | undefined, name: string, data: MetricPoin
 
 function renderAll() {
   const d = series.value;
-  renderChart(cpuChart.value, 'CPU %', d, 'cpu', '#0594fa');
-  renderChart(memChart.value, '内存 %', d, 'mem', '#00a870');
-  renderChart(diskChart.value, '磁盘 %', d, 'disk', '#ed7b2f');
-  renderChart(loadChart.value, 'Load1', d, 'load1', '#834ec2');
+  renderChart(cpuChart.value, 'CPU %', d, 'cpu', '#2563eb');
+  renderChart(memChart.value, '内存 %', d, 'mem', '#10b981');
+  renderChart(diskChart.value, '磁盘 %', d, 'disk', '#f59e0b');
+  renderChart(loadChart.value, 'Load1', d, 'load1', '#8b5cf6');
 }
 
 async function fetchAll() {

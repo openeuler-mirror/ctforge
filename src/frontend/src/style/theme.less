@@ -196,18 +196,75 @@
   100% { transform: scale(1.6); opacity: 0; }
 }
 
-/* ================= 深空布局底 ================= */
+/* ================= 侧栏与页头润色（暗色：激活项青光、页头玻璃、品牌字标渐变） ================= */
 
-:root[theme-mode='dark'] body {
-  background: var(--ctf-bg);
-  color: rgba(226, 232, 240, 0.9);
+:root[theme-mode='dark'] .ctforge-layout {
+  /* 侧栏菜单：暗色压深空面 */
+  .t-default-menu.t-menu--dark {
+    background: var(--ctf-bg-layout, #0a0a10);
+  }
+
+  /* 激活菜单项：青色荧光左缘 + tint 面 */
+  .t-menu__item.t-is-active,
+  .t-menu__item.t-is-active:not(.t-is-opened) {
+    color: var(--ctf-cyan-hi, #22d3ee);
+  }
+  .t-menu__item.t-is-active .t-icon {
+    color: var(--ctf-cyan-hi, #22d3ee);
+  }
+
+  /* 页头：玻璃底 + 底缘青色渐变发丝线 */
+  .t-layout__header {
+    background: rgba(10, 10, 16, 0.82);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .t-layout__header::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(6, 182, 212, 0.3), transparent);
+    pointer-events: none;
+  }
+
+  /* 品牌名：青→蓝→紫渐变字标 */
+  .header-brand-name,
+  .logo-box-name {
+    background: linear-gradient(100deg, #22d3ee, #3b82f6 55%, #a855f7);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+  }
+
+  /* 内容区：页面容器底 */
+  .t-layout__content {
+    background: var(--ctf-bg, #05050a);
+  }
 }
 
-/* 布局容器（TDesign starter 的 .t-layout 体系）对齐深空底 */
-:root[theme-mode='dark'] .t-layout,
-:root[theme-mode='dark'] .t-layout__content {
-  background: var(--ctf-bg);
+/* ================= 全局细滚动条（6px，暗色钢青） ================= */
+
+:root[theme-mode='dark'] ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
+:root[theme-mode='dark'] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+:root[theme-mode='dark'] ::-webkit-scrollbar-thumb {
+  background: rgb(71, 85, 105);
+  border-radius: 9999px;
+}
+:root[theme-mode='dark'] ::-webkit-scrollbar-thumb:hover {
+  background: rgb(100, 116, 139);
+}
+
+/* ================= 布局容器（TDesign starter 的 .t-layout 体系）对齐深空底 ================= */
 
 /* TDesign 卡片在暗色下压深空面 + 青色微描边 */
 :root[theme-mode='dark'] .t-card {
@@ -228,4 +285,15 @@
 }
 :root[theme-mode='dark'] .t-table--stripe .t-table__row--stripe td {
   background: rgba(255, 255, 255, 0.015);
+}
+
+/* ================= 布局与正文底（深空） ================= */
+
+:root[theme-mode='dark'] body {
+  background: var(--ctf-bg);
+  color: rgba(226, 232, 240, 0.9);
+}
+
+:root[theme-mode='dark'] .t-layout {
+  background: var(--ctf-bg);
 }
