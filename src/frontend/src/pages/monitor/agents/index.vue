@@ -10,6 +10,11 @@
     </template>
     <template #actions>
       <t-space :size="8" align="center" break-line>
+        <!-- 视图切换：卡片（默认）/ 表格 -->
+        <t-radio-group v-model="viewMode" variant="default-filled" size="medium">
+          <t-radio-button value="card"><template #label><t-icon name="view-list" style="vertical-align: -2px" /> 卡片</template></t-radio-button>
+          <t-radio-button value="table"><template #label><t-icon name="table" style="vertical-align: -2px" /> 表格</template></t-radio-button>
+        </t-radio-group>
         <!-- 多维度检索：维度选择 + 关键字 -->
         <t-select v-model="searchField" class="search-field" :borderless="false">
           <t-option value="all" label="全部" />
@@ -51,7 +56,21 @@
         <span class="chip-label">{{ st.label }}</span>
       </button>
     </div>
+    <!-- 卡片视图：HUD 卡网格（默认；点击进详情） -->
+    <div v-if="viewMode === 'card'" class="card-grid">
+      <AgentCard
+        v-for="a in filteredAgents"
+        :key="a.agent_id"
+        :agent="a"
+        @open="goDetail(a)"
+      />
+      <div v-if="!loading && !filteredAgents.length" class="dim" style="padding: 40px; text-align: center">
+        没有符合条件的主机
+      </div>
+    </div>
+
     <t-table
+      v-else
       :data="filteredAgents"
       :columns="columns"
       :loading="loading"
@@ -174,11 +193,19 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
+import AgentCard from './AgentCard.vue';
 import { listAgents, listOrgs, type Agent, type OrgUnit } from '@/api/agent';
 import { getRole } from '@/utils/auth';
 
 const router = useRouter();
 const isAdmin = computed(() => getRole() === 'admin');
+
+/** ==================== 视图模式（卡片/表格） ==================== */
+const VIEW_KEY = 'ctf-agent-view';
+const viewMode = ref<'card' | 'table'>(
+  (localStorage.getItem(VIEW_KEY) as 'card' | 'table') || 'card',
+);
+watch(viewMode, (v) => localStorage.setItem(VIEW_KEY, v));
 
 // 组织架构（资产归属部门名称展示）
 const orgs = ref<OrgUnit[]>([]);
@@ -440,6 +467,14 @@ onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
+/* ---- 卡片网格：响应式 4/3/2 列（xl/lg/md） ---- */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+  padding: 4px 0 8px;
+}
+
 /* ---- 状态筛选 chips（配色与表格状态 tag 一致） ---- */
 .filter-chips {
   display: flex;
