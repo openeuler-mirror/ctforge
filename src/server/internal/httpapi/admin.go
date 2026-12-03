@@ -631,15 +631,18 @@ func (s *Server) handleApprovals(w http.ResponseWriter, r *http.Request) {
 //   - true  = 默认准入：新主机连接（握手）即自动批准
 //   - false = 人工确认：新主机注册为待批准，等管理员批准
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	// 系统设置属管理面（菜单 perm: system.all）：GET 与 PUT 同门。
+	// 此前仅 PUT 校验，GET 对任何已登录会话（含 viewer）直接放行——
+	// auto_approve 准入策略态势向无关角色暴露；同族 handleNotifyConfig
+	// / handleDeployConfig 均在函数顶对双方法统一校验，此处对齐。
+	sess := s.requirePerm(w, r, perms.PermBilling, "")
+	if sess == nil {
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 		ok(w, map[string]any{"auto_approve": s.settings.AutoApprove()})
 	case http.MethodPut:
-		// 系统设置属管理面（菜单 perm: system.all）
-		sess := s.requirePerm(w, r, perms.PermBilling, "")
-		if sess == nil {
-			return
-		}
 		var req struct {
 			AutoApprove *bool `json:"auto_approve"`
 		}
