@@ -93,6 +93,7 @@
             <t-checkbox value="offline">客户端离线</t-checkbox>
             <t-checkbox value="high_cpu">CPU 过高</t-checkbox>
             <t-checkbox value="high_mem">内存过高</t-checkbox>
+            <t-checkbox value="high_swap">Swap 过高</t-checkbox>
             <t-checkbox value="high_disk">磁盘过高</t-checkbox>
             <t-checkbox value="net_spike">流量异常</t-checkbox>
             <t-checkbox value="ssh_brute">SSH 爆破</t-checkbox>
@@ -170,7 +171,7 @@ const ruleColumns: PrimaryTableCol[] = [
 ];
 
 function kindText(k: string) {
-  return { '*': '全部', offline: '离线', high_cpu: 'CPU', high_mem: '内存', high_disk: '磁盘', net_spike: '流量', ssh_brute: 'SSH 爆破' }[k] || k;
+  return { '*': '全部', offline: '离线', high_cpu: 'CPU', high_mem: '内存', high_swap: 'Swap', high_disk: '磁盘', net_spike: '流量', ssh_brute: 'SSH 爆破' }[k] || k;
 }
 function levelText(l: string) {
   return { info: '信息', warning: '警告', critical: '严重' }[l] || l;

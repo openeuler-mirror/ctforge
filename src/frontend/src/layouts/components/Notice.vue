@@ -53,6 +53,7 @@ function kindText(k: string) {
       offline: '离线',
       high_cpu: 'CPU 过高',
       high_mem: '内存过高',
+      high_swap: 'Swap 过高',
       high_disk: '磁盘过高',
       net_spike: '流量异常',
       ssh_brute: 'SSH 爆破',

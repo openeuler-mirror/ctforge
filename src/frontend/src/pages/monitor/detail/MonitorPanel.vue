@@ -4,11 +4,17 @@
       <t-col :span="6">
         <t-card title="CPU 使用率" :bordered="false">
           <div ref="cpuChart" class="chart"></div>
+          <div v-if="stealPct > 0.5" class="metric-detail">
+            宿主抢占 {{ stealPct.toFixed(1) }}%（steal，vCPU 被宿主机偷走）
+          </div>
         </t-card>
       </t-col>
       <t-col :span="6">
         <t-card title="内存使用率" :bordered="false">
           <div ref="memChart" class="chart"></div>
+          <div v-if="lm" class="metric-detail">
+            可用 {{ kbText(lm.mem_available_kb) }} · 缓存 {{ kbText(lm.mem_cached_kb) }} · Swap {{ lm.swap_percent?.toFixed(1) ?? '0' }}%
+          </div>
         </t-card>
       </t-col>
     </t-row>
@@ -39,17 +45,28 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import * as echarts from 'echarts';
 import dayjs from 'dayjs';
 
-import { getLogs, getMetrics, type LogEntry, type MetricPoint } from '@/api/agent';
+import { getLogs, getMetrics, type Agent, type LogEntry, type MetricPoint } from '@/api/agent';
 
 /**
  * 监控面板（CPU/内存/磁盘/负载曲线 + 最近日志）。
  * 主机详情页功能视图与旧「监控」页签共用；自带轮询与图表生命周期。
+ * meta 可选：传入时在图表下方展示内存明细与 CPU steal。
  */
-const props = defineProps<{ agentId: string }>();
+const props = defineProps<{ agentId: string; meta?: Agent | null }>();
+
+const lm = computed(() => props.meta?.last_metrics || null);
+const stealPct = computed(() => lm.value?.cpu_steal_percent ?? 0);
+
+/** KB → 人类可读 */
+function kbText(kb?: number): string {
+  if (!kb) return '-';
+  if (kb >= 1024 * 1024) return `${(kb / 1024 / 1024).toFixed(1)} GB`;
+  return `${Math.round(kb / 1024)} MB`;
+}
 
 const logs = ref<LogEntry[]>([]);
 const series = ref<MetricPoint[]>([]);
@@ -145,5 +162,11 @@ defineExpose({ refresh: fetchAll });
 <style scoped>
 .chart {
   height: 200px;
+}
+
+.metric-detail {
+  margin-top: 8px;
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
 }
 </style>
