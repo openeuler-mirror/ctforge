@@ -1,0 +1,202 @@
+{
+  "uid": "ctforge-host",
+  "title": "主机详情",
+  "description": "CTForge 单主机全量时序：CPU / 内存 / 磁盘 / 网络 / 连接 / 温度",
+  "tags": ["ctforge"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "time": { "from": "now-3h", "to": "now" },
+  "refresh": "30s",
+  "templating": {
+    "list": [
+      {
+        "name": "agent",
+        "label": "主机",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+        "query": { "refId": "var-agent", "query": "label_values(ctforge_cpu_usage_percent, agent_id)" },
+        "refresh": 2,
+        "includeAll": true,
+        "multi": false,
+        "sort": 1,
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "CPU 使用率",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 15, "lineWidth": 2, "showPoints": "never", "gradientMode": "opacity" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_cpu_usage_percent{agent_id=~\"$agent\"}", "legendFormat": "使用率" }
+      ]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "CPU Steal（虚拟化超卖指标）",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "min": 0, "custom": { "fillOpacity": 15, "lineWidth": 2, "showPoints": "never", "thresholdsStyle": { "mode": "line" } }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 10 } ] } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_cpu_steal_percent{agent_id=~\"$agent\"}", "legendFormat": "steal" }
+      ]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "内存 / Swap 使用率",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 15, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": [
+          { "matcher": { "id": "byName", "options": "swap" }, "properties": [ { "id": "custom.lineStyle", "value": { "dash": [10, 10], "fill": "dash" } } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_mem_usage_percent{agent_id=~\"$agent\"}", "legendFormat": "内存" },
+        { "refId": "B", "expr": "ctforge_swap_usage_percent{agent_id=~\"$agent\"}", "legendFormat": "swap" }
+      ]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "内存明细",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "fieldConfig": {
+        "defaults": { "unit": "bytes", "min": 0, "custom": { "fillOpacity": 25, "lineWidth": 2, "showPoints": "never", "gradientMode": "opacity" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_mem_total_bytes{agent_id=~\"$agent\"}", "legendFormat": "总量" },
+        { "refId": "B", "expr": "ctforge_mem_available_bytes{agent_id=~\"$agent\"}", "legendFormat": "可用" },
+        { "refId": "C", "expr": "ctforge_mem_cached_bytes{agent_id=~\"$agent\"}", "legendFormat": "缓存" },
+        { "refId": "D", "expr": "ctforge_mem_buffers_bytes{agent_id=~\"$agent\"}", "legendFormat": "缓冲" }
+      ]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "系统负载",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_load1{agent_id=~\"$agent\"}", "legendFormat": "1m" },
+        { "refId": "B", "expr": "ctforge_load5{agent_id=~\"$agent\"}", "legendFormat": "5m" },
+        { "refId": "C", "expr": "ctforge_load15{agent_id=~\"$agent\"}", "legendFormat": "15m" }
+      ]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "根文件系统使用率",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "fieldConfig": {
+        "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "fillOpacity": 15, "lineWidth": 2, "showPoints": "never", "thresholdsStyle": { "mode": "line+area" } }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 80 }, { "color": "red", "value": 90 } ] } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_disk_usage_percent{agent_id=~\"$agent\"}", "legendFormat": "使用率" }
+      ]
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "磁盘吞吐（按盘）",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "fieldConfig": {
+        "defaults": { "unit": "Bps", "min": 0, "custom": { "fillOpacity": 15, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_disk_read_bytes_per_sec{agent_id=~\"$agent\"}", "legendFormat": "{{device}} 读" },
+        { "refId": "B", "expr": "ctforge_disk_write_bytes_per_sec{agent_id=~\"$agent\"}", "legendFormat": "{{device}} 写" }
+      ]
+    },
+    {
+      "id": 8, "type": "timeseries", "title": "磁盘 IOPS / 忙时占比",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": [
+          { "matcher": { "id": "byRegexp", "options": "/忙时/" }, "properties": [ { "id": "unit", "value": "percent" }, { "id": "max", "value": 100 } ] }
+        ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_disk_read_iops{agent_id=~\"$agent\"}", "legendFormat": "{{device}} 读IOPS" },
+        { "refId": "B", "expr": "ctforge_disk_write_iops{agent_id=~\"$agent\"}", "legendFormat": "{{device}} 写IOPS" },
+        { "refId": "C", "expr": "ctforge_disk_util_percent{agent_id=~\"$agent\"}", "legendFormat": "{{device}} 忙时%" }
+      ]
+    },
+    {
+      "id": 9, "type": "timeseries", "title": "网络吞吐（按网卡）",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "fieldConfig": {
+        "defaults": { "unit": "Bps", "min": 0, "custom": { "fillOpacity": 15, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_net_rx_bytes_per_sec{agent_id=~\"$agent\"}", "legendFormat": "{{iface}} ↓" },
+        { "refId": "B", "expr": "ctforge_net_tx_bytes_per_sec{agent_id=~\"$agent\"}", "legendFormat": "{{iface}} ↑" }
+      ]
+    },
+    {
+      "id": 10, "type": "timeseries", "title": "TCP 连接状态（堆叠）",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 40, "lineWidth": 1, "showPoints": "never", "stacking": { "mode": "normal", "group": "A" } } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_tcp_connections{agent_id=~\"$agent\",state!=\"total\"}", "legendFormat": "{{state}}" }
+      ]
+    },
+    {
+      "id": 11, "type": "timeseries", "title": "硬件温度",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 40 },
+      "fieldConfig": {
+        "defaults": { "unit": "celsius", "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 2, "showPoints": "never", "thresholdsStyle": { "mode": "line" } }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 75 }, { "color": "red", "value": 90 } ] } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_temperature_celsius{agent_id=~\"$agent\"}", "legendFormat": "{{chip}} {{sensor}}" }
+      ]
+    },
+    {
+      "id": 12, "type": "timeseries", "title": "进程数",
+      "datasource": { "type": "prometheus", "uid": "ctforge-vm" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 40 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "min": 0, "custom": { "fillOpacity": 15, "lineWidth": 2, "showPoints": "never" } },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": false }, "tooltip": { "mode": "single" } },
+      "targets": [
+        { "refId": "A", "expr": "ctforge_procs{agent_id=~\"$agent\"}", "legendFormat": "进程数" }
+      ]
+    }
+  ]
+}

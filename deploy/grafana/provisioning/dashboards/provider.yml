@@ -1,0 +1,15 @@
+# CTForge 仪表盘 provision：从 /var/lib/grafana/dashboards 加载 JSON
+# 允许 UI 修改（allowUiUpdates），重启后被文件版本覆盖——真改动请落仓库
+apiVersion: 1
+
+providers:
+  - name: ctforge
+    orgId: 1
+    folder: CTForge
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false
