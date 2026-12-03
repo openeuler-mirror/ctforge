@@ -150,3 +150,63 @@ func TestChangePassword(t *testing.T) {
 		t.Errorf("expected Login to succeed with new password, got: %v", err)
 	}
 }
+
+// TestUpdateAccountKicksSessionsOnRoleChange 角色变更必须踢掉旧会话：
+// Session 在登录时快照 Role，UpdateAccount 原来只改账户不踢会话——
+// 降级后的旧会话仍以旧角色存活到自然过期（最长 12 小时）。
+func TestUpdateAccountKicksSessionsOnRoleChange(t *testing.T) {
+	mgr, err := NewManager(filepath.Join(t.TempDir(), "accounts.json"))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := mgr.CreateAccount("op9", "passwd123", RoleAdmin, "", ""); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	sess, err := mgr.Login("op9", "passwd123", "127.0.0.1", "ua")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	// 降级 admin → viewer
+	viewer := RoleViewer
+	if err := mgr.UpdateAccount("op9", &viewer, nil, "", ""); err != nil {
+		t.Fatalf("UpdateAccount: %v", err)
+	}
+	if _, ok := mgr.Verify(sess.Token); ok {
+		t.Fatal("角色降级后旧会话仍有效（快照角色未失效，最长可再用 12 小时）")
+	}
+	// 同值角色更新不得误踢（避免无谓登出）
+	opSess, err := mgr.Login("op9", "passwd123", "127.0.0.1", "ua")
+	if err != nil {
+		t.Fatalf("re-Login: %v", err)
+	}
+	same := RoleViewer
+	if err := mgr.UpdateAccount("op9", &same, nil, "", ""); err != nil {
+		t.Fatalf("same-role UpdateAccount: %v", err)
+	}
+	if _, ok := mgr.Verify(opSess.Token); !ok {
+		t.Fatal("同值角色更新误踢了会话")
+	}
+}
+
+// TestUpdateAccountPasswordResetKicksSessions 管理员重置密码＝失陷处置：
+// 既有会话必须全部下线。禁用/删除都踢会话，重置密码却不踢——
+// 攻击者手里的会话在密码重置后依旧有效到过期。
+func TestUpdateAccountPasswordResetKicksSessions(t *testing.T) {
+	mgr, err := NewManager(filepath.Join(t.TempDir(), "accounts.json"))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := mgr.CreateAccount("op8", "passwd123", RoleOperator, "", ""); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	sess, err := mgr.Login("op8", "passwd123", "127.0.0.1", "ua")
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if err := mgr.UpdateAccount("op8", nil, nil, "newpass456", ""); err != nil {
+		t.Fatalf("UpdateAccount reset: %v", err)
+	}
+	if _, ok := mgr.Verify(sess.Token); ok {
+		t.Fatal("密码被管理员重置后旧会话仍有效")
+	}
+}

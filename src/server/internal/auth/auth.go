@@ -470,18 +470,17 @@ func (m *Manager) UpdateAccount(username string, role *Role, disabled *bool, pas
 	if !ok {
 		return errors.New("账户不存在")
 	}
-	if role != nil {
+	if role != nil && *role != a.Role {
 		a.Role = *role
+		// 角色变更：旧会话在登录时快照了 Role，不踢则降级后的
+		// 会话仍以旧角色存活到过期（最长 12 小时）
+		kickSessionsLocked(m, username)
 	}
 	if disabled != nil {
 		a.Disabled = *disabled
 		// 禁用时踢掉所有会话
 		if *disabled {
-			for k, v := range m.sessions {
-				if v.Username == username {
-					delete(m.sessions, k)
-				}
-			}
+			kickSessionsLocked(m, username)
 		}
 	}
 	if password != "" {
@@ -494,6 +493,9 @@ func (m *Manager) UpdateAccount(username string, role *Role, disabled *bool, pas
 		}
 		a.Password = string(hash)
 		a.MustChange = true
+		// 管理员重置密码＝失陷处置：既有会话（可能是攻击者的）
+		// 必须全部下线，与禁用/删除同口径
+		kickSessionsLocked(m, username)
 	}
 	m.auditLocked(username, "account_update", username, ip, true, "")
 	return m.saveLocked()
@@ -509,13 +511,20 @@ func (m *Manager) DeleteAccount(username, ip string) error {
 		return errors.New("账户不存在")
 	}
 	delete(m.accounts, username)
+	kickSessionsLocked(m, username)
+	m.auditLocked(username, "account_delete", username, ip, true, "")
+	return m.saveLocked()
+}
+
+// kickSessionsLocked 踢掉该用户的全部会话（须已持有写锁）。
+// 角色变更／密码重置／禁用／删除共用：会话里的角色与身份事实一旦
+// 过期，就不能再放行到自然过期。
+func kickSessionsLocked(m *Manager, username string) {
 	for k, v := range m.sessions {
 		if v.Username == username {
 			delete(m.sessions, k)
 		}
 	}
-	m.auditLocked(username, "account_delete", username, ip, true, "")
-	return m.saveLocked()
 }
 
 // ChangePassword 用户自助改密。
