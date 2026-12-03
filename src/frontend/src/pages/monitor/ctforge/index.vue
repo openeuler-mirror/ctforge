@@ -77,6 +77,15 @@
               </t-tag>
             </template>
             <template #desc="{ row }">{{ row.desc || '-' }}</template>
+            <template #state="{ row }">
+              <!-- kmod：lsmod 的 state 字符串；elf：子进程 pid/运行时长，退出标红 -->
+              <template v-if="row.state">{{ row.state }}</template>
+              <template v-else-if="row.elfPid">
+                <t-tag v-if="row.elfExited" theme="danger" variant="light" size="small">已退出</t-tag>
+                <span v-else class="mono">PID {{ row.elfPid }} · {{ fmtUptime(row.elfUptimeSec) }}</span>
+              </template>
+              <template v-else>-</template>
+            </template>
             <template #op="{ row }">
               <t-space :size="10" v-if="row.loaded">
                 <t-link theme="primary" hover="color" :disabled="acting" @click="openDetail(row.name)"
@@ -466,12 +475,7 @@ const statusEntries = computed(() => {
   if (!status.value) return [];
   const s = status.value as Record<string, unknown>;
   const fmt = (k: string, v: unknown): string => {
-    if (k === 'uptime_sec') {
-      const sec = Number(v) || 0;
-      const h = Math.floor(sec / 3600);
-      const m = Math.floor((sec % 3600) / 60);
-      return h > 0 ? `${h} 时 ${m} 分` : m > 0 ? `${m} 分 ${sec % 60} 秒` : `${sec} 秒`;
-    }
+    if (k === 'uptime_sec') return fmtUptime(Number(v) || 0);
     if (k === 'kernel_ctforge') return v ? '已加载' : '未加载';
     return typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '-');
   };
@@ -483,6 +487,14 @@ const statusEntries = computed(() => {
   }));
 });
 
+// 运行时长格式化（daemon 状态与 elf 子进程列共用）
+function fmtUptime(sec?: number): string {
+  if (typeof sec !== 'number' || sec < 0) return '-';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return h > 0 ? `${h} 时 ${m} 分` : m > 0 ? `${m} 分 ${sec % 60} 秒` : `${sec} 秒`;
+}
+
 // ---------- 模块目录（show 全量 + lsmod 详情合并） ----------
 interface CatalogRow {
   name: string;
@@ -491,6 +503,10 @@ interface CatalogRow {
   desc?: string;
   state?: string;
   refcnt?: number;
+  // elf 子进程模块：lsmod 附带的子进程状态（pid/运行时长/是否已退出）
+  elfPid?: number;
+  elfUptimeSec?: number;
+  elfExited?: boolean;
 }
 const catalog = ref<CatalogRow[]>([]);
 const loadingModules = ref(false);
@@ -796,6 +812,13 @@ async function refreshModules() {
       if (n) lsmodMap.set(n, m);
     }
 
+    // 从 lsmod 记录提取 elf 子进程状态（backend status 钩子上报）
+    const elfFields = (lm: Record<string, unknown>) => ({
+      elfPid: typeof lm.pid === 'number' ? lm.pid : undefined,
+      elfUptimeSec: typeof lm.uptime_sec === 'number' ? lm.uptime_sec : undefined,
+      elfExited: lm.exited === true,
+    });
+
     const rows: CatalogRow[] = toList(showRes).map((m) => {
       const name = String(m.name || '');
       const loaded = m.loaded === true || m.loaded === 'true' || lsmodMap.has(name);
@@ -807,6 +830,7 @@ async function refreshModules() {
         desc: descOf(name, lm.desc as string),
         state: (lm.state as string) || undefined,
         refcnt: (lm.refcnt as number) ?? undefined,
+        ...elfFields(lm),
       };
     });
     // show 拿不到的已加载模块（如手工放置的非目录文件）补到列表尾部
@@ -819,6 +843,7 @@ async function refreshModules() {
           desc: descOf(name, lm.desc as string),
           state: (lm.state as string) || undefined,
           refcnt: (lm.refcnt as number) ?? undefined,
+          ...elfFields(lm),
         });
       }
     }
