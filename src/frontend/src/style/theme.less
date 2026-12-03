@@ -42,12 +42,19 @@
 
 /* ================= HUD 卡片（四角括号 + 微光描边 + 扫描线） ================= */
 
+/* 亮色基底：白面 + 中性描边（暗色在 [theme-mode='dark'] 下整体反转） */
 .hud-card {
   position: relative;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+  transition: border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
+}
+
+:root[theme-mode='dark'] .hud-card {
   border: 1px solid rgba(6, 182, 212, 0.2);
   background: rgba(15, 16, 22, 0.8);
   box-shadow: 0 0 15px rgba(6, 182, 212, 0.05);
-  transition: border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
 }
 
 /* 四角 HUD 括号：hover 时增亮 */
@@ -60,8 +67,14 @@
   width: 10px;
   height: 10px;
   pointer-events: none;
-  border-color: rgba(6, 182, 212, 0.3);
+  border-color: rgba(100, 116, 139, 0.35);
   transition: border-color 0.3s ease;
+}
+:root[theme-mode='dark'] .hud-card::before,
+:root[theme-mode='dark'] .hud-card::after,
+:root[theme-mode='dark'] .hud-card > .hud-corner-tr,
+:root[theme-mode='dark'] .hud-card > .hud-corner-bl {
+  border-color: rgba(6, 182, 212, 0.3);
 }
 .hud-card::before {
   top: -1px;
@@ -70,9 +83,9 @@
   border-left: 2px solid;
 }
 .hud-card::after {
-  top: -1px;
+  bottom: -1px;
   right: -1px;
-  border-top: 2px solid;
+  border-bottom: 2px solid;
   border-right: 2px solid;
 }
 .hud-card > .hud-corner-tr {
@@ -89,14 +102,25 @@
 }
 
 .hud-card:hover {
+  border-color: rgba(100, 116, 139, 0.5);
+  transform: translateY(-2px);
+}
+:root[theme-mode='dark'] .hud-card:hover {
   border-color: rgba(34, 211, 238, 0.5);
   box-shadow: 0 0 24px rgba(6, 182, 212, 0.12);
-  transform: translateY(-2px);
 }
 .hud-card:hover::before,
 .hud-card:hover::after,
 .hud-card:hover > .hud-corner-tr,
-.hud-card:hover > .hud-corner-bl {
+.hud-card:hover > .hud-corner-bl,
+.hud-card:hover > .hud-corner-br {
+  border-color: rgba(71, 85, 105, 0.7);
+}
+:root[theme-mode='dark'] .hud-card:hover::before,
+:root[theme-mode='dark'] .hud-card:hover::after,
+:root[theme-mode='dark'] .hud-card:hover > .hud-corner-tr,
+:root[theme-mode='dark'] .hud-card:hover > .hud-corner-bl,
+:root[theme-mode='dark'] .hud-card:hover > .hud-corner-br {
   border-color: rgba(34, 211, 238, 0.8);
 }
 
