@@ -1,11 +1,13 @@
 <template>
-  <div>
-    <!-- 活体指示条 + 时间区间切换（pika 同款区间预设） -->
-    <div class="live-bar">
-      <span class="live-dot"></span>
-      <span>自动刷新中</span>
-      <span class="live-sub">每 15 秒 · 最近更新 {{ lastUpdateText }}</span>
-      <span class="range-pills">
+  <div class="mp-root">
+    <!-- 顶条：活体指示（左） + 区间切换（右） -->
+    <div class="mp-topbar">
+      <div class="live-bar">
+        <span class="live-dot"></span>
+        <span>自动刷新中</span>
+        <span class="live-sub">每 15 秒 · 最近更新 {{ lastUpdateText }}</span>
+      </div>
+      <div class="range-pills">
         <button
           v-for="r in RANGES"
           :key="r"
@@ -14,45 +16,61 @@
           :disabled="tsdbDown"
           @click="switchRange(r)"
         >{{ r.toUpperCase() }}</button>
-      </span>
-      <span v-if="stepSec" class="dim live-sub mono">STEP {{ stepText }}</span>
+      </div>
     </div>
 
     <!-- 时序库不可用降级提示 -->
     <t-alert v-if="tsdbDown" theme="warning" style="margin-bottom: 12px">
       <template #message>
-        时序库未启用或不可达，已回退为 2 小时内存环形数据——仅 CPU/内存/磁盘/负载可用
+        时序库未启用或不可达，已回退为 2 小时内存环形数据——仅 CPU/内存可用
       </template>
     </t-alert>
 
-    <!-- Hero：主机快照（MetricItem 网格，pika ServerHero 同构） -->
-    <div v-if="heroItems.length" class="hero-grid">
-      <div v-for="h in heroItems" :key="h.label" class="hero-item">
-        <span class="hero-k mono">{{ h.label }}</span>
-        <span class="hero-v" :style="{ color: h.color }">{{ h.value }}</span>
-        <span class="hero-unit dim">{{ h.unit }}</span>
+    <!-- Hero：主机快照（数值瓦片 + 阈值进度条 + 次级明细行） -->
+    <div class="hud-card mp-hero">
+      <span class="hud-corner-tr"></span>
+      <span class="hud-corner-bl"></span>
+      <div class="mp-tiles">
+        <div v-for="t in tiles" :key="t.label" class="mp-tile">
+          <span class="mp-tile-k mono">{{ t.label }}</span>
+          <span class="mp-tile-v" :style="t.color ? { color: t.color } : {}">
+            {{ t.value }}<span v-if="t.unit" class="mp-tile-u">{{ t.unit }}</span>
+          </span>
+          <div v-if="t.pct != null" class="mp-tile-track">
+            <i class="mp-tile-fill" :class="`lv-${t.level}`" :style="{ width: `${Math.min(100, t.pct)}%` }"></i>
+          </div>
+          <span v-else class="mp-tile-nobar mono"></span>
+        </div>
       </div>
+      <div v-if="detailLine" class="mp-detail dim">{{ detailLine }}</div>
     </div>
 
-    <!-- 图表网格：全量指标族（时序库家族缺失时自动隐卡） -->
-    <div class="chart-grid">
-      <div v-for="c in chartDefs" :key="c.key" v-show="hasSeries(c)" class="hud-card chart-card">
-        <span class="hud-corner-tr"></span>
-        <span class="hud-corner-bl"></span>
-        <div class="chart-head">
-          <span class="chart-title">{{ c.title }}</span>
-          <span class="dim chart-sub mono">{{ c.unit }}</span>
-        </div>
-        <div :ref="setChartEl(c.key)" class="chart-body"></div>
+    <!-- 历史趋势：单一大面板，精选六图（2×3） -->
+    <div class="hud-card mp-trend">
+      <span class="hud-corner-tr"></span>
+      <span class="hud-corner-bl"></span>
+      <div class="mp-trend-head">
+        <span class="mp-trend-title">历史趋势</span>
+        <span class="mp-trend-sub mono">{{ range.toUpperCase() }} · STEP {{ stepText || '—' }}</span>
       </div>
+      <div class="mp-chart-grid">
+        <div v-for="c in chartDefs" v-show="hasSeries(c)" :key="c.key" class="mp-chart">
+          <div class="mp-chart-cap">
+            <span class="mp-chart-label mono">{{ c.title }}</span>
+            <span class="mp-chart-unit mono dim">{{ c.unit }}</span>
+          </div>
+          <div :ref="setChartEl(c.key)" class="mp-chart-body"></div>
+        </div>
+      </div>
+      <div v-if="!anySeries && !tsdbDown" class="mp-empty dim">暂无时序数据（主机刚接入，稍候自动积累）</div>
     </div>
 
     <!-- 日志（保留） -->
-    <div class="hud-card log-card">
+    <div class="hud-card mp-log">
       <span class="hud-corner-tr"></span>
       <span class="hud-corner-bl"></span>
-      <div class="chart-head">
-        <span class="chart-title">日志</span>
+      <div class="mp-trend-head">
+        <span class="mp-trend-title">日志</span>
       </div>
       <t-table :data="logs" :columns="logColumns" row-key="timestamp" :loading="loadingLogs" size="small" hover>
         <template #level="{ row }">
@@ -75,10 +93,10 @@ import { getLogs, getTSDb, getMetrics, type Agent, type LogEntry, type TSDbData 
 import { useAutoRefresh } from '@/hooks';
 
 /**
- * 监控面板（主机详情）：全量时序视图，对标 pika agent 监控页。
- * 数据源两级：VictoriaMetrics（1h~30d 预设区间 + 保峰聚合）为主；
- * tsdb 未启用时回退 getMetrics（2h 内存环形，仅 4 基础图）。
- * Hero 快照取 last_metrics（实时值），图表取时序库。
+ * 监控面板（主机详情）：Hero 快照 + 单面板精选时序趋势。
+ * 精选六图（CPU/内存/网络/磁盘IO/TCP/温度）克制呈现——全量族走
+ * Grafana 时序视图；本面板保证一眼优雅。
+ * 数据源：VictoriaMetrics（1h~30d 预设 + 保峰聚合）；未启用降级 2h 环形。
  */
 const props = defineProps<{ agentId: string; meta?: Agent | null }>();
 
@@ -87,75 +105,93 @@ const range = ref('1h');
 const stepSec = ref(0);
 const tsdbDown = ref(false);
 
-/* ================= Hero 快照（last_metrics 实时值） ================= */
+/* ================= Hero 快照 ================= */
 
 const lm = computed(() => props.meta?.last_metrics || null);
 
-const heroItems = computed(() => {
-  if (!lm.value) return [];
-  const pct = (v?: number) => (v ?? 0).toFixed(1);
-  const warn = (v: number, a: number, b: number) => (v >= b ? '#D9494B' : v >= a ? '#E37318' : '');
-  const out = [
-    { label: 'CPU', value: pct(lm.value.cpu_percent), unit: '%', color: warn(lm.value.cpu_percent, 75, 90) },
-    { label: 'MEM', value: pct(lm.value.mem_percent), unit: '%', color: warn(lm.value.mem_percent, 80, 92) },
-    { label: 'DSK', value: pct(lm.value.disk_percent), unit: '%', color: warn(lm.value.disk_percent, 80, 92) },
-    { label: 'SWAP', value: pct(lm.value.swap_percent), unit: '%', color: warn(lm.value.swap_percent ?? 0, 40, 80) },
-    { label: 'LOAD1', value: (lm.value.load1 ?? 0).toFixed(2), unit: '', color: '' },
+function levelOf(v: number): number {
+  if (v >= 90) return 3;
+  if (v >= 75) return 2;
+  return 0;
+}
+function levelColor(lv: number): string {
+  return lv === 3 ? '#f43f5e' : lv === 2 ? '#f59e0b' : '';
+}
+
+type Tile = { label: string; value: string; unit?: string; pct?: number; level?: number; color?: string };
+
+const tiles = computed<Tile[]>(() => {
+  const m = lm.value;
+  if (!m) return [];
+  const f1 = (v: number) => v.toFixed(1);
+  const out: Tile[] = [
+    { label: 'CPU', value: f1(m.cpu_percent), unit: '%', pct: m.cpu_percent, level: levelOf(m.cpu_percent), color: levelColor(levelOf(m.cpu_percent)) },
+    { label: '内存', value: f1(m.mem_percent), unit: '%', pct: m.mem_percent, level: levelOf(m.mem_percent), color: levelColor(levelOf(m.mem_percent)) },
+    { label: '磁盘', value: f1(m.disk_percent), unit: '%', pct: m.disk_percent, level: levelOf(m.disk_percent), color: levelColor(levelOf(m.disk_percent)) },
+    { label: '负载', value: (m.load1 ?? 0).toFixed(2) },
   ];
-  if ((lm.value.cpu_steal_percent ?? 0) > 0.5)
-    out.push({ label: 'STEAL', value: pct(lm.value.cpu_steal_percent), unit: '%', color: '#E37318' });
-  if (lm.value.uptime_sec)
-    out.push({ label: 'UPTIME', value: upText(lm.value.uptime_sec), unit: '', color: '' });
+  if ((m.swap_total_kb ?? 0) > 0)
+    out.push({ label: 'Swap', value: f1(m.swap_percent ?? 0), unit: '%', pct: m.swap_percent ?? 0, level: (m.swap_percent ?? 0) >= 80 ? 3 : 0, color: (m.swap_percent ?? 0) >= 80 ? '#f43f5e' : '' });
   return out;
 });
 
-function upText(sec: number) {
-  const d = Math.floor(sec / 86400);
-  const h = Math.floor((sec % 86400) / 3600);
-  return d > 0 ? `${d}d ${h}h` : `${h}h ${Math.floor((sec % 3600) / 60)}m`;
+const detailLine = computed(() => {
+  const m = lm.value;
+  if (!m) return '';
+  const parts: string[] = [];
+  if (m.mem_available_kb) parts.push(`可用 ${kbText(m.mem_available_kb)}`);
+  if (m.mem_cached_kb) parts.push(`缓存 ${kbText(m.mem_cached_kb)}`);
+  if ((m.cpu_steal_percent ?? 0) > 0.5) parts.push(`Steal ${m.cpu_steal_percent!.toFixed(1)}%`);
+  if (m.uptime_sec) parts.push(`运行 ${upText(m.uptime_sec)}`);
+  return parts.join(' · ');
+});
+
+function kbText(kb?: number): string {
+  if (!kb) return '-';
+  if (kb >= 1024 * 1024) return `${(kb / 1024 / 1024).toFixed(1)} GB`;
+  return `${Math.round(kb / 1024)} MB`;
 }
 
-/* ================= 时序图表 ================= */
+function upText(sec: number): string {
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  return d > 0 ? `${d} 天 ${h} 小时` : `${h} 小时`;
+}
+
+/* ================= 时序图表（精选六图） ================= */
 
 type ChartDef = {
   key: string;
   title: string;
   unit: string;
-  families: string[];           // 依次叠加的家族（序列来源）
-  colors: string[];             // 每家族主色（多序列家族内按序渐变取色）
-  yMax?: number;                // 百分比类 100
-  bytes?: boolean;              // Y 轴按字节可读化
-  stack?: boolean;              // TCP 堆叠观感（未启用，暂留）
+  families: string[];
+  colors: string[];
+  yMax?: number;
+  bytes?: boolean;
 };
 
-const MULTI_PALETTE = ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#f97316', '#14b8a6'];
+const MULTI_PALETTE = ['#22d3ee', '#34d399', '#fbbf24', '#fb7185', '#c084fc', '#38bdf8', '#f97316', '#4ade80'];
 
-/** 图表布局（pika detail 同序：CPU/内存 → 网络/磁盘 → 连接/温度 → 负载） */
 const chartDefs: ChartDef[] = [
-  { key: 'cpu', title: 'CPU 使用率', unit: '%', families: ['cpu'], colors: ['#2563eb'], yMax: 100 },
-  { key: 'steal', title: 'CPU Steal（宿主抢占）', unit: '%', families: ['steal'], colors: ['#f59e0b'] },
-  { key: 'mem', title: '内存 / Swap 使用率', unit: '%', families: ['mem', 'swap'], colors: ['#10b981', '#fbbf24'], yMax: 100 },
-  { key: 'mem_avail', title: '内存可用', unit: 'B', families: ['mem_avail'], colors: ['#38bdf8'], bytes: true },
-  { key: 'net', title: '网络吞吐', unit: 'B/s', families: ['net_rx', 'net_tx'], colors: ['#2C70F6', '#6FD598'], bytes: true },
-  { key: 'disk_io', title: '磁盘 IO', unit: 'B/s', families: ['disk_r', 'disk_w'], colors: ['#2C70F6', '#6FD598'], bytes: true },
-  { key: 'disk_util', title: '磁盘忙时占比', unit: '%', families: ['disk_util'], colors: ['#8b5cf6'], yMax: 100 },
-  { key: 'tcp', title: 'TCP 连接状态', unit: 'count', families: ['tcp'], colors: MULTI_PALETTE },
+  { key: 'cpu', title: 'CPU 使用率', unit: '%', families: ['cpu'], colors: ['#3b82f6'], yMax: 100 },
+  { key: 'mem', title: '内存使用率', unit: '%', families: ['mem'], colors: ['#10b981'], yMax: 100 },
+  { key: 'net', title: '网络吞吐', unit: 'B/s', families: ['net_rx', 'net_tx'], colors: ['#3b82f6', '#34d399'], bytes: true },
+  { key: 'disk_io', title: '磁盘 IO', unit: 'B/s', families: ['disk_r', 'disk_w'], colors: ['#3b82f6', '#34d399'], bytes: true },
+  { key: 'tcp', title: 'TCP 连接状态', unit: 'COUNT', families: ['tcp'], colors: MULTI_PALETTE },
   { key: 'temp', title: '硬件温度', unit: '°C', families: ['temp'], colors: MULTI_PALETTE },
-  { key: 'load', title: '负载 (1min)', unit: '', families: ['load1'], colors: ['#8b5cf6'] },
-  { key: 'disk', title: '磁盘使用率', unit: '%', families: ['disk'], colors: ['#f59e0b'], yMax: 100 },
-  { key: 'procs', title: '进程数', unit: '', families: ['procs'], colors: ['#64748b'] },
 ];
 
 const data = shallowRef<TSDbData | null>(null);
 
-/** 家族里有没有可用序列（决定卡显隐） */
 function hasSeries(c: ChartDef): boolean {
-  if (tsdbDown.value) return ['cpu', 'mem', 'disk', 'load'].includes(c.key);
+  if (tsdbDown.value) return ['cpu', 'mem'].includes(c.key);
   const s = data.value?.series || {};
   return c.families.some((f) => (s[f]?.length ?? 0) > 0);
 }
 
-/* ---- DOM refs：按 key 收集图表容器 ---- */
+const anySeries = computed(() => chartDefs.some(hasSeries));
+
+/* ---- DOM refs ---- */
 const chartEls = reactive<Record<string, HTMLElement | null>>({});
 const charts = new Map<string, echarts.ECharts>();
 function setChartEl(key: string) {
@@ -172,7 +208,7 @@ function bytesFmt(v: number): string {
   return `${Math.round(v)}`;
 }
 
-/** 泛化渲染：一卡一族集合，渐变面积 + 虚线网格 + mono 轴 + 色点 tooltip */
+/** 泛化渲染：渐变面积 + 稀疏虚线网格 + mono 轴 + 暗色色点 tooltip */
 function renderChart(c: ChartDef) {
   const el = chartEls[c.key];
   if (!el) return;
@@ -182,7 +218,6 @@ function renderChart(c: ChartDef) {
     charts.set(c.key, chart);
   }
 
-  const fallback = tsdbDown.value;
   const s = data.value?.series || {};
   const legend: string[] = [];
   const seriesOpts: any[] = [];
@@ -191,8 +226,7 @@ function renderChart(c: ChartDef) {
   let colorIdx = 0;
   for (const f of c.families) {
     let list = s[f] || [];
-    /* 降级：tsdb 未启用时 4 基础图回退内存环形数据 */
-    if (fallback) {
+    if (tsdbDown.value) {
       list = legacySeries(c.key) || [];
       if (!list.length) { familyIdx++; continue; }
     }
@@ -203,15 +237,16 @@ function renderChart(c: ChartDef) {
       seriesOpts.push({
         name,
         type: 'line',
-        smooth: true,
+        smooth: 0.4,
         showSymbol: false,
         connectNulls: true,
+        sampling: 'lttb',
         data: one.points.map((p) => [p.t, p.v]),
-        lineStyle: { width: 1.8, color, shadowColor: `${color}66`, shadowBlur: 4 },
+        lineStyle: { width: 2, color, shadowColor: `${color}55`, shadowBlur: 5 },
         itemStyle: { color },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: `${color}44` },
+            { offset: 0, color: `${color}3A` },
             { offset: 1, color: `${color}00` },
           ]),
         },
@@ -228,28 +263,30 @@ function renderChart(c: ChartDef) {
 
   chart.setOption(
     {
-      grid: { left: 46, right: 14, top: 26, bottom: 30 },
+      grid: { left: 40, right: 8, top: legend.length > 1 && legend.length <= 4 ? 22 : 10, bottom: 22 },
       legend: {
-        show: legend.length > 1,
+        show: legend.length > 1 && legend.length <= 4,
         top: 0,
         right: 0,
         icon: 'circle',
-        itemWidth: 7,
-        itemHeight: 7,
+        itemWidth: 6,
+        itemHeight: 6,
+        itemGap: 10,
         textStyle: { fontSize: 10, color: 'rgba(148, 163, 184, 0.9)', fontFamily: 'IBM Plex Mono, Menlo, monospace' },
       },
       tooltip: {
         trigger: 'axis',
-        backgroundColor: 'rgba(15, 23, 42, 0.92)',
-        borderColor: 'rgba(148, 163, 184, 0.25)',
+        backgroundColor: 'rgba(10, 14, 24, 0.92)',
+        borderColor: 'rgba(148, 163, 184, 0.2)',
+        padding: [8, 10],
         textStyle: { color: '#e2e8f0', fontSize: 11 },
         formatter: (ps: any) => {
           if (!ps?.length) return '';
-          const head = `<div style="font-family:monospace;font-size:10px;opacity:.75;margin-bottom:3px">${dayjs(ps[0].data[0]).format('MM-DD HH:mm')}</div>`;
+          const head = `<div style="font-family:monospace;font-size:10px;opacity:.65;margin-bottom:3px">${dayjs(ps[0].data[0]).format('MM-DD HH:mm')}</div>`;
           const rows = ps
             .map((p: any) => {
               const v = c.bytes ? bytesFmt(p.data[1]) : (c.yMax === 100 ? `${Number(p.data[1]).toFixed(1)}%` : p.data[1]);
-              return `<div style="display:flex;align-items:center;gap:5px;margin-top:2px"><span style="width:7px;height:7px;border-radius:50%;background:${p.color}"></span><span style="flex:1">${p.seriesName}</span><span style="font-family:monospace">${v}</span></div>`;
+              return `<div style="display:flex;align-items:center;gap:6px;margin-top:2px"><span style="width:6px;height:6px;border-radius:50%;background:${p.color}"></span><span style="flex:1">${p.seriesName}</span><span style="font-family:monospace">${v}</span></div>`;
             })
             .join('');
           return head + rows;
@@ -258,24 +295,26 @@ function renderChart(c: ChartDef) {
       xAxis: {
         type: 'time',
         axisLabel: {
-          color: 'rgba(148, 163, 184, 0.85)',
+          color: 'rgba(148, 163, 184, 0.8)',
           fontFamily: 'IBM Plex Mono, Menlo, monospace',
           fontSize: 10,
           hideOverlap: true,
         },
-        axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.25)' } },
+        axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.2)' } },
+        axisTick: { show: false },
         splitLine: { show: false },
       },
-        yAxis: {
+      yAxis: {
         type: 'value',
         max: c.yMax,
+        splitNumber: 2,
         axisLabel: {
-          color: 'rgba(148, 163, 184, 0.85)',
+          color: 'rgba(148, 163, 184, 0.8)',
           fontFamily: 'IBM Plex Mono, Menlo, monospace',
           fontSize: 10,
           formatter: (v: number) => (c.bytes ? bytesFmt(v) : v),
         },
-        splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.12)', type: 'dashed', dashOffset: 4 } },
+        splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.1)', type: [3, 5] } },
       },
       series: seriesOpts,
     },
@@ -284,7 +323,9 @@ function renderChart(c: ChartDef) {
 }
 
 function legendName(chartKey: string, family: string, raw: string): string {
-  if (!raw) return chartKey === 'mem' && family === 'swap' ? 'swap' : family;
+  if (!raw) {
+    return chartKey === 'cpu' ? 'CPU' : chartKey === 'mem' ? '内存' : family;
+  }
   if (chartKey === 'net') return `${raw} ${family === 'net_rx' ? '↓' : '↑'}`;
   if (chartKey === 'disk_io') return `${raw} ${family === 'disk_r' ? '读' : '写'}`;
   return raw;
@@ -292,8 +333,7 @@ function legendName(chartKey: string, family: string, raw: string): string {
 
 function colorFor(c: ChartDef, familyIdx: number, colorIdx: number): string {
   if (c.families.length > 1) return c.colors[familyIdx % c.colors.length];
-  if (c.families.length === 1 && c.colors.length === 1) return c.colors[0];
-  /* 多序列家族（tcp/temp/disk_util 多盘）：家族色起头，后续调色板 */
+  if (c.colors.length === 1) return c.colors[0];
   return MULTI_PALETTE[colorIdx % MULTI_PALETTE.length];
 }
 
@@ -301,7 +341,7 @@ function colorFor(c: ChartDef, familyIdx: number, colorIdx: number): string {
 const legacy = ref<Record<string, any[]> | null>(null);
 function legacySeries(key: string) {
   if (!legacy.value) return null;
-  const map: Record<string, string> = { cpu: 'cpu', mem: 'mem', disk: 'disk', load: 'load1' };
+  const map: Record<string, string> = { cpu: 'cpu', mem: 'mem' };
   const f = map[key];
   if (!f) return null;
   return [{ name: '', points: (legacy.value[f] || []).map((p: any) => ({ t: p.timestamp, v: p[f] })) }];
@@ -347,7 +387,7 @@ async function fetchAll() {
   logs.value = [...l].reverse();
   renderAll();
   /* v-show 卡片从隐藏转显示后容器宽高就绪，下一拍统一 resize */
-  requestAnimationFrame(() => charts.forEach((c) => c.resize()));
+  requestAnimationFrame(() => charts.forEach((ch) => ch.resize()));
 }
 
 function renderAll() {
@@ -364,7 +404,7 @@ function onResize() {
   charts.forEach((c) => c.resize());
 }
 
-const stepText = computed(() => (stepSec.value >= 3600 ? `${stepSec.value / 3600}h` : stepSec.value >= 60 ? `${stepSec.value / 60}m` : `${stepSec.value}s`));
+const stepText = computed(() => (stepSec.value >= 3600 ? `${stepSec.value / 3600}h` : stepSec.value >= 60 ? `${stepSec.value / 60}m` : stepSec.value ? `${stepSec.value}s` : ''));
 
 /** 自动刷新：挂载即拉取，此后每 15s 一轮；后台标签页暂停、切回补刷 */
 const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, 15);
@@ -382,15 +422,21 @@ defineExpose({ refresh });
 </script>
 
 <style scoped>
-/* ---- 区间切换 pills（mono 大写，激活青色填充） ---- */
+/* ---- 顶条 ---- */
+.mp-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
 .live-bar {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 12px;
   color: var(--td-text-color-placeholder);
   font-size: 12px;
-  flex-wrap: wrap;
 }
 .live-dot {
   width: 8px;
@@ -406,13 +452,13 @@ defineExpose({ refresh });
 .live-sub {
   margin-left: 4px;
 }
+
 .range-pills {
   display: inline-flex;
   gap: 4px;
-  margin-left: 12px;
 }
 .range-pill {
-  padding: 2px 10px;
+  padding: 2px 11px;
   border-radius: 999px;
   border: 1px solid rgba(148, 163, 184, 0.35);
   background: transparent;
@@ -422,7 +468,7 @@ defineExpose({ refresh });
   cursor: pointer;
   transition: all 0.2s ease;
 }
-.range-pill:hover {
+.range-pill:hover:not(:disabled) {
   border-color: var(--td-brand-color);
   color: var(--td-brand-color);
 }
@@ -431,87 +477,149 @@ defineExpose({ refresh });
   border-color: var(--td-brand-color);
   color: #fff;
 }
+.range-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 
-/* ---- Hero 快照网格（pika MetricItem） ---- */
-.hero-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 10px;
+/* ---- Hero 快照 ---- */
+.mp-hero {
+  border-radius: 10px;
+  padding: 18px 22px 14px;
   margin-bottom: 14px;
 }
-.hero-item {
+.mp-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 18px 26px;
+}
+.mp-tile {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: var(--td-bg-color-container);
+  gap: 4px;
 }
-:root[theme-mode='dark'] .hero-item {
-  background: rgba(0, 0, 0, 0.35);
-  border-color: rgba(6, 182, 212, 0.18);
-}
-.hero-k {
+.mp-tile-k {
   font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
   color: var(--td-text-color-secondary);
 }
-:root[theme-mode='dark'] .hero-k {
+:root[theme-mode='dark'] .mp-tile-k {
   color: var(--ctf-cyan, #06b6d4);
+  opacity: 0.85;
 }
-.hero-v {
-  font-size: 20px;
+.mp-tile-v {
+  font-size: 26px;
   font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  color: var(--td-text-color-primary);
 }
-:root[theme-mode='dark'] .hero-v {
+:root[theme-mode='dark'] .mp-tile-v {
   text-shadow: 0 0 10px currentColor;
   opacity: 0.95;
 }
-.hero-unit {
-  font-size: 10px;
+.mp-tile-u {
+  font-size: 12px;
+  font-weight: 600;
+  margin-left: 2px;
+  opacity: 0.55;
+}
+.mp-tile-track {
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.18);
+  margin-top: 2px;
+}
+.mp-tile-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.6s ease;
+  background: linear-gradient(90deg, #06b6d4, #3b82f6);
+}
+.mp-tile-fill.lv-2 { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.mp-tile-fill.lv-3 { background: linear-gradient(90deg, #e11d48, #f43f5e); }
+.mp-tile-nobar {
+  height: 5px;
+  margin-top: 2px;
+}
+.mp-detail {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 12px;
+  letter-spacing: 0.02em;
 }
 
-/* ---- 图表网格：2 列，窄屏单列 ---- */
-.chart-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+/* ---- 趋势大面板 ---- */
+.mp-trend {
+  border-radius: 10px;
+  padding: 18px 22px 20px;
 }
-@media (max-width: 900px) {
-  .chart-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.chart-card {
-  border-radius: 8px;
-  padding: 14px 16px 8px;
-}
-.chart-head {
+.mp-trend-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 4px;
+  margin-bottom: 14px;
 }
-.chart-title {
-  font-size: 13px;
+.mp-trend-title {
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
-.chart-sub {
+.mp-trend-sub {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--td-text-color-placeholder);
+}
+.mp-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 28px;
+}
+@media (max-width: 900px) {
+  .mp-chart-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.mp-chart-cap {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+.mp-chart-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--td-text-color-secondary);
+}
+:root[theme-mode='dark'] .mp-chart-label {
+  color: var(--ctf-cyan, #06b6d4);
+  opacity: 0.8;
+}
+.mp-chart-unit {
   font-size: 10px;
   letter-spacing: 0.1em;
 }
-.chart-body {
-  height: 180px;
+.mp-chart-body {
+  height: 168px;
+}
+.mp-empty {
+  text-align: center;
+  padding: 30px 0;
+  font-size: 12px;
 }
 
-.log-card {
-  border-radius: 8px;
-  padding: 14px 16px;
+/* ---- 日志 ---- */
+.mp-log {
+  border-radius: 10px;
+  padding: 18px 22px;
   margin-top: 14px;
 }
 </style>
