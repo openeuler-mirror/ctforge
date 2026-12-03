@@ -10,9 +10,8 @@
 
 /* /proc/stat 采样差值计算 CPU 使用率（steal 不计入分子分母：
  * 宿主机繁忙时 vCPU 被偷走的时间若算作本机使用率，会让 guest 在
- * 宿主高负载时恒报 100%；steal 单独累计供扩展使用） */
-static uint64_t g_steal_last;
-static int read_cpu(uint64_t *idle_all, uint64_t *total) {
+ * 宿主高负载时恒报 100%；steal 单独差分出占用率供上报） */
+static int read_cpu(uint64_t *idle_all, uint64_t *total, uint64_t *steal_out) {
     FILE *f = fopen("/proc/stat", "r");
     if (!f) return -1;
     char line[256];
@@ -28,7 +27,8 @@ static int read_cpu(uint64_t *idle_all, uint64_t *total) {
     *idle_all = idle + iowait;
     /* steal 从总量中剔除：guest 真实可用时间为除掉 steal 的部分 */
     *total = user + nice + system + idle + iowait + irq + softirq;
-    g_steal_last = steal;
+    if (steal_out)
+        *steal_out = steal;
     return 0;
 }
 
@@ -42,30 +42,44 @@ static int read_cpu(uint64_t *idle_all, uint64_t *total) {
  * 干净的多秒窗口。 */
 #define CPU_MIN_WINDOW_MS 2000
 
-static double cpu_percent_sample(void) {
-    static uint64_t p_idle = 0, p_total = 0;
-    static double last_pct = 0.0;
+static double cpu_percent_sample(double *steal_pct_out) {
+    static uint64_t p_idle = 0, p_total = 0, p_steal = 0;
+    static double last_pct = 0.0, last_steal = 0.0;
     static long long last_ms = 0;
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     long long now = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-    if (p_total != 0 && last_ms && now - last_ms < CPU_MIN_WINDOW_MS)
+    if (p_total != 0 && last_ms && now - last_ms < CPU_MIN_WINDOW_MS) {
+        if (steal_pct_out) *steal_pct_out = last_steal;
         return last_pct; /* 窗口过近：沿用上次结果，基线不动 */
-    uint64_t idle, total;
-    if (read_cpu(&idle, &total) < 0) return last_pct;
+    }
+    uint64_t idle, total, steal = 0;
+    if (read_cpu(&idle, &total, &steal) < 0) {
+        if (steal_pct_out) *steal_pct_out = last_steal;
+        return last_pct;
+    }
     if (p_total == 0 || total <= p_total) {
         /* 首次采样，或计数器冻结（VM 的 vCPU 被宿主抢占、tick 停走）：
          * 基线对齐后沿用上次结果——冻结期间读数未知，硬回落 0% 会把
          * 曲线打塌成锯齿 */
-        p_idle = idle; p_total = total; last_ms = now;
+        p_idle = idle; p_total = total; p_steal = steal; last_ms = now;
+        if (steal_pct_out) *steal_pct_out = last_steal;
         return last_pct;
     }
     uint64_t dt = total - p_total, di = idle - p_idle;
-    p_idle = idle; p_total = total; last_ms = now;
+    uint64_t steal_dt = steal - p_steal;
+    p_idle = idle; p_total = total; p_steal = steal; last_ms = now;
     double pct = 100.0 * (double)(dt - di) / (double)dt;
     if (pct < 0) pct = 0;
     if (pct > 100) pct = 100;
     last_pct = pct;
+    /* steal 占全部 CPU 时间（本机时间 + 被偷走时间）的比例：
+     * 虚机/云主机上宿主超卖的直接信号，宿主抢占越重该值越高 */
+    double spct = 100.0 * (double)steal_dt / (double)(dt + steal_dt);
+    if (spct < 0) spct = 0;
+    if (spct > 100) spct = 100;
+    last_steal = spct;
+    if (steal_pct_out) *steal_pct_out = spct;
     return pct;
 }
 
@@ -98,7 +112,14 @@ void ctc_collect_metrics(ctc_metrics *m) {
         else used = m->mem_total_kb - free_ - buffers - cached;
         m->mem_used_kb = used;
         if (m->mem_total_kb) m->mem_percent = 100.0 * (double)used / (double)m->mem_total_kb;
+        /* 明细随主指标一并上报：available 是判断内存压力的权威值，
+         * cached/buffers 能解释「used 高但无压力」的常态；三者缺省 0 */
+        m->mem_available_kb = avail;
+        m->mem_cached_kb = cached;
+        m->mem_buffers_kb = buffers;
         m->swap_used_kb = m->swap_total_kb > sfree ? m->swap_total_kb - sfree : 0;
+        if (m->swap_total_kb)
+            m->swap_percent = 100.0 * (double)m->swap_used_kb / (double)m->swap_total_kb;
     }
 
     /* disk (/) */
@@ -120,5 +141,5 @@ void ctc_collect_metrics(ctc_metrics *m) {
         closedir(d);
     }
 
-    m->cpu_percent = cpu_percent_sample();
+    m->cpu_percent = cpu_percent_sample(&m->cpu_steal_percent);
 }
