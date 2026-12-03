@@ -440,6 +440,12 @@ void collector_stop(void);
 int collector_register(const char *module_name, int logmap_fd);
 void collector_unregister(const char *module_name);
 int collector_status(json_object **result);
+/* append one JSONL record for a non-eBPF producer (e.g. an elf
+ * child event notification); json_fragment must be a valid
+ * "key":value,... piece - it is spliced in unescaped
+ */
+void collector_log_external(const char *module_name,
+			    const char *json_fragment);
 
 /* Netlink & Command Ops */
 int netlink_thread_start(void);
