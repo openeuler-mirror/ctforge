@@ -19,6 +19,7 @@ all:
 	make -C ctforgectl
 	make -C ctforge-signer
 	make -C payload-ebpf
+	make -C payload-elf
 	make -C payload-kmod
 	@echo "-> All ok! All success!"
 
@@ -36,6 +37,8 @@ clean:
 	@echo "-> clean ctforge-signer success!"
 	make -C payload-ebpf clean
 	@echo "-> clean payload-ebpf success!"
+	make -C payload-elf clean
+	@echo "-> clean payload-elf success!"
 	make -C payload-kmod clean
 	@echo "-> clean payload-kmod success!"
 
