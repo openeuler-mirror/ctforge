@@ -355,6 +355,14 @@ func (s *Server) handleHandshake(conn net.Conn, hello *proto.Message) {
 			s.st.SetApproval(req.AgentID, "pending", "")
 			ack.Approved = false
 			ack.Message = "pending approval from administrator"
+			// 新建/状态变化的 pending 记录必须触发持久化：批准台数据只经
+			// OnApprovalChange → approvals.json 落盘，不通知则待批准主机仅
+			// 存在于内存，服务重启后从批准台消失（agent 若不再重试，管理
+			// 员将永久无从知晓该接入请求）。仅在状态实际变化时触发——
+			// agent 周期性重试握手不会反复落盘。
+			if !found || existing == nil || existing.Approval != "pending" || byMachine {
+				s.NotifyApprovalChange()
+			}
 		}
 	}
 

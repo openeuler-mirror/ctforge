@@ -405,3 +405,36 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
 	}
 	t.Fatal("等待条件超时")
 }
+
+// TestHandshakePendingNotifiesPersistence 默认批准关闭：新建 pending 记录必须
+// 触发 OnApprovalChange——批准台数据只经该回调 → approvals.json 落盘。
+// 旧代码 pending 分支不通知：待批准主机仅存于内存，服务重启后从批准台
+// 消失，agent 若不再重试，管理员将永久无从知晓该接入请求。
+func TestHandshakePendingNotifiesPersistence(t *testing.T) {
+	st := store.New(t.TempDir())
+	srv := NewServer(st, "")
+	srv.SetIdentity("srv-pend", "test", "127.0.0.1", 9000)
+	s := store.NewSettings("")
+	if err := s.SetAutoApprove(false); err != nil {
+		t.Fatalf("关闭默认批准失败: %v", err)
+	}
+	srv.SetSettings(s)
+
+	notified := 0
+	srv.OnApprovalChange = func() { notified++ }
+
+	ack := dialHandshake(t, srv, "pend-agent-1")
+	if ack.Approved {
+		t.Fatalf("默认批准关闭时未知主机不应准入，message=%q", ack.Message)
+	}
+	if notified == 0 {
+		t.Fatal("新建 pending 记录未触发 OnApprovalChange（重启后批准台将丢失该主机）")
+	}
+
+	// 状态未变的重复握手不应反复落盘（agent 会周期性重试握手）
+	before := notified
+	_ = dialHandshake(t, srv, "pend-agent-1")
+	if notified != before {
+		t.Fatalf("重复 pending 握手不应再次触发持久化（%d → %d）", before, notified)
+	}
+}
