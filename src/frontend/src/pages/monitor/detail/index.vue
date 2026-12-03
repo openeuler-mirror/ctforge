@@ -95,12 +95,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useRoute, useRouter } from 'vue-router';
 
 import { getAgent, type Agent } from '@/api/agent';
 import { hasPerm } from '@/utils/auth';
+import { useAutoRefresh } from '@/hooks';
 import AgentManagePanel from './AgentManagePanel.vue';
 import CmdbPanel from './CmdbPanel.vue';
 import ConfigPanel from './ConfigPanel.vue';
@@ -259,13 +260,8 @@ async function onSetRemark() {
 
 /** 远程升级/卸载已迁入 AgentManagePanel（Agent 管理功能视图） */
 
-let timer: number | undefined;
-
-onMounted(() => {
-  fetchAgent();
-  timer = window.setInterval(fetchAgent, 15000);
-});
-onUnmounted(() => window.clearInterval(timer));
+/** 主机信息自动刷新（15s）：后台标签页暂停、切回补刷；供面板 meta 展示最新明细 */
+useAutoRefresh(fetchAgent, 15);
 </script>
 
 <style scoped>

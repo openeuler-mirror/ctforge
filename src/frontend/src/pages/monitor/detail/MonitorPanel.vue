@@ -1,5 +1,10 @@
 <template>
   <div>
+    <div class="live-bar">
+      <span class="live-dot"></span>
+      <span>自动刷新中</span>
+      <span class="live-sub">每 15 秒 · 最近更新 {{ lastUpdateText }}</span>
+    </div>
     <t-row :gutter="16">
       <t-col :span="6">
         <t-card title="CPU 使用率" :bordered="false">
@@ -50,6 +55,7 @@ import * as echarts from 'echarts';
 import dayjs from 'dayjs';
 
 import { getLogs, getMetrics, type Agent, type LogEntry, type MetricPoint } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 /**
  * 监控面板（CPU/内存/磁盘/负载曲线 + 最近日志）。
@@ -77,8 +83,6 @@ const memChart = ref<HTMLElement>();
 const diskChart = ref<HTMLElement>();
 const loadChart = ref<HTMLElement>();
 const charts = shallowRef<echarts.ECharts[]>([]);
-
-let timer: number | undefined;
 
 const logColumns = [
   { colKey: 'time', title: '时间', width: 130 },
@@ -146,17 +150,18 @@ function onResize() {
   charts.value.forEach((c) => c.resize());
 }
 
-onMounted(() => {
-  fetchAll();
-  timer = window.setInterval(fetchAll, 15000);
-  window.addEventListener('resize', onResize);
-});
+/** 自动刷新：挂载即拉取，此后每 15s 一轮；后台标签页暂停、切回补刷 */
+const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, 15);
+
+const lastUpdateText = computed(() =>
+  lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('HH:mm:ss') : '—');
+
+onMounted(() => window.addEventListener('resize', onResize));
 onUnmounted(() => {
-  window.clearInterval(timer);
   window.removeEventListener('resize', onResize);
   charts.value.forEach((c) => c.dispose());
 });
-defineExpose({ refresh: fetchAll });
+defineExpose({ refresh });
 </script>
 
 <style scoped>
@@ -168,5 +173,31 @@ defineExpose({ refresh: fetchAll });
   margin-top: 8px;
   color: var(--td-text-color-placeholder);
   font-size: 12px;
+}
+
+.live-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--td-success-color);
+  animation: live-pulse 2s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.live-sub {
+  margin-left: 4px;
 }
 </style>
