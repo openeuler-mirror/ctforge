@@ -542,6 +542,127 @@ char *ctc_net_conn_json(void) {
     return b.p;
 }
 
+/* ================= 周期扩展采样（随 30s 指标消息上报，供时序库存储） ================= */
+
+/* 网卡速率：与 ctc_net_traffic_json 的按需累计值不同，这里维护进程级
+ * 基线做差分（MONOTONIC 计时，免疫时钟跳变），随指标周期上报 bytes/s。
+ * 虚拟/容器接口（veth/docker/br-/virbr/tun/tap 等）不进时序：无业务
+ * 意义且会让序列基数失控。计数器回绕/重置（ifdown 后 ifup）时该窗口
+ * 丢弃为 0，下个周期恢复。 */
+char *ctc_net_rates_json(void) {
+    typedef struct { char name[32]; unsigned long long rx, tx; } IfBase;
+    static IfBase prev[32];
+    static int nprev = 0;
+    static long long prev_ms = 0;
+
+    IfBase cur[32];
+    int ncur = 0;
+    FILE *f = fopen("/proc/net/dev", "r");
+    if (!f) return strdup("[]");
+    char line[512];
+    int lineno = 0;
+    while (fgets(line, sizeof(line), f) && ncur < 32) {
+        if (++lineno <= 2) continue; /* 两行表头 */
+        char name[64] = {0};
+        unsigned long long v[16] = {0};
+        int n = sscanf(line,
+            " %63[^:]: %llu %llu %llu %llu %llu %llu %llu %llu"
+            " %llu %llu %llu %llu %llu %llu %llu %llu",
+            name, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7],
+            &v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14], &v[15]);
+        if (n < 17) continue;
+        /* 物理接口白名单式排除（lo 在 sscanf 后单独判，前缀逐个比对） */
+        if (!strcmp(name, "lo") ||
+            !strncmp(name, "veth", 4) || !strncmp(name, "docker", 6) ||
+            !strncmp(name, "br-", 3) || !strncmp(name, "virbr", 5) ||
+            !strncmp(name, "tun", 3) || !strncmp(name, "tap", 3) ||
+            !strncmp(name, "wg", 2) || !strncmp(name, "cali", 4) ||
+            !strncmp(name, "flannel", 7) || !strncmp(name, "zt", 2) ||
+            !strncmp(name, "dummy", 5) || !strncmp(name, "ifb", 3))
+            continue;
+        snprintf(cur[ncur].name, sizeof(cur[ncur].name), "%s", name);
+        cur[ncur].rx = v[0];
+        cur[ncur].tx = v[8];
+        ncur++;
+    }
+    fclose(f);
+
+    struct timespec tsp;
+    clock_gettime(CLOCK_MONOTONIC, &tsp);
+    long long now_ms = (long long)tsp.tv_sec * 1000 + tsp.tv_nsec / 1000000;
+    double dt = prev_ms ? (double)(now_ms - prev_ms) / 1000.0 : 0;
+
+    xbuf b;
+    xb_init(&b);
+    xb_put(&b, "[");
+    int first = 1;
+    for (int i = 0; i < ncur; i++) {
+        double rxs = 0, txs = 0;
+        if (dt >= 0.5) {
+            for (int j = 0; j < nprev; j++) {
+                if (strcmp(prev[j].name, cur[i].name)) continue;
+                double drx = (double)(cur[i].rx - prev[j].rx);
+                double dtx = (double)(cur[i].tx - prev[j].tx);
+                if (drx < 0) drx = 0; /* 回绕：丢弃该窗口 */
+                if (dtx < 0) dtx = 0;
+                rxs = drx / dt;
+                txs = dtx / dt;
+                break;
+            }
+        }
+        char *e = xesc(cur[i].name);
+        char item[256];
+        snprintf(item, sizeof(item), "%s{\"name\":\"%s\",\"rx_bps\":%.0f,\"tx_bps\":%.0f}",
+                 first ? "" : ",", e, rxs, txs);
+        xb_put(&b, item);
+        free(e);
+        first = 0;
+    }
+    xb_put(&b, "]");
+
+    memcpy(prev, cur, sizeof(IfBase) * (size_t)ncur);
+    nprev = ncur;
+    prev_ms = now_ms;
+    return b.p;
+}
+
+/* TCP 连接状态计数：ss 输出的状态聚合（无远端 TOP——那是按需接口的事），
+ * 供时序库按状态出堆叠曲线。ss 不可用时回退 netstat。 */
+char *ctc_tcp_states_json(void) {
+    char *out = xrun_cmd("ss -tan 2>/dev/null | tail -n +2", 15);
+    if (!out || !*out) {
+        free(out);
+        out = xrun_cmd("netstat -tan 2>/dev/null | tail -n +3", 15);
+    }
+    if (!out || !*out) {
+        free(out);
+        return strdup("{}");
+    }
+
+    int est = 0, syn_sent = 0, syn_recv = 0, tw = 0, cw = 0, listen = 0, total = 0;
+    char *save = NULL;
+    for (char *ln = strtok_r(out, "\n", &save); ln; ln = strtok_r(NULL, "\n", &save)) {
+        char state[32] = {0};
+        if (sscanf(ln, "%31s", state) < 1) continue;
+        if (!strcmp(state, "State") || !strcmp(state, "Netid")) continue;
+        total++;
+        if (!strcmp(state, "ESTAB") || !strcmp(state, "ESTABLISHED")) est++;
+        else if (!strcmp(state, "SYN-SENT") || !strcmp(state, "SYN_SENT")) syn_sent++;
+        else if (!strcmp(state, "SYN-RECV") || !strcmp(state, "SYN_RECV")) syn_recv++;
+        else if (!strcmp(state, "TIME-WAIT") || !strcmp(state, "TIME_WAIT")) tw++;
+        else if (!strcmp(state, "CLOSE-WAIT") || !strcmp(state, "CLOSE_WAIT")) cw++;
+        else if (!strcmp(state, "LISTEN")) listen++;
+    }
+    free(out);
+
+    char buf[256];
+    snprintf(buf, sizeof(buf),
+             "{\"total\":%d,\"established\":%d,\"time_wait\":%d,\"close_wait\":%d,"
+             "\"listen\":%d,\"syn_recv\":%d,\"syn_sent\":%d}",
+             total, est, tw, cw, listen, syn_recv, syn_sent);
+    return strdup(buf);
+}
+
 /* ================= 远程命令执行 ================= */
 
 /* 执行命令，同步等待，超时用 timeout 命令保证 */
