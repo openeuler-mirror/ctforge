@@ -19,6 +19,8 @@ export interface CmdbRow {
   env?: string;
   department?: string;
   location?: string;
+  project?: string;
+  arch_tier?: string;
   description?: string;
   updated_at?: number;
   updated_by?: string;
@@ -30,6 +32,8 @@ export interface AssetUpdate {
   env?: string;
   department?: string;
   location?: string;
+  project?: string;
+  arch_tier?: string;
   description?: string;
 }
 

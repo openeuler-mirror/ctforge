@@ -123,6 +123,8 @@ export interface Agent {
     env?: string;
     department?: string;
     location?: string;
+    project?: string;  // 所属项目
+    arch_tier?: string; // 业务架构层级（区别于 agent 上报的 CPU arch）
     description?: string;
     updated_at?: number;
     updated_by?: string;
