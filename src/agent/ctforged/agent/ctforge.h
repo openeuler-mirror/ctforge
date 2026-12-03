@@ -216,6 +216,8 @@ char *ctc_sys_log_json(const char *source, const char *priority, const char *uni
 /* 网络监控 */
 char *ctc_net_traffic_json(void);
 char *ctc_net_conn_json(void);
+char *ctc_net_rates_json(void);   /* 周期采样：网卡速率（差分基线，随 metrics 上报） */
+char *ctc_tcp_states_json(void);  /* 周期采样：TCP 状态计数（随 metrics 上报） */
 
 /* 远程命令 */
 char *ctc_cmd_exec_json(const char *command, int timeout_sec, const char *shell);
