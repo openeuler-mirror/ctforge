@@ -217,6 +217,8 @@ end:
  *    the tail sign; a normal ELF gets the tail sign only
  *  - kmod: kernel module, tail sign only; an eBPF object is
  *    rejected (wrong domain, would never load as a module)
+ *  - elf: executable payload, tail sign only; an eBPF object is
+ *    rejected the same way (wrong domain, would never exec)
  */
 int do_sign(char *key_path, char *input_file, enum payload_kind kind)
 {
@@ -229,9 +231,11 @@ int do_sign(char *key_path, char *input_file, enum payload_kind kind)
 
 	bool check_ebpf_elf = is_ebpf_file(input_file);
 
-	if (kind == PAYLOAD_KIND_KMOD && check_ebpf_elf) {
-		pr_err("File %s is an eBPF object, not a kernel module",
-		       input_file);
+	if (kind != PAYLOAD_KIND_EBPF && check_ebpf_elf) {
+		pr_err("File %s is an eBPF object, not a %s payload",
+		       input_file,
+		       kind == PAYLOAD_KIND_KMOD ? "kernel module" :
+						   "executable");
 		return -1;
 	}
 
@@ -285,9 +289,11 @@ int do_verify_sign(char *key_path, char *input_file)
 	bool check_ebpf_elf = is_ebpf_file(input_file);
 	int ebpf_ret = 0, tail_ret = 0;
 
-	if (have_type && kind == PAYLOAD_KIND_KMOD && check_ebpf_elf) {
-		pr_err("File %s is an eBPF object, not a kernel module",
-		       input_file);
+	if (have_type && kind != PAYLOAD_KIND_EBPF && check_ebpf_elf) {
+		pr_err("File %s is an eBPF object, not a %s payload",
+		       input_file,
+		       kind == PAYLOAD_KIND_KMOD ? "kernel module" :
+						   "executable");
 		return 1;
 	}
 
