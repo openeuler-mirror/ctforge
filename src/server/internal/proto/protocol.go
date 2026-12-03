@@ -174,7 +174,47 @@ type MetricsPayload struct {
 	DiskTotalKB    uint64  `json:"disk_total_kb"`
 	DiskUsedKB     uint64  `json:"disk_used_kb"`
 	DiskPercent    float64 `json:"disk_percent"`
-	Procs          int     `json:"procs"`
+	Net    []NetRateItem `json:"net,omitempty"`    // 周期扩展：网卡速率
+	DiskIO []DiskIOItem  `json:"disk_io,omitempty"` // 周期扩展：磁盘 IO（独立基线）
+	TCP    *TCPStates    `json:"tcp,omitempty"`     // 周期扩展：TCP 连接状态计数
+	Temps  []TempItem    `json:"temps,omitempty"`   // 周期扩展：hwmon 温度
+	Procs  int           `json:"procs"`
+}
+
+// NetRateItem 网卡速率（agent 差分窗口内的 bytes/s）
+type NetRateItem struct {
+	Name  string  `json:"name"`
+	RxBps float64 `json:"rx_bps"`
+	TxBps float64 `json:"tx_bps"`
+}
+
+// DiskIOItem 物理盘 IO（agent 按上次采样间隔差分）
+type DiskIOItem struct {
+	Name      string  `json:"name"`
+	ReadKbps  float64 `json:"read_kbps"`
+	WriteKbps float64 `json:"write_kbps"`
+	ReadIops  float64 `json:"read_iops"`
+	WriteIops float64 `json:"write_iops"`
+	UtilPct   float64 `json:"util_pct"`
+}
+
+// TCPStates socket 状态聚合（ss/netstat 输出）
+type TCPStates struct {
+	Total       int `json:"total"`
+	Established int `json:"established"`
+	TimeWait    int `json:"time_wait"`
+	CloseWait   int `json:"close_wait"`
+	Listen      int `json:"listen"`
+	SynRecv     int `json:"syn_recv"`
+	SynSent     int `json:"syn_sent"`
+}
+
+// TempItem hwmon 传感器读数
+type TempItem struct {
+	Name      string  `json:"name"`
+	Label     string  `json:"label,omitempty"`
+	TempIndex int     `json:"temp_index"`
+	Celsius   float64 `json:"celsius"`
 }
 
 type HeartbeatPayload struct {
