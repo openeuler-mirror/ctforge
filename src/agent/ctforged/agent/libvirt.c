@@ -666,11 +666,12 @@ char *ctc_libvirt_info_json(const char *domain)
  *   destroy   强制断电（数据风险由前端二次确认兜底）
  *   reboot    优雅重启（ACPI）
  *   reset     强制复位（等同硬重启）
- *   pause     暂停（保留内存映像，不占 CPU）
+ *   suspend   暂停（保留内存映像，不占 CPU；注意 CLI 动词是
+ *             suspend——pause 只是 libvirt API 侧的名字）
  *   resume    从暂停恢复
  */
 static const char *const libvirt_actions[] = {
-	"start", "shutdown", "destroy", "reboot", "reset", "pause", "resume",
+	"start", "shutdown", "destroy", "reboot", "reset", "suspend", "resume",
 	NULL
 };
 
@@ -703,7 +704,7 @@ char *ctc_libvirt_action_json(const char *domain, const char *action)
 	char cmd[512];
 	int rc = -1;
 
-	/* resume/pause 域名在首位；其余动作 "virsh <action> <domain>" */
+	/* 全部动作均为 "virsh <action> <domain>" 形态（suspend/resume 同） */
 	snprintf(cmd, sizeof(cmd), "virsh %s %s '%s'", LIBVIRT_URI, action, domain);
 	char *out = virsh_run(cmd, &rc);
 	if (!out)
