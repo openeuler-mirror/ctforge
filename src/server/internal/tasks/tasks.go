@@ -331,6 +331,10 @@ func truncate(s string, n int) string {
 
 type Cron struct {
 	Minute, Hour, Day, Month, Week []int
+	// DayRestricted/WeekRestricted：日/周字段是否显式受限（非裸 "*"）。
+	// Vixie cron 语义：日与周同时受限时命中取 OR（"0 12 13 * 5"＝
+	// 13 号或每周五）；仅一侧受限时另一侧全命中，AND 与 OR 等价退化。
+	DayRestricted, WeekRestricted bool
 }
 
 func ParseCron(expr string) (*Cron, error) {
@@ -350,6 +354,8 @@ func ParseCron(expr string) (*Cron, error) {
 	return &Cron{
 		Minute: fields[0], Hour: fields[1], Day: fields[2],
 		Month: fields[3], Week: fields[4],
+		DayRestricted:  parts[2] != "*",
+		WeekRestricted: parts[4] != "*",
 	}, nil
 }
 
@@ -410,11 +416,19 @@ func NextRun(expr string, from time.Time) (time.Time, error) {
 	}
 	t := from.Truncate(time.Minute).Add(time.Minute)
 	for i := 0; i < 366*24*60; i++ {
+		dayMatch := contains(c.Day, t.Day())
+		weekMatch := contains(c.Week, int(t.Weekday()))
+		dayOK := dayMatch && weekMatch
+		if c.DayRestricted && c.WeekRestricted {
+			// Vixie cron：日与周同时受限取 OR——"0 12 13 * 5" 是
+			// "13 号或每周五"，不是"恰逢周五的 13 号"。仅一侧受限时
+			// 另一侧为全集合，AND 与 OR 等价，走上面的默认分支。
+			dayOK = dayMatch || weekMatch
+		}
 		if contains(c.Minute, t.Minute()) &&
 			contains(c.Hour, t.Hour()) &&
-			contains(c.Day, t.Day()) &&
-			contains(c.Month, int(t.Month())) &&
-			contains(c.Week, int(t.Weekday())) {
+			dayOK &&
+			contains(c.Month, int(t.Month())) {
 			return t, nil
 		}
 		t = t.Add(time.Minute)
