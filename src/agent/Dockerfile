@@ -37,10 +37,10 @@ RUN dnf install -y --setopt=install_weak_deps=False --nodocs \
         elfutils-libelf-devel elfutils-devel \
         openssl-devel xz-devel libuv-devel json-c-devel \
         zlib-devel zstd-devel \
-        binutils \
+        binutils golang \
     && dnf clean all \
     && rm -rf /var/cache/dnf
-# 工具链版本参考：clang 17.0.6 / bpftool 7.2.0 / make 4.4.1 / openssl 3.0.12
+# 工具链版本参考：clang 17.0.6 / bpftool 7.2.0 / make 4.4.1 / openssl 3.0.12 / go 1.21.4
 
 # 源码拷入：镜像内布局与仓库完全一致（/repo/src/agent/... + /repo/certs/），
 # 模块 Makefile 的 ../../../../certs 等相对路径按仓库语义解析，零特例
