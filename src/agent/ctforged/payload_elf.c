@@ -780,18 +780,80 @@ err_ctx:
 	return -1;
 }
 
+/*
+ * elf_wait_exit - wait up to grace_sec for the reader to publish
+ * the child exit. Returns 1 when the child is gone, 0 on timeout.
+ * Safe against a recycled pid: the reader publishes exited (and
+ * broadcasts) before it reaps.
+ */
+static int elf_wait_exit(struct payload_elf_proc *ctx, int grace_sec)
+{
+	struct timespec deadline;
+	int gone;
+
+	clock_gettime(CLOCK_REALTIME, &deadline);
+	deadline.tv_sec += grace_sec;
+	pthread_mutex_lock(&ctx->rpc_lock);
+	while (!ctx->exited) {
+		if (pthread_cond_timedwait(&ctx->rpc_done, &ctx->rpc_lock,
+					   &deadline) == ETIMEDOUT)
+			break;
+	}
+	gone = ctx->exited;
+	pthread_mutex_unlock(&ctx->rpc_lock);
+	return gone;
+}
+
+/* a well-behaved child gets this long to leave after the
+ * shutdown request, and once more after SIGTERM, before the
+ * teardown SIGKILL decides
+ */
+#define ELF_SHUTDOWN_GRACE_SEC 3
+
 static int elf_unload(struct module_info *mi)
 {
-	/* no graceful shutdown request yet: the escalation chain
-	 * lands with the unload hardening commit; teardown already
-	 * guarantees the child is dead and reaped before the module
-	 * is unregistered
-	 */
-	if (!mi->elf) {
+	struct payload_elf_proc *ctx = mi->elf;
+	json_object *reply = NULL;
+	const char *err;
+	int gone;
+
+	if (!ctx) {
 		pr_err("elf: module %s has no child context", mi->module_name);
 		return -1;
 	}
-	elf_teardown(mi, mi->elf);
+
+	/* graceful shutdown: ask the child to leave, then give it a
+	 * grace window; a child that does not implement the method
+	 * answers with an error and falls through to the signals.
+	 * The reply is not consumed - leaving is what counts, not
+	 * what the child said on the way out.
+	 */
+	(void)elf_rpc(mi, "shutdown", "", &reply, &err);
+	if (reply)
+		json_object_put(reply);
+
+	gone = elf_wait_exit(ctx, ELF_SHUTDOWN_GRACE_SEC);
+
+	if (!gone) {
+		pr_info("elf[%s]: child ignored shutdown, sending SIGTERM",
+			mi->module_name);
+		/* under the lock with exited still clear the pid can
+		 * only be a live child or our own zombie - the same
+		 * ordering contract as the teardown SIGKILL
+		 */
+		pthread_mutex_lock(&ctx->rpc_lock);
+		if (!ctx->exited)
+			kill(ctx->pid, SIGTERM);
+		pthread_mutex_unlock(&ctx->rpc_lock);
+		gone = elf_wait_exit(ctx, ELF_SHUTDOWN_GRACE_SEC);
+	}
+
+	/* teardown closes the pipes, joins the reader and - if the
+	 * child somehow outlived both signals - issues the SIGKILL
+	 * under the rpc lock, so the module cannot be unregistered
+	 * while the child lives
+	 */
+	elf_teardown(mi, ctx);
 	mi->elf = NULL;
 	return 0;
 }
