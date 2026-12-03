@@ -1,7 +1,12 @@
 package monitor
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"ctforge/server/internal/notify"
 	"ctforge/server/internal/proto"
@@ -170,5 +175,60 @@ func TestStreakResetAcrossOffline(t *testing.T) {
 	e.check()
 	if !activeAlertKinds(st, "a4")["high_cpu"] {
 		t.Fatal("重连后连续 2 轮 CPU 超阈未产生告警（streak 重置过度？）")
+	}
+}
+
+// waitForHits 等待 webhook 命中（通知为异步发送）。
+func waitForHits(t *testing.T, ch chan struct{}, msg string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(2 * time.Second):
+		t.Fatal(msg)
+	}
+}
+
+// TestRaiseNotifiesOnLevelEscalation 级别变化必须重新通知：
+// alerted map 按级别比较的设计意图就是"同级不刷屏、变化要再通知"。
+// 旧实现的升级路径（warning→critical）落进 AddAlert 去重更新分支
+// 返回 false，isNew=false 直接挡回——agent 上报异常升级到 critical
+// 永远静默，通知渠道只知道 warning。
+func TestRaiseNotifiesOnLevelEscalation(t *testing.T) {
+	hits := make(chan struct{}, 16)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits <- struct{}{}
+		w.WriteHeader(200)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	rulesFile := filepath.Join(dir, "rules.json")
+	cfg := `{"channels":[{"id":"ch1","name":"test","type":"webhook","enabled":true,"url":"` + srv.URL + `","method":"POST","format":"json"}],"rules":[{"id":"r1","name":"all","enabled":true,"kinds":["*"],"min_level":"info","channels":["ch1"]}]}`
+	if err := os.WriteFile(rulesFile, []byte(cfg), 0600); err != nil {
+		t.Fatalf("write rules: %v", err)
+	}
+
+	st := store.New(dir)
+	rm, err := rules.NewManager(rulesFile)
+	if err != nil {
+		t.Fatalf("rules: %v", err)
+	}
+	e := NewEngine(st, rm, notify.NewSender())
+	registerOnlineAgent(t, st, "esc1")
+
+	// warning 首报：新告警必须通知
+	e.ReportAnomaly("esc1", "esc1", "ssh_brute", "warning", "first hit")
+	waitForHits(t, hits, "首报 warning 未通知")
+
+	// 升级 critical：必须重新通知
+	e.ReportAnomaly("esc1", "esc1", "ssh_brute", "critical", "escalated")
+	waitForHits(t, hits, "升级到 critical 未重新通知（去重更新吞掉了升级通知）")
+
+	// 同级重复：不刷屏
+	e.ReportAnomaly("esc1", "esc1", "ssh_brute", "critical", "same level repeat")
+	select {
+	case <-hits:
+		t.Fatal("同级重复不应再通知")
+	case <-time.After(300 * time.Millisecond):
 	}
 }

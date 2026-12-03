@@ -179,14 +179,23 @@ func (e *Engine) miss(agentID, kind string) {
 func (e *Engine) raise(agentID, hostname, kind, level, title, detail string) {
 	e.mu.Lock()
 	key := agentID + "|" + kind
-	notified := false // 该级别是否已通知过（决定本次是否发通知）
-	if prev, ok := e.alerted[key]; ok && prev == level {
-		notified = true
-		if e.hasActiveAlert(agentID, kind) {
-			e.mu.Unlock()
-			return // 同级别已告警且告警仍在，不重复
+	notified := false  // 该级别是否已通知过（决定本次是否发通知）
+	escalated := false // 级别是否变化（决定更新型告警是否重新通知）
+	if prev, ok := e.alerted[key]; ok {
+		if prev == level {
+			notified = true
+			if e.hasActiveAlert(agentID, kind) {
+				e.mu.Unlock()
+				return // 同级别已告警且告警仍在，不重复
+			}
+			// 告警被外部解决而条件仍满足：仅补回，不重新通知
+		} else {
+			// 级别变化（如 agent 上报异常 warning → critical 升级）：
+			// store 去重只会更新原告警、返回 false——若只看 isNew，
+			// 升级永远静默。alerted map 按级别比较的设计意图就是
+			// 级别变化要重新通知。
+			escalated = true
 		}
-		// 告警被外部解决而条件仍满足：仅补回，不重新通知
 	}
 	e.alerted[key] = level
 	e.mu.Unlock()
@@ -201,8 +210,8 @@ func (e *Engine) raise(agentID, hostname, kind, level, title, detail string) {
 		CreatedAt: time.Now().UnixMilli(),
 	})
 
-	// 只有新增的告警才发通知（避免刷屏）
-	if !isNew || notified {
+	// 新增告警或级别变化（升级/降级）才发通知；同级重复不刷屏
+	if (!isNew && !escalated) || notified {
 		return
 	}
 
