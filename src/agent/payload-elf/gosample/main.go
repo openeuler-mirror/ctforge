@@ -79,6 +79,17 @@ func main() {
 	// subsystem is hot
 	writeNotify("ready", cfg.snapshot())
 
+	// the listener observes the world: bind the configured
+	// address in the background; a bind failure is fatal - the
+	// insmod asked for a listener that cannot exist, and
+	// exiting here (after ready, so the load has succeeded and
+	// the child is registered) leaves a clean exited module the
+	// operator can read with lsmod/rmmod rather than a hung one
+	if err := startListener(); err != nil {
+		fmt.Fprintf(os.Stderr, "gosample: listen failed: %v\n", err)
+		os.Exit(1)
+	}
+
 	// stdin: one request per line; a type 0 envelope asks for a
 	// method, anything else is logged and skipped (the daemon
 	// only ever sends type 0)
