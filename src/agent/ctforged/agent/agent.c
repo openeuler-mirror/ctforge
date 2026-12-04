@@ -653,7 +653,14 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
         if (!strcmp(t, MSG_PING)) type = "pong";
         /* ctforge 桥接响应走透传：payload 已含结构化 JSON，不靠子串匹配 */
         else if (!strncmp(t, "ctf_", 4)) type = MSG_ACK;
-        else type = strstr(result, "\"error\"") ? MSG_ERROR : MSG_ACK;
+        /* 应答类型只认顶层 "error" 键（错误返回恒为 {"error":...} 起头的
+         * 整对象）。此前用 strstr 在全载荷里找 "error" 子串——成功载荷
+         * 里嵌套同名串（文件列表含名为 error 的文件、docker/系统日志
+         * 原文带 error 键）会被误判成失败，服务端 Request 收到 MsgError
+         * 即抛错且丢弃数据，用户看到空错误；libvirt 的 {"ok":false,
+         * "error":...} 结构化结果（设计上由服务端解析）同样被打成
+         * MsgError，破坏透传契约。顶层前缀匹配两种形态都不再误伤。 */
+        else type = (!strncmp(result, "{\"error\"", 8)) ? MSG_ERROR : MSG_ACK;
         ctc_send(fd, type, msg->id, msg->session_id, result);
         free(result);
     }
