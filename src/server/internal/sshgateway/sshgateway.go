@@ -1026,18 +1026,17 @@ func (s *Server) listSuspendedUnified(user string) []map[string]any {
 // resumeSuspended 从 termRegistry 恢复挂起会话（同网页共享），返回会话 ID
 func (s *Server) resumeSuspended(sess *Session, agentID, remark string) string {
 	reg := httpapi.GetTermRegistry()
-	// 查全部会话按末尾 username 过滤（含网页 sess:admin 和 SSH ssh:admin）
+	// 查全部会话按 owner 精确匹配（含网页 sess:user 和 SSH ssh:user、裸 user）
 	for _, sc := range reg.ListByOwner("") {
 		id, _ := sc["id"].(string)
 		aid, _ := sc["agent_id"].(string)
 		rmk, _ := sc["remark"].(string)
 		o, _ := sc["owner"].(string)
-		// owner 末尾相等即匹配（ssh:admin / sess:admin / admin）
-		want := o
-		if i := strings.LastIndexByte(o, ':'); i >= 0 {
-			want = o[i+1:]
-		}
-		if !strings.EqualFold(want, sess.user) {
+		// owner 必须精确等于三种形态之一（与同文件 listSuspendedUnified/
+		// deleteSuspended 同口径）。此前的"后缀==用户名"+EqualFold 匹配：
+		// 用户名允许含冒号且大小写敏感（map key），用户 bob 能匹配
+		// ssh:alice:bob / sess:BOB 的会话——直接接管他人存活终端。
+		if o != sess.user && o != "ssh:"+sess.user && o != "sess:"+sess.user {
 			continue
 		}
 		if aid == agentID || id == agentID {
