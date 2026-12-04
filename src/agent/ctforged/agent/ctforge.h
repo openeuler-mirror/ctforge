@@ -148,13 +148,13 @@ typedef struct {
     int  approved;
 } ctc_binding;
 
-/* 异常检测状态 */
+/* 异常检测状态：SSH 登录事件流（服务端滑动窗口聚合的数据源）。
+ * last_ts = 已处理到的最新日志行时刻：增量扫描只处理 ts > last_ts 的
+ * 行（同秒多行也逐行处理，爆破场景不漏报）。0 = 首扫（只建基线不报）。 */
 typedef struct {
-    uint64_t last_rx_bytes, last_tx_bytes;
-    time_t   last_sample;
-    time_t   last_net_report;
-    time_t   last_ssh_report;
-    long     ssh_fail_count;
+    time_t last_ts;      /* 已处理到的日志行时刻（秒） */
+    time_t last_report;  /* 扫描节流（~15s 一轮） */
+    int    has_journal;  /* journalctl 可用性缓存（-1 未知） */
 } ctc_anomaly;
 
 void ctc_config_defaults(ctc_config *cfg);

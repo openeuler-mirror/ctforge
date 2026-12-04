@@ -1,6 +1,19 @@
-/* 客户端异常检测：网络流量突增、SSH 爆破、CPU/内存/磁盘异常。
- * 检出后主动上报服务端（anomaly 消息），由服务端告警引擎推送通知。
- * 设计原则：全部检测复用已采集的指标，不额外读 /proc，CPU 开销可忽略。
+/* SSH 登录事件流上报：扫描 sshd 日志增量，成功登录逐条上报（ssh_login）、
+ * 失败登录聚合成增量计数 + 来源 IP 样本（ssh_fail），服务端按每主机
+ * 规则做滑动窗口判定与告警（阈值可配，agent 不再做本地阈值判定）。
+ *
+ * 日志源：journalctl（sshd/ssh 单元，--since @epoch 精确增量）；无
+ * journalctl 的精简系统回退读 /var/log/auth.log、/var/log/secure 尾部
+ * （syslog 时间戳解析成 epoch 后同样按 ts 增量，256KB 足够覆盖 15s 轮询
+ * 间隔内的新行 + 首扫基线去重）。
+ *
+ * 增量语义：last_ts = 已处理到的最新行时刻，只处理 ts > last_ts 的行
+ * （同秒多行也逐行处理——爆破场景同一秒多行失败很常见）；首扫只建
+ * 基线不上报（避免把日志里已有的历史行当成新事件）。日志轮转/时间
+ * 回跳由 last_ts 单调推进天然规避（旧窗口行 ts <= last_ts 全部跳过）。
+ *
+ * 历史上的 net_spike / ssh_brute 本地阈值检查已移除：服务端有 1s 指标
+ * 流与每主机规则，评估更准且可配置；未升级的旧服务端仍有自身兜底检查。
  */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -9,73 +22,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include <time.h>
+#include <unistd.h>
+
+#define SSH_SCAN_INTERVAL 15      /* 扫描节流：~15s 一轮（心跳驱动） */
+#define SSH_BASELINE_SEC  120     /* 首扫基线窗口：忽略该窗口内的历史行 */
+#define SSH_TAIL_BYTES    262144  /* 文件回退的尾部读取量（256KB） */
+#define SSH_MAX_LOGINS    3       /* 单轮成功登录上报上限（防连接风暴刷屏） */
+#define SSH_MAX_IPS       4       /* 失败来源 IP 样本上限 */
+#define SSH_IP_MAX        46      /* IPv6 地址上限（含结尾 \0） */
 
 void ctc_anomaly_init(ctc_anomaly *st) {
     memset(st, 0, sizeof(*st));
-    st->last_sample = time(NULL);
+    st->has_journal = -1;
 }
 
-/* 统计近 60 秒 SSH 失败登录次数 */
-static long count_ssh_fails_60s(void) {
-    /* 优先读 journalctl 中的 sshd 失败记录，失败则回退 /var/log/secure */
-    FILE *f = popen("journalctl -u sshd -u ssh --since '60 seconds ago' --no-pager 2>/dev/null "
-                    "| grep -ciE 'failed password|invalid user' 2>/dev/null", "r");
-    if (f) {
-        char buf[32] = {0};
-        if (fgets(buf, sizeof(buf), f)) {
-            pclose(f);
-            long n = atol(buf);
-            if (n > 0) return n;
-        } else {
-            pclose(f);
-        }
-    }
-    /* 回退：读 /var/log/secure 尾部 */
-    f = popen("tail -2000 /var/log/secure 2>/dev/null | grep -ciE 'failed password|invalid user'", "r");
-    if (f) {
-        char buf[32] = {0};
-        long n = 0;
-        if (fgets(buf, sizeof(buf), f)) n = atol(buf);
-        pclose(f);
-        return n;
-    }
-    return 0;
-}
-
-/* 读当前累计网络字节数（所有非 lo 接口之和） */
-static int total_net_bytes(uint64_t *rx, uint64_t *tx) {
-    FILE *f = fopen("/proc/net/dev", "r");
-    if (!f) return -1;
-    *rx = 0;
-    *tx = 0;
-    char line[512];
-    int lineno = 0;
-    while (fgets(line, sizeof(line), f)) {
-        if (++lineno <= 2) continue;
-        char name[64] = {0};
-        unsigned long long v[16] = {0};
-        int n = sscanf(line,
-            " %63[^:]: %llu %llu %llu %llu %llu %llu %llu %llu"
-            " %llu %llu %llu %llu %llu %llu %llu %llu",
-            name, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7],
-            &v[8], &v[9], &v[10], &v[11], &v[12], &v[13], &v[14], &v[15]);
-        if (n < 17) continue;
-        if (!strcmp(name, "lo")) continue;
-        if (!strncmp(name, "docker", 6) || !strncmp(name, "veth", 4) ||
-            !strncmp(name, "br-", 3)) continue; /* 排除容器虚拟网卡，避免误报 */
-        *rx += v[0];
-        *tx += v[8];
-    }
-    fclose(f);
-    return 0;
-}
-
+/* 发一条 anomaly 上报（detail 转义引号/反斜杠/换行） */
 static void send_anomaly_msg(int fd, const char *kind, const char *level, const char *detail) {
     if (fd < 0) return;
-    char payload[1024];
-    /* 转义 detail 里的引号 */
     char esc[768];
     size_t j = 0;
     for (const char *p = detail; *p && j + 2 < sizeof(esc); p++) {
@@ -84,55 +48,174 @@ static void send_anomaly_msg(int fd, const char *kind, const char *level, const 
         esc[j++] = *p;
     }
     esc[j] = 0;
+    char payload[1024];
     snprintf(payload, sizeof(payload),
         "{\"kind\":\"%s\",\"level\":\"%s\",\"detail\":\"%s\"}", kind, level, esc);
     ctc_send_simple(fd, MSG_ANOMALY, payload);
 }
 
-/* 每次心跳调用；内部有节流，不会频繁触发 */
+/* journalctl 可用性探测（system 走 sh），结果缓存进状态 */
+static int journal_available(ctc_anomaly *st) {
+    if (st->has_journal < 0)
+        st->has_journal = (system("command -v journalctl >/dev/null 2>&1") == 0) ? 1 : 0;
+    return st->has_journal;
+}
+
+/* syslog 时间戳（"Dec  4 15:09:15"）→ epoch：无年份按当年推算；
+ * 跨年边界（去年 12 月的日志在 1 月读，结果超前 now+1 天）回退一年。
+ * 解析失败返回 0（调用方跳过该行）。 */
+static time_t parse_syslog_ts(const char *line, time_t now) {
+    static const char *months[] = { "Jan","Feb","Mar","Apr","May","Jun",
+                                    "Jul","Aug","Sep","Oct","Nov","Dec" };
+    char mon[8] = {0};
+    int day = 0, hh = 0, mm = 0, ss = 0;
+    if (sscanf(line, "%3s %d %d:%d:%d", mon, &day, &hh, &mm, &ss) != 5)
+        return 0;
+    int mi = 0;
+    for (; mi < 12; mi++)
+        if (!strcmp(mon, months[mi])) break;
+    if (mi >= 12 || day < 1 || day > 31) return 0;
+    struct tm tmv;
+    struct tm *cur = localtime(&now);
+    memset(&tmv, 0, sizeof(tmv));
+    tmv.tm_year = cur->tm_year;
+    tmv.tm_mon = mi;
+    tmv.tm_mday = day;
+    tmv.tm_hour = hh;
+    tmv.tm_min = mm;
+    tmv.tm_sec = ss;
+    time_t ts = mktime(&tmv);
+    if (ts > now + 86400) { /* 跨年 */
+        tmv.tm_year -= 1;
+        ts = mktime(&tmv);
+    }
+    return ts;
+}
+
+/* 从 sshd 日志消息体提取用户与来源 IP（Accepted/Failed 行通用；
+ * "for invalid user X from IP" 跳过 invalid user 前缀）。返回 0 成功。 */
+static int parse_login_line(const char *msg, char *user, size_t usz,
+                            char *ip, size_t ipsz) {
+    const char *p = strstr(msg, " for ");
+    if (!p) return -1;
+    p += 5;
+    if (!strncmp(p, "invalid user ", 13)) p += 13;
+    if (sscanf(p, "%63[a-zA-Z0-9._-] from %45[0-9a-fA-F.:]", user, ip) == 2)
+        return 0;
+    if (sscanf(p, "%63[a-zA-Z0-9._-]", user) == 1) {
+        ip[0] = 0; /* pam 折叠行可能无 from */
+        return 0;
+    }
+    return -1;
+}
+
+/* 每次心跳调用；内部 15s 节流。扫描窗口内 sshd 日志增量：
+ * 新成功登录 → ssh_login 事件（逐条）；新失败 → ssh_fail 聚合
+ * （count + 来源 IP 样本）。服务端滑动窗口累计判定；旧服务端不识别
+ * 新 kind 静默忽略，无副作用。 */
 void ctc_anomaly_check(int fd, ctc_anomaly *st) {
     if (fd < 0) return;
     time_t now = time(NULL);
+    if (now - st->last_report < SSH_SCAN_INTERVAL) return;
+    st->last_report = now;
 
-    /* ---- 1. 网络流量突增（采样间隔 >= 10s）---- */
-    if (now - st->last_sample >= 10) {
-        uint64_t rx = 0, tx = 0;
-        if (total_net_bytes(&rx, &tx) == 0 && st->last_rx_bytes > 0) {
-            double dt = (double)(now - st->last_sample);
-            double rx_rate = ((double)rx - (double)st->last_rx_bytes) / dt;
-            double tx_rate = ((double)tx - (double)st->last_tx_bytes) / dt;
+    int has_journal = journal_available(st);
+    int first = (st->last_ts == 0);
+    time_t since = first ? now - SSH_BASELINE_SEC : st->last_ts;
 
-            /* 阈值：单接口总速率 > 80 MB/s 视为异常（可调） */
-            if (rx_rate > 80.0 * 1024 * 1024 || tx_rate > 80.0 * 1024 * 1024) {
-                if (now - st->last_net_report > 300) { /* 5 分钟静默 */
-                    char detail[256];
-                    snprintf(detail, sizeof(detail),
-                        "接收 %.1f MB/s，发送 %.1f MB/s（阈值 80 MB/s）",
-                        rx_rate / 1024 / 1024, tx_rate / 1024 / 1024);
-                    send_anomaly_msg(fd, "net_spike", "warning", detail);
-                    st->last_net_report = now;
-                }
-            }
-            st->last_rx_bytes = rx;
-            st->last_tx_bytes = tx;
-        } else if (st->last_rx_bytes == 0) {
-            st->last_rx_bytes = rx;
-            st->last_tx_bytes = tx;
-        }
-        st->last_sample = now;
+    char cmd[512];
+    if (has_journal) {
+        snprintf(cmd, sizeof(cmd),
+            "journalctl -u sshd -u ssh --since '@%ld' --no-pager -o short-unix 2>/dev/null",
+            (long)since);
+    } else {
+        snprintf(cmd, sizeof(cmd),
+            "{ tail -c %d /var/log/auth.log 2>/dev/null; "
+            "tail -c %d /var/log/secure 2>/dev/null; }",
+            SSH_TAIL_BYTES, SSH_TAIL_BYTES);
     }
 
-    /* ---- 2. SSH 爆破（每 60s 检查一次）---- */
-    if (now - st->last_ssh_report >= 60) {
-        long fails = count_ssh_fails_60s();
-        st->ssh_fail_count = fails;
-        /* 阈值：60 秒内 >= 20 次失败 */
-        if (fails >= 20) {
-            char detail[256];
-            snprintf(detail, sizeof(detail),
-                "近 60 秒检测到 %ld 次 SSH 登录失败，疑似暴力破解", fails);
-            send_anomaly_msg(fd, "ssh_brute", "critical", detail);
+    FILE *f = popen(cmd, "r");
+    if (!f) return;
+
+    long new_fails = 0;
+    int sent_logins = 0;
+    char ips[SSH_MAX_IPS][SSH_IP_MAX];
+    int n_ips = 0;
+    time_t max_ts = st->last_ts;
+    char line[1024];
+
+    while (fgets(line, sizeof(line), f)) {
+        /* 行时刻与消息体：journal 行首浮点秒；文件行首 syslog 时间戳 */
+        time_t ts = 0;
+        const char *msg = NULL;
+        if (has_journal) {
+            char *sp = strchr(line, ' ');
+            if (!sp) continue;
+            ts = (time_t)atof(line);
+            const char *colon = strchr(sp + 1, ':');
+            if (ts <= 0 || !colon) continue;
+            msg = colon + 1;
+        } else {
+            const char *sp = strchr(line, ' ');
+            if (!sp) continue;
+            const char *colon = strchr(sp + 1, ':');
+            if (!colon) continue;
+            ts = parse_syslog_ts(line, now);
+            if (ts <= 0) continue;
+            msg = colon + 1;
         }
-        st->last_ssh_report = now;
+        if (ts > max_ts) max_ts = ts;
+        if (ts <= st->last_ts) continue; /* 已处理过（含轮转回卷的旧行） */
+
+        int is_login = strstr(msg, "Accepted password") != NULL ||
+                       strstr(msg, "Accepted publickey") != NULL;
+        int is_fail = strstr(msg, "Failed password") != NULL ||
+                      strstr(msg, "Invalid user") != NULL;
+        if (!is_login && !is_fail) continue;
+
+        char user[64] = {0}, ip[SSH_IP_MAX] = {0};
+        if (parse_login_line(msg, user, sizeof(user), ip, sizeof(ip)) != 0) {
+            if (is_fail && !first) new_fails++; /* 解析不出细节也计数 */
+            continue;
+        }
+        if (first) continue; /* 首扫只建基线 */
+
+        if (is_login) {
+            if (sent_logins < SSH_MAX_LOGINS) {
+                char detail[128];
+                if (ip[0]) snprintf(detail, sizeof(detail), "%s from %s", user, ip);
+                else snprintf(detail, sizeof(detail), "%s", user);
+                send_anomaly_msg(fd, "ssh_login", "info", detail);
+                sent_logins++;
+            }
+        } else {
+            new_fails++;
+            if (n_ips < SSH_MAX_IPS && ip[0]) {
+                int dup = 0;
+                for (int i = 0; i < n_ips; i++)
+                    if (!strcmp(ips[i], ip)) { dup = 1; break; }
+                if (!dup) snprintf(ips[n_ips++], SSH_IP_MAX, "%s", ip);
+            }
+        }
+    }
+    pclose(f);
+
+    st->last_ts = max_ts; /* 单调推进（未识别行也推进，防窗口无限回扫） */
+
+    /* 失败聚合上报：count + 来源 IP 样本（逗号拼接，JSON 里 ips 字段） */
+    if (!first && new_fails > 0) {
+        char ipcsv[256] = {0};
+        size_t off = 0;
+        for (int i = 0; i < n_ips && off + SSH_IP_MAX < sizeof(ipcsv); i++) {
+            if (i) ipcsv[off++] = ',';
+            off += (size_t)snprintf(ipcsv + off, sizeof(ipcsv) - off, "%s", ips[i]);
+        }
+        char payload[512];
+        snprintf(payload, sizeof(payload),
+            "{\"kind\":\"ssh_fail\",\"level\":\"warning\",\"count\":%ld,\"ips\":\"%s\","
+            "\"detail\":\"SSH 登录失败 %ld 次\"}",
+            new_fails, ipcsv, new_fails);
+        ctc_send_simple(fd, MSG_ANOMALY, payload);
     }
 }
