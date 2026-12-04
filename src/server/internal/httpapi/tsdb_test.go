@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// TestTSDBRangeLadder 区间阶梯不变量：预设齐全（含秒级 3m/5m/10m）、步长随区间
+// TestTSDBRangeLadder 区间阶梯不变量：预设齐全（含秒级 1m/3m/5m/10m）、步长随区间
 // 单调不降、点数有上限（防止大区间把响应撑爆）。
 func TestTSDBRangeLadder(t *testing.T) {
-	want := []string{"3m", "5m", "10m", "1h", "6h", "12h", "24h", "7d", "30d"}
+	want := []string{"1m", "3m", "5m", "10m", "1h", "6h", "12h", "24h", "7d", "30d"}
 	if len(tsdbRanges) != len(want) {
 		t.Fatalf("ranges = %d keys, want %d", len(tsdbRanges), len(want))
 	}
@@ -31,8 +31,8 @@ func TestTSDBRangeLadder(t *testing.T) {
 			t.Errorf("%s yields %d points (cap 800)", key, pts)
 		}
 	}
-	// 秒级粒度入口：3m/5m/10m→1s、1h→5s
-	for _, k := range []string{"3m", "5m", "10m"} {
+	// 秒级粒度入口：1m/3m/5m/10m→1s、1h→5s
+	for _, k := range []string{"1m", "3m", "5m", "10m"} {
 		if s := tsdbRanges[k].step; s != time.Second {
 			t.Errorf("%s step = %s, want 1s", k, s)
 		}
@@ -95,7 +95,8 @@ func TestTSDBBaseStep(t *testing.T) {
 		span time.Duration
 		want time.Duration
 	}{
-		{time.Minute, time.Second},                        // ≤3m 档 → 1s
+		{time.Minute, time.Second},                        // 恰在 1m 档
+		{90 * time.Second, time.Second},                   // →3m 档（同为 1s）
 		{3 * time.Minute, time.Second},                    // 恰在 3m 档
 		{3*time.Minute + time.Second, time.Second},        // →5m 档（同为 1s）
 		{5 * time.Minute, time.Second},                    // 恰在 5m 档
@@ -146,7 +147,16 @@ func TestTSDBResolveWindow(t *testing.T) {
 		t.Errorf("preset window = [%s, %s]", start, end)
 	}
 
-	// 最短预设 3m → 1s 步长、窗口 3 分钟
+	// 最短预设 1m → 1s 步长、窗口 1 分钟
+	start, end, base, label, errMsg = tsdbResolveWindow(q("range", "1m"), now)
+	if errMsg != "" || label != "1m" || base != time.Second {
+		t.Fatalf("preset 1m: label=%q base=%s err=%q", label, base, errMsg)
+	}
+	if !start.Equal(now.Add(-time.Minute)) {
+		t.Errorf("1m window start = %s", start)
+	}
+
+	// 预设 3m → 1s 步长、窗口 3 分钟
 	start, end, base, label, errMsg = tsdbResolveWindow(q("range", "3m"), now)
 	if errMsg != "" || label != "3m" || base != time.Second {
 		t.Fatalf("preset 3m: label=%q base=%s err=%q", label, base, errMsg)
