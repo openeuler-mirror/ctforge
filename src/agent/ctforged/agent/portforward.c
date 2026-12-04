@@ -308,6 +308,25 @@ char *ctc_upgrade_json(const char *url, const char *want_sha256, const char *ver
         return strdup(out);
     }
 
+    /* URL 白名单：download_file 把 url 原样拼进 system() 命令的单引号里，
+     * 而服务端对自定义升级 URL 不做任何校验（仅空值补默认）——URL 带
+     * 单引号即 breakout，持升级权限的 Web 用户可在受管主机注入执行。
+     * 只放行 URL 常规字符（RFC3986 主体集：含 IPv6 主机的 [] 与查询串
+     * 的 &;,=% 等）；引号/括号/反引号/控制字符等一律拒绝，如确需传入
+     * 应以百分号编码表达。 */
+    {
+        static const char url_ok[] =
+            "abcdefghijklmnopqrstuvwxyz"
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            "0123456789-._~:/?#[]@!$&+,;=%";
+        for (const char *q = url; *q; q++) {
+            if (!strchr(url_ok, (unsigned char)*q)) {
+                snprintf(out, sizeof(out), "{\"ok\":false,\"message\":\"invalid url\"}");
+                return strdup(out);
+            }
+        }
+    }
+
     char tmp[] = "/tmp/ctforge-agent-upgrade.XXXXXX";
     int fd = mkstemp(tmp);
     if (fd < 0) {
