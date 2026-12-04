@@ -215,9 +215,14 @@ export interface TSDbData {
   series: Record<string, TSDbSeries[]>;
 }
 
-/** 主机详情监控面板数据源：VictoriaMetrics 时序（1h~30d 预设区间） */
-export const getTSDb = (id: string, range: string) =>
-  http.get<never, TSDbData>(`/agents/${id}/tsdb?range=${encodeURIComponent(range)}`);
+/** 主机详情监控面板数据源：VictoriaMetrics 时序。
+ * range 走预设（10m~30d）；custom 传 epoch 秒事件区间（服务端按跨度归档步长） */
+export const getTSDb = (id: string, range: string, custom?: { start: number; end: number }) =>
+  http.get<never, TSDbData>(
+    custom
+      ? `/agents/${id}/tsdb?start=${custom.start}&end=${custom.end}`
+      : `/agents/${id}/tsdb?range=${encodeURIComponent(range)}`,
+  );
 export const getLogs = (id: string, limit = 200) =>
   http.get<never, LogEntry[]>(`/agents/${id}/logs?limit=${limit}`);
 export const analyzeLogs = (id: string, keyword = '', level = '', limit = 200) =>

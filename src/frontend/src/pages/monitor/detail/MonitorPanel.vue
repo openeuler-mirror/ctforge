@@ -31,7 +31,7 @@
       <div v-if="detailLine" class="mp-detail dim">{{ detailLine }}</div>
     </t-card>
 
-    <!-- 历史趋势：六图独立板块，全宽纵排；每板块独立时间粒度下拉 -->
+    <!-- 历史趋势：六图独立板块，全宽纵排；每板块独立时间粒度下拉（预设/自定义事件区间） -->
     <t-card
       v-for="c in chartDefs"
       :key="c.key"
@@ -49,7 +49,19 @@
             @change="(v: any) => switchRange(c.key, v)"
           >
             <t-option v-for="r in RANGES" :key="r" :value="r" :label="RANGE_LABELS[r] || r" />
+            <t-option value="custom" label="自定义区间" />
           </t-select>
+          <t-date-range-picker
+            v-if="chartRange[c.key] === 'custom'"
+            :value="pickerValue(c.key)"
+            size="small"
+            class="mp-range-picker"
+            value-type="time-stamp"
+            enable-time-picker
+            :clearable="false"
+            :allow-input="true"
+            @change="(v: any) => applyCustom(c.key, v)"
+          />
           <span class="dim mp-unit">{{ c.unit }}</span>
           <span v-if="stepTextOf(c.key)" class="dim mp-step">{{ stepTextOf(c.key) }} 粒度</span>
         </div>
@@ -74,8 +86,9 @@ import { useAutoRefresh } from '@/hooks';
  * 监控面板（主机详情）：实时快照 + 历史趋势。
  * 容器与详情页其余页签统一（标准 t-card）；六图（CPU/内存/网络/磁盘IO/
  * TCP/温度）各自独立板块全宽纵排，板块右上粒度下拉按图独立切换区间
- * （同区间请求去重合并）——全量族走 Grafana 时序页签。
- * 数据源：VictoriaMetrics（10m~30d 预设 + 保峰聚合，10m/1h 秒级步长）；
+ * （预设 10m~30d，或"自定义区间"选任意事件窗口回看），同区间请求去重
+ * 合并——全量族走 Grafana 时序页签。
+ * 数据源：VictoriaMetrics（预设 + 自定义窗口均按跨度归档步长 + 保峰聚合）；
  * 未启用降级内存环形（fast 族 1s 上报下 4 分钟窗口）。
  */
 const props = defineProps<{ agentId: string; meta?: Agent | null }>();
@@ -177,8 +190,10 @@ const chartDefs: ChartDef[] = [
 ];
 
 /* 每板块独立区间与数据：六图拆板后各带粒度下拉；同区间的请求在
- * 每轮拉取内去重合并（默认全部 10m 时仍是一次请求） */
+ * 每轮拉取内去重合并（默认全部 10m 时仍是一次请求）。除预设外支持
+ * 自定义事件区间（chartCustom，epoch 毫秒固定窗口，不随刷新滑动） */
 const chartRange = reactive<Record<string, string>>({});
+const chartCustom = reactive<Record<string, { start: number; end: number }>>({});
 const chartData = reactive<Record<string, TSDbData | null>>({});
 const chartStep = reactive<Record<string, number>>({});
 chartDefs.forEach((c) => {
@@ -186,6 +201,19 @@ chartDefs.forEach((c) => {
   chartData[c.key] = null;
   chartStep[c.key] = 0;
 });
+
+/* 板块 → 查询描述：q 为去重键（预设名或 custom:start-end 秒）。
+ * 同预设 / 完全相同的自定义窗口在本轮内只发一次请求 */
+type RangeReq = { q: string; preset?: string; custom?: { start: number; end: number } };
+function rangeReqOf(key: string): RangeReq {
+  const w = chartCustom[key];
+  if (chartRange[key] === 'custom' && w) {
+    const start = Math.floor(w.start / 1000);
+    const end = Math.floor(w.end / 1000);
+    return { q: `custom:${start}-${end}`, custom: { start, end } };
+  }
+  return { q: chartRange[key], preset: chartRange[key] };
+}
 
 function hasSeries(c: ChartDef): boolean {
   if (tsdbDown.value) return ['cpu', 'mem'].includes(c.key);
@@ -356,26 +384,27 @@ function legacySeries(key: string) {
 
 async function fetchAll() {
   if (!props.agentId) return;
-  /* 同区间去重：默认全部 10m 时仅一次请求；用户把不同板块切到不同
-   * 粒度后按去重结果数请求，服务端各区间独立计算步长 */
-  const wanted = [...new Set(chartDefs.map((c) => chartRange[c.key]))];
-  const tPromises = wanted.map((r) =>
-    getTSDb(props.agentId, r)
-      .then((t: TSDbData) => ({ r, t }))
-      .catch(() => ({ r, t: null as TSDbData | null })));
+  /* 同查询去重：默认全部 10m 时仅一次请求；不同板块切到不同粒度/不同
+   * 自定义窗口后按去重结果数请求，服务端各窗口独立计算步长 */
+  const uniq = [...new Set(chartDefs.map((c) => rangeReqOf(c.key).q))]
+    .map((q) => chartDefs.map((c) => rangeReqOf(c.key)).find((r) => r.q === q)!);
+  const tPromises = uniq.map((rq) =>
+    getTSDb(props.agentId, rq.preset || '', rq.custom)
+      .then((t: TSDbData) => ({ q: rq.q, t }))
+      .catch(() => ({ q: rq.q, t: null as TSDbData | null })));
   const pairs = await Promise.all(tPromises);
 
-  const byRange = new Map(pairs.map((p) => [p.r, p.t]));
+  const byQuery = new Map(pairs.map((p) => [p.q, p.t]));
   const anyOk = pairs.some((p) => p.t);
   if (anyOk) {
     tsdbDown.value = false;
     chartDefs.forEach((c) => {
-      const t = byRange.get(chartRange[c.key]) || null;
+      const t = byQuery.get(rangeReqOf(c.key).q) || null;
       chartData[c.key] = t;
       chartStep[c.key] = t?.step_sec || 0;
     });
   } else {
-    /* 全区间拉取失败 → 时序库不可用，降级内存环形（fast 族 1s 上报，
+    /* 全部查询失败 → 时序库不可用，降级内存环形（fast 族 1s 上报，
      * 环形 4 分钟窗口，无区间切换）。step 置 1：环形本就 1s 一点，
      * 轴标/tooltip 走秒级格式 */
     tsdbDown.value = true;
@@ -397,8 +426,36 @@ function renderAll() {
 }
 
 function switchRange(key: string, r: string) {
+  if (r === 'custom') {
+    /* 初切自定义：默认给最近 1 小时的固定窗口（不随刷新滑动），
+     * 选完立即出图，再用范围选择器精调到目标事件区间 */
+    if (!chartCustom[key]) {
+      const end = Date.now();
+      chartCustom[key] = { start: end - 3600_000, end };
+    }
+    if (chartRange[key] === 'custom') return;
+    chartRange[key] = 'custom';
+    refresh();
+    return;
+  }
   if (chartRange[key] === r) return;
   chartRange[key] = r;
+  refresh();
+}
+
+/** 范围选择器受控值（epoch 毫秒对）；窗口未定时不渲染选择器 */
+function pickerValue(key: string): [number, number] | undefined {
+  const w = chartCustom[key];
+  return w ? [w.start, w.end] : undefined;
+}
+
+/** 应用自选事件区间：valueType=time-stamp 回传毫秒对；清空/半选忽略 */
+function applyCustom(key: string, v: unknown) {
+  const arr = Array.isArray(v) ? (v as unknown[]) : [];
+  if (arr.length !== 2) return;
+  const [s, e] = arr.map((x) => Number(x));
+  if (!s || !e || e <= s) return;
+  chartCustom[key] = { start: s, end: e };
   refresh();
 }
 
@@ -412,13 +469,16 @@ function onResize() {
   charts.forEach((c) => c.resize());
 }
 
-/** 轴标/tooltip 时间格式：秒级步长（10m/1h）带秒；7d/30d 只标日期；其余到分钟。
- * 步长与区间均取本板块自己的值——拆板后各图粒度互不影响 */
+/** 轴标/tooltip 时间格式：秒级步长（10m/1h）带秒；跨度 ≥7 天只标日期；
+ * 其余到分钟。步长与跨度均取本板块自己的值——拆板后各图粒度互不影响 */
 function axisTimeFmt(c: ChartDef): string {
   const step = chartStep[c.key] || 0;
   if (step > 0 && step <= 5) return 'MM-DD HH:mm:ss';
   const r = chartRange[c.key];
-  if (r === '7d' || r === '30d') return 'MM-DD';
+  const w = chartCustom[c.key];
+  if (r === '7d' || r === '30d' || (r === 'custom' && w && w.end - w.start >= 7 * 86400_000)) {
+    return 'MM-DD';
+  }
   return 'MM-DD HH:mm';
 }
 
@@ -526,6 +586,9 @@ defineExpose({ refresh });
 }
 .mp-range-select {
   width: 118px;
+}
+.mp-range-picker {
+  width: 330px;
 }
 .mp-unit {
   font-size: 10px;
