@@ -179,7 +179,12 @@ static void collectDisks(char *out, size_t outsz) {
         char *e_name = hEsc(disks[i].name);
         char *e_model = hEsc(disks[i].model);
         const char *type = disks[i].rot ? "hdd" : "ssd";
-        if (n + 512 > outsz) break;
+        /* Reserve the full worst-case entry (escaped name+model ~384,
+         * mount point 256, fs type 64, literals ~120): 512 was not
+         * enough and the unguarded mount append could push n past
+         * outsz, underflowing outsz - n on the next write.
+         */
+        if (n + 1024 > outsz) break;
         if (i > 0) n += snprintf(out + n, outsz - n, ",");
         n += snprintf(out + n, outsz - n,
             "{\"name\":\"%s\",\"model\":\"%s\",\"size_gb\":%.1f,\"type\":\"%s\"",
@@ -221,6 +226,12 @@ static void collectNetCards(char *out, size_t outsz) {
         if (!strncmp(e->d_name, "docker", 6) || !strncmp(e->d_name, "veth", 4) ||
             !strncmp(e->d_name, "br-", 3)) continue;
 
+        /* Worst-case entry (escaped name 510 + mac 128 + speed 64 +
+         * driver 256 + literals) is ~1KB: reserve it or stop, so the
+         * accumulation can never wrap past outsz (a truncated snprintf
+         * returns the would-be length and outsz - n would underflow).
+         */
+        if (n + 1024 > outsz) break;
         char path[256], mac[64] = "", speed[32] = "", driver[128] = "";
         char link[512] = "";
         snprintf(path, sizeof(path), "/sys/class/net/%s/address", e->d_name);
@@ -364,7 +375,12 @@ static char *disk_io_core(int channel, int bare_array) {
     time_t now = time(NULL);
     double dt = (*prev_time > 0) ? (double)(now - *prev_time) : 0;
 
-    size_t cap = 4096;
+    /* 64 devices * worst-case ~200-byte entries need ~13KB; the old
+     * 4096 chunk truncated around 42 devices and then wrote the tail
+     * out of bounds. Size for the documented 64-device bound and keep
+     * a guard so a pathological entry still cannot wrap n past cap.
+     */
+    size_t cap = 16384;
     char *out = malloc(cap);
     size_t n = 0;
     struct timespec tsp;
@@ -399,6 +415,10 @@ static char *disk_io_core(int channel, int bare_array) {
                 break;
             }
         }
+        /* Reserve the worst-case entry (escaped name + five floats
+         * can reach ~250 bytes) so n never wraps past cap.
+         */
+        if (n + 256 > cap) break;
         char *e_n = hEsc(cur[i].name);
         if (!first) n += snprintf(out + n, cap - n, ",");
         n += snprintf(out + n, cap - n,
