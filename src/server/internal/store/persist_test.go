@@ -63,3 +63,42 @@ func TestPersisterSaveVsWriters(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// TestPersisterIdentityRoundtrip 身份字段（name/hostname/ip/os/arch/version）
+// 随批准态一起落盘恢复：agent 注册后掉线，服务端重启，主机列表不应出现
+// 一批"无名"离线主机——身份只有 agent 重连注册才会重报，离线期间只能靠持久化。
+func TestPersisterIdentityRoundtrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "persist.json")
+
+	s1 := New()
+	s1.Register(&Agent{
+		AgentID: "id-1", MachineID: "mid-1", Approval: "approved",
+		Name: "vm-a", Hostname: "vm-a.host", IP: "192.168.121.11",
+		OS: "linux", Arch: "x86_64", Version: "0.2.1",
+		OSVersion: "CTyunOS 4", Kernel: "6.6.0",
+	})
+	NewPersister(path, s1).Save()
+
+	// 模拟服务端重启：全新 store + Load 恢复
+	s2 := New()
+	if err := NewPersister(path, s2).Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	a, ok := s2.GetAgent("id-1")
+	if !ok {
+		t.Fatal("agent not restored")
+	}
+	if a.Name != "vm-a" || a.Hostname != "vm-a.host" || a.IP != "192.168.121.11" {
+		t.Errorf("identity lost: name=%q hostname=%q ip=%q", a.Name, a.Hostname, a.IP)
+	}
+	if a.OS != "linux" || a.Arch != "x86_64" || a.Version != "0.2.1" {
+		t.Errorf("platform lost: os=%q arch=%q version=%q", a.OS, a.Arch, a.Version)
+	}
+	if a.Approval != "approved" || a.MachineID != "mid-1" {
+		t.Errorf("approval state lost: %+v", a)
+	}
+	if a.Online {
+		t.Error("restored agent must stay offline until it reconnects")
+	}
+}

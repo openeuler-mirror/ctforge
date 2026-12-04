@@ -12,8 +12,16 @@ import (
 type PersistRecord struct {
 	AgentID       string     `json:"agent_id"`
 	MachineID     string     `json:"machineid,omitempty"` // 主机唯一标识（跨重启恢复，供改名重连继承）
-	Approval      string     `json:"approval"`
-	Remark        string     `json:"remark,omitempty"`
+	// 身份展示字段：agent 注册时上报，服务端重启后离线主机无法重报——
+	// 不持久化的话重启即丢，主机列表出现一批"无名"离线主机
+	Name      string `json:"name,omitempty"`
+	Hostname  string `json:"hostname,omitempty"`
+	IP        string `json:"ip,omitempty"`
+	OS        string `json:"os,omitempty"`
+	Arch      string `json:"arch,omitempty"`
+	Version   string `json:"version,omitempty"`
+	Approval  string `json:"approval"`
+	Remark    string `json:"remark,omitempty"`
 	BoundServerID string     `json:"bound_server_id,omitempty"`
 	ApprovedAt    int64      `json:"approved_at,omitempty"`
 	OfflineCount  int        `json:"offline_count"`
@@ -63,6 +71,27 @@ func (p *Persister) Load() error {
 		a.Approval = r.Approval
 		a.MachineID = r.MachineID
 		a.Remark = r.Remark
+		/* 身份字段仅在记录值非空时回填：Load 早于监听启动，这里通常
+		 * 是空 map 直接建记录；若同 ID 记录已存在（理论上不发生），
+		 * 不用持久化的旧值覆盖活体已上报的新值 */
+		if r.Name != "" {
+			a.Name = r.Name
+		}
+		if r.Hostname != "" {
+			a.Hostname = r.Hostname
+		}
+		if r.IP != "" {
+			a.IP = r.IP
+		}
+		if r.OS != "" {
+			a.OS = r.OS
+		}
+		if r.Arch != "" {
+			a.Arch = r.Arch
+		}
+		if r.Version != "" {
+			a.Version = r.Version
+		}
 		a.BoundServerID = r.BoundServerID
 		a.ApprovedAt = r.ApprovedAt
 		a.OfflineCount = r.OfflineCount
@@ -100,6 +129,8 @@ func (p *Persister) records() []*PersistRecord {
 		}
 		list = append(list, &PersistRecord{
 			AgentID: a.AgentID, MachineID: a.MachineID,
+			Name: a.Name, Hostname: a.Hostname, IP: a.IP,
+			OS: a.OS, Arch: a.Arch, Version: a.Version,
 			Approval: a.Approval, Remark: a.Remark,
 			BoundServerID: a.BoundServerID, ApprovedAt: a.ApprovedAt,
 			OfflineCount: a.OfflineCount,
