@@ -76,6 +76,11 @@ services:
       - -retentionPeriod=30d
       - -storageDataPath=/storage
       - -httpListenAddr=:8428
+      # 实时查询可见性：VM 默认 -search.latencyOffset=30s——end≈now 的
+      # 查询会把末端回退 30s，刚落库的样本要等 30s 才对查询可见
+      # （实测写入后 12s 仍不可见、22s 才出现）。监控面板实时档
+      # 1s 一拍，必须把这个偏移压到 1s，端到端才够秒级。
+      - -search.latencyOffset=1s
     volumes:
       - vm-data:/storage
     ports:
