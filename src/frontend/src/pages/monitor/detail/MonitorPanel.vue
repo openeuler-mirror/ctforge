@@ -59,18 +59,6 @@
         {{ tsdbDown ? '降级模式：本指标不可用' : '暂无数据（主机刚接入，稍候自动积累）' }}
       </div>
     </t-card>
-
-    <!-- 日志（保留） -->
-    <t-card title="日志" :bordered="false" style="margin-top: 12px">
-      <t-table :data="logs" :columns="logColumns" row-key="timestamp" :loading="loadingLogs" size="small" hover>
-        <template #level="{ row }">
-          <t-tag :theme="logTheme(row.level)" variant="light" size="small">{{ row.level }}</t-tag>
-        </template>
-        <template #time="{ row }">
-          {{ dayjs(row.timestamp).format('MM-DD HH:mm:ss') }}
-        </template>
-      </t-table>
-    </t-card>
   </div>
 </template>
 
@@ -79,11 +67,11 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import * as echarts from 'echarts';
 import dayjs from 'dayjs';
 
-import { getLogs, getTSDb, getMetrics, getAgent, type Agent, type LogEntry, type TSDbData } from '@/api/agent';
+import { getTSDb, getMetrics, getAgent, type Agent, type TSDbData } from '@/api/agent';
 import { useAutoRefresh } from '@/hooks';
 
 /**
- * 监控面板（主机详情）：实时快照 + 历史趋势 + 日志。
+ * 监控面板（主机详情）：实时快照 + 历史趋势。
  * 容器与详情页其余页签统一（标准 t-card）；六图（CPU/内存/网络/磁盘IO/
  * TCP/温度）各自独立板块全宽纵排，板块右上粒度下拉按图独立切换区间
  * （同区间请求去重合并）——全量族走 Grafana 时序页签。
@@ -366,26 +354,8 @@ function legacySeries(key: string) {
 
 /* ================= 数据拉取 ================= */
 
-const logs = ref<LogEntry[]>([]);
-const loadingLogs = ref(false);
-
-const logColumns = [
-  { colKey: 'time', title: '时间', width: 130 },
-  { colKey: 'level', title: '级别', width: 80 },
-  { colKey: 'message', title: '内容', ellipsis: true },
-];
-
-function logTheme(level: string) {
-  switch (level) {
-    case 'error': return 'danger';
-    case 'warn': return 'warning';
-    default: return 'primary';
-  }
-}
-
 async function fetchAll() {
   if (!props.agentId) return;
-  const lPromise = getLogs(props.agentId, 100).catch(() => [] as LogEntry[]);
   /* 同区间去重：默认全部 10m 时仅一次请求；用户把不同板块切到不同
    * 粒度后按去重结果数请求，服务端各区间独立计算步长 */
   const wanted = [...new Set(chartDefs.map((c) => chartRange[c.key]))];
@@ -393,7 +363,7 @@ async function fetchAll() {
     getTSDb(props.agentId, r)
       .then((t: TSDbData) => ({ r, t }))
       .catch(() => ({ r, t: null as TSDbData | null })));
-  const [pairs, l] = await Promise.all([Promise.all(tPromises), lPromise]);
+  const pairs = await Promise.all(tPromises);
 
   const byRange = new Map(pairs.map((p) => [p.r, p.t]));
   const anyOk = pairs.some((p) => p.t);
@@ -417,7 +387,6 @@ async function fetchAll() {
       chartStep[c.key] = 1;
     });
   }
-  logs.value = [...l].reverse();
   renderAll();
   /* v-show 卡片从隐藏转显示后容器宽高就绪，下一拍统一 resize */
   requestAnimationFrame(() => charts.forEach((ch) => ch.resize()));
