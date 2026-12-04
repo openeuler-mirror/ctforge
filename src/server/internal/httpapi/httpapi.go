@@ -409,6 +409,10 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 		s.handleMetrics(w, r, id)
 	case "tsdb":
 		s.handleTSDb(w, r, id)
+	case "alert-rules":
+		s.handleAlertRules(w, r, id)
+	case "alerts":
+		s.handleAgentAlerts(w, r, id)
 	case "logs":
 		s.handleLogs(w, r, id)
 	case "logs-analyze":
