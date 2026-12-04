@@ -322,7 +322,7 @@ function renderChart(c: ChartDef) {
         textStyle: { color: '#e2e8f0', fontSize: 11 },
         formatter: (ps: any) => {
           if (!ps?.length) return '';
-          const head = `<div style="font-family:monospace;font-size:10px;opacity:.65;margin-bottom:3px">${dayjs(ps[0].data[0] as number).format(axisTimeFmt(c))}</div>`;
+          const head = `<div style="font-family:monospace;font-size:10px;opacity:.65;margin-bottom:3px">${dayjs(ps[0].data[0] as number).format(tipTimeFmt(c))}</div>`;
           const rows = ps
             .map((p: any) => {
               const v = c.bytes ? bytesFmt(p.data[1]) : (c.yMax === 100 ? `${Number(p.data[1]).toFixed(1)}%` : p.data[1]);
@@ -514,17 +514,39 @@ function onResize() {
   charts.forEach((c) => c.resize());
 }
 
-/** 轴标/tooltip 时间格式：秒级步长（3m~1h）带秒；跨度 ≥7 天只标日期；
- * 其余到分钟。步长与跨度均取本板块自己的值——拆板后各图粒度互不影响 */
+/** 预设跨度（秒）：轴标格式按窗口跨度选紧凑程度用 */
+const PRESET_SPAN_SEC: Record<string, number> = {
+  '1m': 60, '3m': 180, '5m': 300, '10m': 600, '1h': 3600, '6h': 21600,
+  '12h': 43200, '24h': 86400, '7d': 604800, '30d': 2592000,
+};
+
+/** 板块窗口跨度（秒）：live/自定义取实际窗口，预设查表；未知返回 0 */
+function spanSecOf(key: string): number {
+  const w = chartCustom[key];
+  if ((chartRange[key] === 'live' || chartRange[key] === 'custom') && w) {
+    return (w.end - w.start) / 1000;
+  }
+  return PRESET_SPAN_SEC[chartRange[key]] || 0;
+}
+
+/** 轴标时间格式：秒级步长且窗口 ≤5 分钟（实时/1m/3m/5m）只标 HH:mm:ss——
+ * 60s 视图里每个刻度都顶着同一个日期与小时前缀，全是重复噪声且挤压
+ * 刻度密度；秒级步长的更大窗口保留完整 MM-DD HH:mm:ss；跨度 ≥7 天
+ * 只标日期；其余带日期到分钟 */
 function axisTimeFmt(c: ChartDef): string {
   const step = chartStep[c.key] || 0;
-  if (step > 0 && step <= 5) return 'MM-DD HH:mm:ss';
-  const r = chartRange[c.key];
-  const w = chartCustom[c.key];
-  if (r === '7d' || r === '30d' || (r === 'custom' && w && w.end - w.start >= 7 * 86400_000)) {
-    return 'MM-DD';
+  const span = spanSecOf(c.key);
+  if (step > 0 && step <= 5) {
+    return span > 0 && span <= 300 ? 'HH:mm:ss' : 'MM-DD HH:mm:ss';
   }
+  if (span >= 7 * 86400) return 'MM-DD';
   return 'MM-DD HH:mm';
+}
+
+/** tooltip 时间格式：单条完整时间戳（悬停看全量上下文，不随轴标紧凑化） */
+function tipTimeFmt(c: ChartDef): string {
+  const step = chartStep[c.key] || 0;
+  return step > 0 && step <= 5 ? 'MM-DD HH:mm:ss' : axisTimeFmt(c);
 }
 
 /** 自动刷新节奏：任一板块在实时档 → 1s 一拍（live 曲线逐秒推进）；
