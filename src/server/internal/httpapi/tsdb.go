@@ -1,4 +1,4 @@
-// 时序查询转发：/api/agents/{id}/tsdb?range=1h
+// 时序查询转发：/api/agents/{id}/tsdb?range=1h 或 ?start=...&end=...
 //
 // 主机详情「监控」面板的数据源（对标全量时序视图）：从 VictoriaMetrics
 // 拉该主机的指标家族矩阵，按家族分组返回。前端一次请求拿到全部序列。
@@ -6,6 +6,9 @@
 // 设计要点：
 //   - range 预设白名单（10m/1h/6h/12h/24h/7d/30d），step 阶梯随区间放大
 //     （10m→1s … 30d→1h），点数恒 ~600-720，大区间不失真靠保峰聚合
+//   - start+end（epoch 秒）自定义事件区间：回看任意时间窗口，基础步长按
+//     跨度归入最小能覆盖的预设档（跨度≤预设时长→点数不超该档上限），
+//     跨度边界 1 分钟 ~ 31 天
 //   - 分级上报后各族采集节奏不同（fast 1s / temp 5s / disk 30s / host 60s），
 //     步长低于采集间隔只会拉回重复采样点，故每族设步长下限（tsdbFamilyStep），
 //     实际步长 = max(区间步长, 族下限)
@@ -17,6 +20,8 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"ctforge/server/internal/perms"
@@ -80,7 +85,61 @@ func tsdbStepFor(key string, base time.Duration) time.Duration {
 	return base
 }
 
-// GET /api/agents/{id}/tsdb?range=1h
+// tsdbRangeKeys 预设区间按跨度升序：自定义窗口按跨度归入最小能覆盖
+// 的预设档，取该档步长（跨度≤预设时长 → 点数不超该档的点数上限）。
+var tsdbRangeKeys = []string{"10m", "1h", "6h", "12h", "24h", "7d", "30d"}
+
+// 自定义窗口边界：下限避免 start≈end 的退化查询（步长下限之下无意义），
+// 上限与最大预设同量级（31 天），防超大窗口把单次响应撑爆。
+const (
+	tsdbCustomMinSpan = time.Minute
+	tsdbCustomMaxSpan = 31 * 24 * time.Hour
+)
+
+// tsdbBaseStep 自定义跨度的基础步长：归入最小能覆盖的预设档取其步长，
+// 超出 30d 档的跨度用 1h。与预设阶梯共用一张表，不另设一套映射。
+func tsdbBaseStep(span time.Duration) time.Duration {
+	for _, k := range tsdbRangeKeys {
+		rg := tsdbRanges[k]
+		if span <= rg.dur {
+			return rg.step
+		}
+	}
+	return tsdbRanges["30d"].step
+}
+
+// tsdbResolveWindow 解析查询窗口：range 预设，或 start+end（epoch 秒）
+// 自定义事件区间（二者同时出现时自定义优先）。errMsg 非空即参数不合法，
+// handler 直接转 400——返回值零值不可用。
+func tsdbResolveWindow(q url.Values, now time.Time) (start, end time.Time, base time.Duration, label, errMsg string) {
+	sStart, sEnd := q.Get("start"), q.Get("end")
+	if sStart != "" || sEnd != "" {
+		if sStart == "" || sEnd == "" {
+			return now, now, 0, "", "自定义区间需要同时提供 start 与 end（epoch 秒）"
+		}
+		nStart, err1 := strconv.ParseInt(sStart, 10, 64)
+		nEnd, err2 := strconv.ParseInt(sEnd, 10, 64)
+		if err1 != nil || err2 != nil {
+			return now, now, 0, "", "无效 start/end（应为 epoch 秒）"
+		}
+		start, end = time.Unix(nStart, 0), time.Unix(nEnd, 0)
+		span := end.Sub(start)
+		if span < tsdbCustomMinSpan {
+			return now, now, 0, "", "自定义区间跨度不能小于 1 分钟"
+		}
+		if span > tsdbCustomMaxSpan {
+			return now, now, 0, "", "自定义区间跨度不能超过 31 天"
+		}
+		return start, end, tsdbBaseStep(span), "custom", ""
+	}
+	rg, found := tsdbRanges[q.Get("range")]
+	if !found {
+		return now, now, 0, "", "无效 range（支持 10m/1h/6h/12h/24h/7d/30d 或 start+end 自定义区间）"
+	}
+	return now.Add(-rg.dur), now, rg.step, q.Get("range"), ""
+}
+
+// GET /api/agents/{id}/tsdb?range=1h（或 ?start=...&end=... 自定义事件区间）
 // 填充响应：{range, step_sec, series: {family: [{name, points}]}}
 func (s *Server) handleTSDb(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
@@ -95,17 +154,15 @@ func (s *Server) handleTSDb(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	rg, found := tsdbRanges[r.URL.Query().Get("range")]
-	if !found {
-		fail(w, http.StatusBadRequest, 40002, "无效 range（支持 10m/1h/6h/12h/24h/7d/30d）")
+	start, end, baseStep, label, errMsg := tsdbResolveWindow(r.URL.Query(), time.Now())
+	if errMsg != "" {
+		fail(w, http.StatusBadRequest, 40002, errMsg)
 		return
 	}
-	end := time.Now()
-	start := end.Add(-rg.dur)
 
 	series := make(map[string][]tsdb.Series, len(tsdbFamilies))
 	for key, metric := range tsdbFamilies {
-		step := tsdbStepFor(key, rg.step)
+		step := tsdbStepFor(key, baseStep)
 		expr := fmt.Sprintf("max_over_time(%s{agent_id=%q}[%s])", metric, id, formatStep(step))
 		ss, err := s.tsdb.QueryRange(expr, start, end, step)
 		if err != nil {
@@ -117,8 +174,8 @@ func (s *Server) handleTSDb(w http.ResponseWriter, r *http.Request, id string) {
 	}
 
 	ok(w, map[string]any{
-		"range":     r.URL.Query().Get("range"),
-		"step_sec":  int64(rg.step.Seconds()),
+		"range":     label,
+		"step_sec":  int64(baseStep.Seconds()),
 		"series":    series,
 	})
 }

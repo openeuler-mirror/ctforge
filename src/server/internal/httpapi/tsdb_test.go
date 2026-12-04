@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,100 @@ func TestTSDBFamilyFloorRegistry(t *testing.T) {
 	for _, d := range []time.Duration{time.Second, 5 * time.Second, time.Minute, time.Hour} {
 		if s := formatStep(d); !strings.ContainsAny(s, "smh") {
 			t.Errorf("formatStep(%s) = %q, missing unit", d, s)
+		}
+	}
+}
+
+// TestTSDBBaseStep 自定义跨度的基础步长：归入最小能覆盖的预设档取其步长
+// （跨度恰在档上取本档、略超一秒进下一档），超出最大档用 1h。
+func TestTSDBBaseStep(t *testing.T) {
+	cases := []struct {
+		span time.Duration
+		want time.Duration
+	}{
+		{time.Minute, time.Second},                        // ≤10m 档 → 1s
+		{10 * time.Minute, time.Second},                   // 恰在 10m 档
+		{10*time.Minute + time.Second, 5 * time.Second},   // →1h 档
+		{45 * time.Minute, 5 * time.Second},
+		{time.Hour, 5 * time.Second},
+		{time.Hour + time.Minute, 30 * time.Second},       // →6h 档
+		{6 * time.Hour, 30 * time.Second},
+		{6*time.Hour + time.Second, time.Minute},          // →12h 档
+		{12 * time.Hour, time.Minute},
+		{12*time.Hour + time.Second, 2 * time.Minute},     // →24h 档
+		{24 * time.Hour, 2 * time.Minute},
+		{24*time.Hour + time.Second, 15 * time.Minute},    // →7d 档
+		{7 * 24 * time.Hour, 15 * time.Minute},
+		{7*24*time.Hour + time.Second, time.Hour},         // →30d 档
+		{31 * 24 * time.Hour, time.Hour},                  // 超出最大档
+	}
+	for _, c := range cases {
+		if got := tsdbBaseStep(c.span); got != c.want {
+			t.Errorf("span %s base step = %s, want %s", c.span, got, c.want)
+		}
+	}
+	// 自定义窗口点数上限：最大跨度 / 归档步长不超 800（与预设同水位）
+	if pts := tsdbCustomMaxSpan / tsdbBaseStep(tsdbCustomMaxSpan); pts > 800 {
+		t.Errorf("custom max span yields %d points (cap 800)", pts)
+	}
+}
+
+// TestTSDBResolveWindow 窗口解析：预设路径行为不变；自定义路径按跨度归档
+// 步长并回显 custom 标签；参数不合法时给出 400 文案。
+func TestTSDBResolveWindow(t *testing.T) {
+	now := time.Unix(1796000000, 0)
+	q := func(kv ...string) url.Values {
+		v := url.Values{}
+		for i := 0; i+1 < len(kv); i += 2 {
+			v.Set(kv[i], kv[i+1])
+		}
+		return v
+	}
+
+	// 预设：1h → 窗口 [now-1h, now]，基础步长 5s
+	start, end, base, label, errMsg := tsdbResolveWindow(q("range", "1h"), now)
+	if errMsg != "" || label != "1h" || base != 5*time.Second {
+		t.Fatalf("preset: label=%q base=%s err=%q", label, base, errMsg)
+	}
+	if !start.Equal(now.Add(-time.Hour)) || !end.Equal(now) {
+		t.Errorf("preset window = [%s, %s]", start, end)
+	}
+
+	// 自定义 3h 事件窗口 → 归入 6h 档，基础步长 30s
+	start, end, base, label, errMsg = tsdbResolveWindow(q("start", "1000", "end", "11800"), now)
+	if errMsg != "" || label != "custom" || base != 30*time.Second {
+		t.Fatalf("custom: label=%q base=%s err=%q", label, base, errMsg)
+	}
+	if start.Unix() != 1000 || end.Unix() != 11800 {
+		t.Errorf("custom window = [%d, %d]", start.Unix(), end.Unix())
+	}
+
+	// 跨度恰为下限 1 分钟：合法
+	_, _, base, _, errMsg = tsdbResolveWindow(q("start", "1000", "end", "1060"), now)
+	if errMsg != "" || base != time.Second {
+		t.Errorf("1m span: base=%s err=%q", base, errMsg)
+	}
+
+	// start+end 与 range 同时出现：自定义优先
+	_, _, _, label, errMsg = tsdbResolveWindow(q("range", "30d", "start", "1000", "end", "11800"), now)
+	if errMsg != "" || label != "custom" {
+		t.Errorf("custom precedence: label=%q err=%q", label, errMsg)
+	}
+
+	// 非法参数族：逐一给出 400 文案
+	bad := []url.Values{
+		q("start", "1000"),                    // 缺 end
+		q("end", "2000"),                      // 缺 start
+		q("start", "abc", "end", "2000"),      // 非数字
+		q("start", "2000", "end", "1000"),     // end ≤ start
+		q("start", "1000", "end", "1030"),     // 跨度 30s < 1 分钟
+		q("start", "0", "end", "9999999999"),  // 跨度 > 31 天
+		q(),                                   // 无任何参数
+		q("range", "3h"),                      // 未知预设
+	}
+	for i, bv := range bad {
+		if _, _, _, _, errMsg := tsdbResolveWindow(bv, now); errMsg == "" {
+			t.Errorf("case %d: expected error, got none", i)
 		}
 	}
 }
