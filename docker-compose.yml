@@ -81,6 +81,11 @@ services:
       # （实测写入后 12s 仍不可见、22s 才出现）。监控面板实时档
       # 1s 一拍，必须把这个偏移压到 1s，端到端才够秒级。
       - -search.latencyOffset=1s
+      # 摄入可见性：VM 默认 -inmemoryDataFlushInterval=5s——刚 import 的
+      # 样本要等下一次内存落盘刷新才对 export/查询可见（实测 export 滞后
+      # 锯齿 2.8~5.8s 即此故）。压到下限 1s，配合写入端 1s flush，实时
+      # 曲线右端落后稳定在 ~1-2s。代价仅是每秒一次落盘刷新。
+      - -inmemoryDataFlushInterval=1s
     volumes:
       - vm-data:/storage
     ports:
