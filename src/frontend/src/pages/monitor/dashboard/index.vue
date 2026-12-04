@@ -445,7 +445,9 @@ const topColumns: PrimaryTableCol[] = [
   { colKey: 'disk', title: '磁盘 %' },
 ];
 function goDetail(row: any) {
-  router.push(`/monitor/detail/${encodeURIComponent(row.agent_id)}`);
+  // 详情页是 query 驱动（/monitor/detail?agent=），路由表里没有路径参数形式——
+  // push 路径参数式会命中 no-match，跳转静默失败
+  router.push({ path: '/monitor/detail', query: { agent: row.agent_id, hostname: row.hostname } });
 }
 
 // ---------- 时间格式 ----------
