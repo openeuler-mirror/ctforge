@@ -125,7 +125,10 @@ type Store struct {
 	agents   map[string]*Agent
 
 	seriesMu sync.RWMutex
-	series   map[string][]MetricPoint
+	// series 秒级全量快照环（fast/全量上报各追加一份合并态拷贝）：
+	// 240 点 ≈ 4 分钟滑动窗。存全量而非 5 字段摘要，实时视图
+	// （tsdb live 档）直接从环构建全家族序列，不经 VictoriaMetrics。
+	series map[string][]*proto.MetricsPayload
 
 	logsMu sync.RWMutex
 	logs   map[string][]LogEntry
@@ -147,7 +150,7 @@ type Store struct {
 func New(dataDir ...string) *Store {
 	st := &Store{
 		agents:       make(map[string]*Agent),
-		series:       make(map[string][]MetricPoint),
+		series:       make(map[string][]*proto.MetricsPayload),
 		logs:         make(map[string][]LogEntry),
 		uninstallReq: make(map[string]*UninstallRequest),
 		tombstones:   make(map[string]bool),
@@ -366,25 +369,27 @@ func (s *Store) UpdateHeartbeat(agentID string, hb *proto.HeartbeatPayload) {
 // Agent 字段在 agentsMu 下更新（与 UpdateHeartbeat/RecordNet 等同锁互斥）；
 // 时序点在 seriesMu 下追加：两把锁各管各的，不能交叉持有
 func (s *Store) UpdateMetrics(agentID string, m *proto.MetricsPayload) {
-	var pt *MetricPoint
+	var snap *proto.MetricsPayload
 	s.agentsMu.Lock()
 	if a, ok := s.agents[agentID]; ok {
 		mergeMetric(a, m)
 		a.LastSeen = time.Now()
 		a.Online = true
 		// 环只在 fast/全量上追加：1s 节奏下 240 点 ≈ 4 分钟滑动窗，
-		// 供主机卡片 sparkline 与 tsdb 降级视图；disk/load 取合并态
-		// 里最近一次 disk/host 报文的值（最长 30s/60s 旧，可接受）
+		// 供主机卡片 sparkline、tsdb 降级视图与实时视图（live 档）。
+		// 追加的是合并态全量快照（非本级部分报文）：disk/load/temps 取
+		// 最近一次 disk/host/temp 报文的值（最长 30s/60s 旧，可接受）。
+		// 浅拷贝安全：mergeMetric 对切片只整体替换引用，从不原地改写
 		if m.Class == "" || m.Class == proto.MetricsClassFast {
-			lm := a.LastMetric
-			pt = &MetricPoint{Timestamp: m.Timestamp, CPU: m.CPUPercent, Mem: m.MemPercent, Disk: lm.DiskPercent, Load1: lm.Load1}
+			cp := *a.LastMetric
+			snap = &cp
 		}
 	}
 	s.agentsMu.Unlock()
 
-	if pt != nil {
+	if snap != nil {
 		s.seriesMu.Lock()
-		arr := append(s.series[agentID], *pt)
+		arr := append(s.series[agentID], snap)
 		if len(arr) > maxMetricPoints {
 			arr = arr[len(arr)-maxMetricPoints:]
 		}
@@ -527,12 +532,38 @@ func (s *Store) GetAgent(id string) (*Agent, bool) {
 	return cloneAgent(a), true
 }
 
+// Series 返回主机秒级时序环的 5 字段摘要视图（/metrics 兼容形状：
+// sparkline 与降级面板消费）。环内存的是全量快照，这里做旧视图投影，
+// JSON 形状不变（timestamp 毫秒 + cpu/mem/disk/load1）。
 func (s *Store) Series(agentID string) []MetricPoint {
 	s.seriesMu.RLock()
 	defer s.seriesMu.RUnlock()
 	arr := s.series[agentID]
-	out := make([]MetricPoint, len(arr))
-	copy(out, arr)
+	out := make([]MetricPoint, 0, len(arr))
+	for _, p := range arr {
+		out = append(out, MetricPoint{
+			Timestamp: p.Timestamp, CPU: p.CPUPercent, Mem: p.MemPercent,
+			Disk: p.DiskPercent, Load1: p.Load1,
+		})
+	}
+	return out
+}
+
+// SeriesSince 返回时序环里 Timestamp >= from 的全量快照（实时视图
+// 数据源）。agent 上报即写入，零落库延迟——VictoriaMetrics 摄入缓冲
+// 对查询有几秒不可见（官方行为），实时曲线等不起，故 live 档由此
+// 直出。快照是 append 时的拷贝，之后只读不改，可安全跨锁返回。
+func (s *Store) SeriesSince(agentID string, from time.Time) []*proto.MetricsPayload {
+	s.seriesMu.RLock()
+	defer s.seriesMu.RUnlock()
+	arr := s.series[agentID]
+	floor := from.UnixMilli() // agent 上报毫秒墙钟（与 /metrics 一致）
+	start := 0
+	for start < len(arr) && arr[start].Timestamp < floor {
+		start++
+	}
+	out := make([]*proto.MetricsPayload, len(arr)-start)
+	copy(out, arr[start:])
 	return out
 }
 
