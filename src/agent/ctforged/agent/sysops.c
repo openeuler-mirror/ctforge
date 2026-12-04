@@ -257,9 +257,21 @@ char *ctc_sys_log_json(const char *source, const char *priority, const char *uni
     if (has_journal && (!source || !strcmp(source, "journald") || !*source)) {
         char filter[512] = "";
         if (priority && *priority) {
-            char p[64];
-            snprintf(p, sizeof(p), " -p %s", priority);
-            strncat(filter, p, sizeof(filter) - strlen(filter) - 1);
+            /* priority 只保留 journalctl -p 的合法 token 字符（字母数字
+             * 与范围/组合符 . ,），其余剔除。此前原样拼进 " -p %s"，
+             * 服务端 q.Get 零校验直通——分号即命令注入。剔除后为空则
+             * 视同未指定 priority。 */
+            char p[64] = "";
+            size_t pj = 0;
+            for (const char *q = priority; *q && pj < sizeof(p) - 1; q++)
+                if (isalnum((unsigned char)*q) || *q == '.' || *q == ',')
+                    p[pj++] = *q;
+            p[pj] = 0;
+            if (p[0]) {
+                char head[80];
+                snprintf(head, sizeof(head), " -p %s", p);
+                strncat(filter, head, sizeof(filter) - strlen(filter) - 1);
+            }
         }
         if (unit && *unit && safe_name(unit)) {
             strncat(filter, " -u ", sizeof(filter) - strlen(filter) - 1);
