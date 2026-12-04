@@ -12,8 +12,8 @@
         <div class="rule-grid">
           <div class="rule-item">
             <div class="rule-label">启用流量告警</div>
-            <t-switch v-model="rule.traffic_enabled" />
-            <div class="rule-hint dim">接收或发送速率超阈值并持续达窗口时长时告警（net_spike）</div>
+            <t-switch v-model="rule.traffic_enabled" :loading="saving" @change="save" />
+            <div class="rule-hint dim">接收或发送速率超阈值并持续达窗口时长时告警（net_spike）；开关即时生效</div>
           </div>
 
           <div class="rule-item">
@@ -27,6 +27,7 @@
               theme="column"
               style="width: 160px"
               :disabled="!rule.traffic_enabled"
+              @change="editing = true"
             />
             <div class="rule-hint dim">网卡接收速率超过该值计入持续命中</div>
           </div>
@@ -42,6 +43,7 @@
               theme="column"
               style="width: 160px"
               :disabled="!rule.traffic_enabled"
+              @change="editing = true"
             />
             <div class="rule-hint dim">网卡发送速率超过该值计入持续命中</div>
           </div>
@@ -56,14 +58,16 @@
               theme="column"
               style="width: 160px"
               :disabled="!rule.traffic_enabled"
+              @change="editing = true"
             />
             <div class="rule-hint dim">超阈状态需持续该时长才告警（防瞬时毛刺）；回落即自动解决</div>
           </div>
         </div>
 
         <div class="rule-actions">
-          <t-button size="small" theme="primary" :loading="saving" @click="save">保存规则</t-button>
-          <t-button v-if="dirty" size="small" variant="text" theme="default" @click="reload">还原</t-button>
+          <t-button size="small" theme="primary" :loading="saving" :disabled="!editing" @click="save">保存规则</t-button>
+          <t-button v-if="editing" size="small" variant="text" theme="default" @click="discard">还原</t-button>
+          <span v-if="editing" class="unsaved">有未保存的修改</span>
         </div>
       </template>
     </t-card>
@@ -122,6 +126,9 @@ const props = defineProps<{ agentId: string; meta?: Agent | null }>();
 
 const loading = ref(true);
 const saving = ref(false);
+/** 本地未保存修改（数字类输入）：轮询拉回服务端规则时不得覆盖，
+ *  否则刚拨开的开关/刚改的阈值 ≤5s 就被打回，看起来像开关坏了 */
+const editing = ref(false);
 const rule = ref<AlertRule | null>(null);
 const alerts = ref<AlertItem[]>([]);
 /** 阈值以 MB/s 编辑（服务端存 B/s），保存时换算 */
@@ -131,21 +138,16 @@ const txMB = ref(0);
 async function fetchAll() {
   try {
     const [rr, al] = await Promise.all([getAlertRules(props.agentId), listAgentAlerts(props.agentId)]);
-    rule.value = rr.rule;
-    rxMB.value = +(rr.rule.traffic_rx_bps / 1024 / 1024).toFixed(1);
-    txMB.value = +(rr.rule.traffic_tx_bps / 1024 / 1024).toFixed(1);
+    if (!editing.value) {
+      rule.value = rr.rule;
+      rxMB.value = +(rr.rule.traffic_rx_bps / 1024 / 1024).toFixed(1);
+      txMB.value = +(rr.rule.traffic_tx_bps / 1024 / 1024).toFixed(1);
+    }
     alerts.value = (al || []).filter((a) => a.kind.startsWith('net_'));
   } finally {
     loading.value = false;
   }
 }
-
-/** 改动检测：保存按钮旁给出还原入口 */
-const dirty = computed(() => {
-  if (!rule.value) return false;
-  return rxMB.value * 1024 * 1024 !== rule.value.traffic_rx_bps
-    || txMB.value * 1024 * 1024 !== rule.value.traffic_tx_bps;
-});
 
 async function save() {
   if (!rule.value) return;
@@ -158,15 +160,26 @@ async function save() {
     };
     await setAlertRules(props.agentId, body);
     rule.value = { ...body };
+    rxMB.value = +(body.traffic_rx_bps / 1024 / 1024).toFixed(1);
+    txMB.value = +(body.traffic_tx_bps / 1024 / 1024).toFixed(1);
+    editing.value = false;
     MessagePlugin.success('流量告警规则已保存');
+    fetchAll();
   } catch (e: any) {
     MessagePlugin.error(e.message || '保存失败');
+    /* 保存失败回滚到服务端态，避免本地与真实规则漂移 */
+    editing.value = false;
+    fetchAll();
   } finally {
     saving.value = false;
   }
 }
 
-function reload() { fetchAll(); }
+/** 丢弃未保存修改：立即拉回服务端快照 */
+async function discard() {
+  editing.value = false;
+  await fetchAll();
+}
 
 async function resolve(a: AlertItem) {
   try {
@@ -195,8 +208,8 @@ function fmtTime(ms: number): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
 
-/* 告警记录 5s 轮询（规则页签内不频繁变，但解决状态要跟手） */
-watch(() => props.agentId, () => { loading.value = true; fetchAll(); });
+/* 告警记录 5s 轮询（编辑保护见 fetchAll；解决状态要跟手） */
+watch(() => props.agentId, () => { loading.value = true; editing.value = false; fetchAll(); });
 useAutoRefresh(fetchAll, 5);
 </script>
 
@@ -206,7 +219,8 @@ useAutoRefresh(fetchAll, 5);
 .rule-item { display: flex; flex-direction: column; gap: 8px; }
 .rule-label { font-size: 13px; font-weight: 600; color: var(--td-text-color-primary); }
 .rule-hint { font-size: 12px; }
-.rule-actions { margin-top: 16px; display: flex; gap: 8px; }
+.rule-actions { margin-top: 16px; display: flex; gap: 8px; align-items: center; }
+.unsaved { font-size: 12px; color: var(--td-warning-color); }
 .rate-row { display: flex; gap: 40px; flex-wrap: wrap; }
 .rate-item { display: flex; flex-direction: column; gap: 4px; }
 .rate-label { font-size: 12px; color: var(--td-text-color-secondary); }

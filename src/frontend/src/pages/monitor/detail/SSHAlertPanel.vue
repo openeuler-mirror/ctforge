@@ -40,7 +40,7 @@
         <div class="rule-grid">
           <div class="rule-item">
             <div class="rule-label">启用登录失败告警</div>
-            <t-switch v-model="rule.ssh_enabled" />
+            <t-switch v-model="rule.ssh_enabled" :loading="saving" @change="save" />
             <div class="rule-hint dim">滑动窗口内失败累计达阈值时告警（ssh_brute）；窗口冷却后自动解决</div>
           </div>
 
@@ -54,6 +54,7 @@
               theme="column"
               style="width: 160px"
               :disabled="!rule.ssh_enabled"
+              @change="editing = true"
             />
             <div class="rule-hint dim">窗口内失败累计达到该次数触发告警</div>
           </div>
@@ -68,20 +69,22 @@
               theme="column"
               style="width: 160px"
               :disabled="!rule.ssh_enabled"
+              @change="editing = true"
             />
             <div class="rule-hint dim">失败累计的滑动窗口长度（10s ~ 1h）</div>
           </div>
 
           <div class="rule-item">
             <div class="rule-label">成功登录逐次通知</div>
-            <t-switch v-model="rule.ssh_notify_login" />
+            <t-switch v-model="rule.ssh_notify_login" :loading="saving" @change="save" />
             <div class="rule-hint dim">每次成功 SSH 登录生成一条告警记录（ssh_login），可逐条确认</div>
           </div>
         </div>
 
         <div class="rule-actions">
-          <t-button size="small" theme="primary" :loading="saving" @click="save">保存规则</t-button>
-          <t-button v-if="dirty" size="small" variant="text" theme="default" @click="reload">还原</t-button>
+          <t-button size="small" theme="primary" :loading="saving" :disabled="!editing" @click="save">保存规则</t-button>
+          <t-button v-if="editing" size="small" variant="text" theme="default" @click="discard">还原</t-button>
+          <span v-if="editing" class="unsaved">有未保存的修改</span>
         </div>
       </template>
     </t-card>
@@ -120,6 +123,9 @@ const props = defineProps<{ agentId: string }>();
 
 const loading = ref(true);
 const saving = ref(false);
+/** 本地未保存修改（数字类输入）：轮询拉回服务端规则时不得覆盖，
+ *  否则刚拨开的开关/刚改的阈值 ≤5s 就被打回，看起来像开关坏了 */
+const editing = ref(false);
 const rule = ref<AlertRule | null>(null);
 const status = ref<SSHAlertStatus | null>(null);
 const alerts = ref<AlertItem[]>([]);
@@ -127,18 +133,15 @@ const alerts = ref<AlertItem[]>([]);
 async function fetchAll() {
   try {
     const [rr, al] = await Promise.all([getAlertRules(props.agentId), listAgentAlerts(props.agentId)]);
-    rule.value = rr.rule;
+    if (!editing.value) {
+      rule.value = rr.rule;
+    }
     status.value = rr.ssh_status || null;
     alerts.value = (al || []).filter((a) => a.kind.startsWith('ssh_'));
   } finally {
     loading.value = false;
   }
 }
-
-const dirty = computed(() => {
-  if (!rule.value || !status.value) return false;
-  return status.value.window_sec !== rule.value.ssh_window_sec; // 展示窗口随保存值同步
-});
 
 async function save() {
   if (!rule.value) return;
@@ -147,16 +150,24 @@ async function save() {
     const body = { ...rule.value };
     await setAlertRules(props.agentId, body);
     rule.value = { ...body };
+    editing.value = false;
     MessagePlugin.success('SSH 登录告警规则已保存');
     fetchAll();
   } catch (e: any) {
     MessagePlugin.error(e.message || '保存失败');
+    /* 保存失败回滚到服务端态，避免本地与真实规则漂移 */
+    editing.value = false;
+    fetchAll();
   } finally {
     saving.value = false;
   }
 }
 
-function reload() { fetchAll(); }
+/** 丢弃未保存修改：立即拉回服务端快照 */
+async function discard() {
+  editing.value = false;
+  await fetchAll();
+}
 
 async function resolve(a: AlertItem) {
   try {
@@ -186,7 +197,8 @@ function fmtTime(ms: number): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
 }
 
-watch(() => props.agentId, () => { loading.value = true; fetchAll(); });
+/* 告警记录 5s 轮询（编辑保护见 fetchAll；解决状态要跟手） */
+watch(() => props.agentId, () => { loading.value = true; editing.value = false; fetchAll(); });
 useAutoRefresh(fetchAll, 5);
 </script>
 
@@ -205,7 +217,8 @@ useAutoRefresh(fetchAll, 5);
 .rule-item { display: flex; flex-direction: column; gap: 8px; }
 .rule-label { font-size: 13px; font-weight: 600; color: var(--td-text-color-primary); }
 .rule-hint { font-size: 12px; }
-.rule-actions { margin-top: 16px; display: flex; gap: 8px; }
+.rule-actions { margin-top: 16px; display: flex; gap: 8px; align-items: center; }
+.unsaved { font-size: 12px; color: var(--td-warning-color); }
 .empty { padding: 18px 0; text-align: center; }
 .alert-list { display: flex; flex-direction: column; gap: 10px; }
 .alert-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--td-component-stroke); border-radius: 8px; background: var(--td-bg-color-container); }
