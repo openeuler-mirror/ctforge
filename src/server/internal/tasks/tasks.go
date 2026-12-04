@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Task 定时任务定义
@@ -320,11 +321,19 @@ func (m *Manager) execute(t *Task) {
 	m.mu.Unlock()
 }
 
+// truncate 按上限截断（任务记录的 stdout/stderr 容量护栏）。
+// 字节下刀会把多字节 UTF-8 序列从中间切断——记录带着无效字节进
+// JSON 序列化，前端拿到 U+FFFD 乱码尾巴（中文输出 3 字节/字，截断线
+// 落在字符中间是常态而非边角）。回退到上限内最近的完整 rune 边界。
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "...(truncated)"
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "...(truncated)"
 }
 
 // ---- cron 解析（5 段：分 时 日 月 周）----
