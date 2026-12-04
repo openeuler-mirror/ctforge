@@ -1,4 +1,4 @@
-// 时序查询转发：/api/agents/{id}/tsdb?range=1h 或 ?start=...&end=...
+// 时序查询转发：/api/agents/{id}/tsdb?range=1h、?range=live 或 ?start=...&end=...
 //
 // 主机详情「监控」面板的数据源（对标全量时序视图）：从 VictoriaMetrics
 // 拉该主机的指标家族矩阵，按家族分组返回。前端一次请求拿到全部序列。
@@ -6,6 +6,10 @@
 // 设计要点：
 //   - range 预设白名单（1m/3m/5m/10m/1h/6h/12h/24h/7d/30d），step 阶梯随区间放大
 //     （1m~10m→1s … 30d→1h），点数恒 ~60-720，大区间不失真靠保峰聚合
+//   - range=live 实时档：固定 60s 滑动窗口 + 1s 步长，数据不走
+//     VictoriaMetrics 而走内存快照环（store.SeriesSince）——VM 摄入
+//     缓冲对新样本有几秒查询不可见（官方行为），实时曲线必须零落库
+//     延迟直出；未配置 TSDB 也可用
 //   - start+end（epoch 秒）自定义事件区间：回看任意时间窗口，基础步长按
 //     跨度归入最小能覆盖的预设档（跨度≤预设时长→点数不超该档上限），
 //     跨度边界 1 分钟 ~ 31 天
@@ -14,7 +18,7 @@
 //     实际步长 = max(区间步长, 族下限)
 //   - 查询用 max_over_time(m[step])：每桶取峰值（尖峰不因降采样抹平）
 //   - 指标家族为白名单 map（不透传 promql——查询注入面为零）
-//   - 未配置 TSDB 返回 503，面板降级提示
+//   - 未配置 TSDB 的非 live 查询返回 503，面板降级提示
 package httpapi
 
 import (
@@ -99,6 +103,11 @@ const (
 	tsdbCustomMaxSpan = 31 * 24 * time.Hour
 )
 
+// tsdbLiveSpan 实时档窗口：固定 60 秒滑动（右端跟随服务端时钟），
+// 1s 步长。数据走内存快照环而非 VictoriaMetrics——VM 摄入缓冲对新
+// 样本有几秒查询不可见（官方行为），实时曲线必须零落库延迟直出。
+const tsdbLiveSpan = time.Minute
+
 // tsdbBaseStep 自定义跨度的基础步长：归入最小能覆盖的预设档取其步长，
 // 超出 30d 档的跨度用 1h。与预设阶梯共用一张表，不另设一套映射。
 func tsdbBaseStep(span time.Duration) time.Duration {
@@ -135,14 +144,17 @@ func tsdbResolveWindow(q url.Values, now time.Time) (start, end time.Time, base 
 		}
 		return start, end, tsdbBaseStep(span), "custom", ""
 	}
+	if q.Get("range") == "live" {
+		return now.Add(-tsdbLiveSpan), now, time.Second, "live", ""
+	}
 	rg, found := tsdbRanges[q.Get("range")]
 	if !found {
-		return now, now, 0, "", "无效 range（支持 1m/3m/5m/10m/1h/6h/12h/24h/7d/30d 或 start+end 自定义区间）"
+		return now, now, 0, "", "无效 range（支持 live/1m/3m/5m/10m/1h/6h/12h/24h/7d/30d 或 start+end 自定义区间）"
 	}
 	return now.Add(-rg.dur), now, rg.step, q.Get("range"), ""
 }
 
-// GET /api/agents/{id}/tsdb?range=1h（或 ?start=...&end=... 自定义事件区间）
+// GET /api/agents/{id}/tsdb?range=1h（或 ?range=live 实时档 / ?start=...&end=... 自定义事件区间）
 // 填充响应：{range, step_sec, series: {family: [{name, points}]}}
 func (s *Server) handleTSDb(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
@@ -152,14 +164,28 @@ func (s *Server) handleTSDb(w http.ResponseWriter, r *http.Request, id string) {
 	if s.requirePerm(w, r, perms.PermAgentMetrics, id) == nil {
 		return
 	}
-	if s.tsdb == nil {
-		fail(w, http.StatusServiceUnavailable, 50300, "时序库未启用（CTF_TSD_URL 未配置）")
-		return
-	}
 
 	start, end, baseStep, label, errMsg := tsdbResolveWindow(r.URL.Query(), time.Now())
 	if errMsg != "" {
 		fail(w, http.StatusBadRequest, 40002, errMsg)
+		return
+	}
+
+	// 实时档：内存快照环直出（agent 上报即写入，零落库延迟；VM 摄入
+	// 缓冲对新样本有几秒查询不可见，实时等不起）。不依赖 TSDB 配置，
+	// 未配置 CTF_TSD_URL 也可用。
+	if label == "live" {
+		series := tsdb.LiveConvert(s.st.SeriesSince(id, start))
+		ok(w, map[string]any{
+			"range":    label,
+			"step_sec": int64(baseStep.Seconds()),
+			"series":   series,
+		})
+		return
+	}
+
+	if s.tsdb == nil {
+		fail(w, http.StatusServiceUnavailable, 50300, "时序库未启用（CTF_TSD_URL 未配置）")
 		return
 	}
 
@@ -177,9 +203,9 @@ func (s *Server) handleTSDb(w http.ResponseWriter, r *http.Request, id string) {
 	}
 
 	ok(w, map[string]any{
-		"range":     label,
-		"step_sec":  int64(baseStep.Seconds()),
-		"series":    series,
+		"range":    label,
+		"step_sec": int64(baseStep.Seconds()),
+		"series":   series,
 	})
 }
 

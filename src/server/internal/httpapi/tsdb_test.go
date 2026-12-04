@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -145,6 +146,21 @@ func TestTSDBResolveWindow(t *testing.T) {
 	}
 	if !start.Equal(now.Add(-time.Hour)) || !end.Equal(now) {
 		t.Errorf("preset window = [%s, %s]", start, end)
+	}
+
+	// 实时档：固定 60s 滑动窗口 + 1s 步长（内存环直出，不经 VM）
+	start, end, base, label, errMsg = tsdbResolveWindow(q("range", "live"), now)
+	if errMsg != "" || label != "live" || base != time.Second {
+		t.Fatalf("live: label=%q base=%s err=%q", label, base, errMsg)
+	}
+	if !start.Equal(now.Add(-time.Minute)) || !end.Equal(now) {
+		t.Errorf("live window = [%s, %s]", start, end)
+	}
+	// live 与 start/end 同时出现：自定义区间优先（回看语义优先于实时）
+	sStart, sEnd := now.Add(-2*time.Hour).Unix(), now.Unix()
+	_, _, base, label, errMsg = tsdbResolveWindow(q("range", "live", "start", fmt.Sprintf("%d", sStart), "end", fmt.Sprintf("%d", sEnd)), now)
+	if errMsg != "" || label != "custom" || base != 30*time.Second {
+		t.Fatalf("live+custom: label=%q base=%s err=%q", label, base, errMsg)
 	}
 
 	// 最短预设 1m → 1s 步长、窗口 1 分钟
