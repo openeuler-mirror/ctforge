@@ -210,3 +210,48 @@ func TestUpdateAccountPasswordResetKicksSessions(t *testing.T) {
 		t.Fatal("密码被管理员重置后旧会话仍有效")
 	}
 }
+
+// TestUpdateAccountValidatesBeforeMutating UpdateAccount 的密码长度校验
+// 必须先于任何内存变异与踢会话。此前校验写在变异之后：携带短密码的
+// 组合请求（改角色+禁用+重置密码）先把角色降级、把账户禁用、把既有
+// 会话踢光，然后才因密码过短返回 400——调用方以为整单失败，实际半套
+// 变更已生效（无审计、未落盘，还会被后续任一 saveLocked 顺手持久化）。
+// 与 CreateAccount/ChangePassword 的先校验后变异同口径。
+func TestUpdateAccountValidatesBeforeMutating(t *testing.T) {
+	dir := t.TempDir()
+	mgr, err := NewManager(filepath.Join(dir, "accounts.json"))
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	if err := mgr.CreateAccount("alice", "passwd123", RoleOperator, "", ""); err != nil {
+		t.Fatalf("CreateAccount failed: %v", err)
+	}
+	sess, err := mgr.Login("alice", "passwd123", "127.0.0.1", "test")
+	if err != nil {
+		t.Fatalf("Login failed: %v", err)
+	}
+
+	// 组合更新：角色降级 + 禁用 + 重置密码过短 → 必须整体拒绝且零副作用
+	viewer := RoleViewer
+	yes := true
+	if err := mgr.UpdateAccount("alice", &viewer, &yes, "abc", ""); err == nil {
+		t.Fatalf("短密码必须被拒绝")
+	}
+
+	// 副作用检查一：会话不应被踢（HEAD 上角色/禁用分支已先踢过）
+	if _, ok := mgr.Verify(sess.Token); !ok {
+		t.Fatalf("被拒绝的更新请求不应有副作用：alice 的会话不应被踢")
+	}
+	// 副作用检查二：账户不应被禁用（HEAD 上 disabled 已先写进内存）
+	if _, ok := mgr.CheckPassword("alice", "passwd123"); !ok {
+		t.Fatalf("被拒绝的更新请求不应有副作用：alice 不应被禁用")
+	}
+	// 副作用检查三：角色不应被降级（重新登录取会话内角色快照）
+	s2, err := mgr.Login("alice", "passwd123", "127.0.0.1", "test")
+	if err != nil {
+		t.Fatalf("Login re-check failed: %v", err)
+	}
+	if s2.Role != RoleOperator {
+		t.Fatalf("被拒绝的更新请求不应有副作用：角色应保持 operator，实际 %s", s2.Role)
+	}
+}

@@ -464,6 +464,15 @@ func (m *Manager) CreateAccount(username, password string, role Role, display, i
 }
 
 func (m *Manager) UpdateAccount(username string, role *Role, disabled *bool, password string, ip string) error {
+	// 校验先行：密码长度不达标必须在任何内存变异/踢会话之前拒绝。
+	// 此前长度检查写在变异之后——携带短密码的组合请求（改角色+禁用+
+	// 重置密码）会先把角色降级、把账户禁用、把既有会话踢光，然后才
+	// 因密码过短返回 400：调用方以为整单失败，实际半套变更已生效
+	// （无审计、未落盘，且会被后续任一 saveLocked 顺手持久化）。
+	// 与 CreateAccount/ChangePassword 的先校验后变异同口径。
+	if password != "" && len(password) < 6 {
+		return errors.New("密码至少 6 个字符")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a, ok := m.accounts[username]
@@ -484,9 +493,6 @@ func (m *Manager) UpdateAccount(username string, role *Role, disabled *bool, pas
 		}
 	}
 	if password != "" {
-		if len(password) < 6 {
-			return errors.New("密码至少 6 个字符")
-		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {
 			return err
