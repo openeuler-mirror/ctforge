@@ -159,6 +159,17 @@ func (m *Manager) Create(t *Task) error {
 }
 
 func (m *Manager) Update(id string, patch *Task) error {
+	// 校验先行：cron 无效必须在任何内存变异之前拒绝。此前
+	// Name/Enabled 先改、cron 校验在后——携带坏 cron 的更新请求
+	// 返回 400，但名字/启用态已改进内存（未落盘，会被后续任一
+	// save 顺手持久化），调用方以为整单失败实际半套变更已生效。
+	// 与 Create 的先校验后入库同口径（auth.UpdateAccount 同族缺陷
+	// 已先行修复，此处对齐）。
+	if patch.Cron != "" {
+		if _, err := ParseCron(patch.Cron); err != nil {
+			return fmt.Errorf("cron 表达式无效: %v", err)
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	old, ok := m.tasks[id]
@@ -170,9 +181,6 @@ func (m *Manager) Update(id string, patch *Task) error {
 	}
 	old.Enabled = patch.Enabled
 	if patch.Cron != "" {
-		if _, err := ParseCron(patch.Cron); err != nil {
-			return fmt.Errorf("cron 表达式无效: %v", err)
-		}
 		old.Cron = patch.Cron
 		if next, err := NextRun(patch.Cron, time.Now()); err == nil {
 			old.NextRunAt = next.UnixMilli()

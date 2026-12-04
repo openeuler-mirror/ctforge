@@ -210,3 +210,33 @@ func TestTruncateKeepsRuneBoundary(t *testing.T) {
 		}
 	}
 }
+
+// TestUpdateValidatesCronBeforeMutating Update 的 cron 校验必须先于
+// 任何内存变异。此前 Name/Enabled 先改、ParseCron 校验在后：携带坏
+// cron 的更新请求返回 400，但名字已被改、启用态已被覆盖——未落盘，
+// 且会被后续任一 save 顺手持久化。与 auth.UpdateAccount 同族
+// （校验晚于变异），先校验后变异同口径。
+func TestUpdateValidatesCronBeforeMutating(t *testing.T) {
+	m := newTestManager(t)
+	m.tasks["t1"] = &Task{
+		ID: "t1", Name: "backup", Enabled: true,
+		Cron: "*/5 * * * *", Command: "echo hi", TimeoutSec: 30,
+	}
+
+	// 携带坏 cron 的更新请求（改名字 + 禁用 + 换表达式一体）必须整体拒绝且零副作用
+	err := m.Update("t1", &Task{
+		Name: "evil-rename", Enabled: false, Cron: "99 * * * *",
+	})
+	if err == nil {
+		t.Fatalf("坏 cron 必须被拒绝")
+	}
+
+	// 副作用检查一：名字不应被改
+	if m.tasks["t1"].Name != "backup" {
+		t.Fatalf("被拒绝的更新请求不应有副作用：名字应保持 backup，实际 %s", m.tasks["t1"].Name)
+	}
+	// 副作用检查二：启用态不应被覆盖
+	if !m.tasks["t1"].Enabled {
+		t.Fatalf("被拒绝的更新请求不应有副作用：任务不应被禁用")
+	}
+}
