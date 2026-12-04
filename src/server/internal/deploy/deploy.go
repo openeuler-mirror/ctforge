@@ -502,8 +502,12 @@ UNIT
     fi
     echo "    状态查询：systemctl status ctforged"
 
-elif [ -f /sbin/procd ] || [ -d /etc/init.d ] && [ -f /sbin/init ]; then
-    # OpenWrt procd
+elif [ -f /sbin/procd ]; then
+    # OpenWrt procd（procd 二进制为 OpenWrt 独有）。条件不得把 init 标记
+    # OR 进来：&&/|| 在 POSIX shell 等优先级左结合，'A || B && C' 实际是
+    # '(A || B) && C'——真 SysV 系统（init.d＋/sbin/init）会被劫进本分支，
+    # 而分支体是 rc.common 专用格式，enable 失败叠加 set -e 直接崩掉安装器。
+    # 无 procd 的 init.d 系统由下方 SysV 分支（chkconfig/update-rc.d）承接。
     echo "==> 注册 OpenWrt procd 服务 ctforged..."
     cat > /etc/init.d/ctforged <<'UNIT'
 #!/bin/sh /etc/rc.common
