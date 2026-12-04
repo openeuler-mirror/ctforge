@@ -51,6 +51,8 @@
       <div class="view-body">
         <OverviewPanel v-if="view === 'overview'" :agent-id="query.agent" :meta="agent" />
         <MonitorPanel v-else-if="view === 'monitor'" :agent-id="query.agent" :meta="agent" />
+        <TrafficAlertPanel v-else-if="view === 'alert-traffic'" :agent-id="query.agent" :meta="agent" />
+        <SSHAlertPanel v-else-if="view === 'alert-ssh'" :agent-id="query.agent" />
         <GrafanaPanel v-else-if="view === 'tsdb'" :agent-id="query.agent" />
         <HardwarePanel v-else-if="view === 'hardware'" :agent-id="query.agent" :meta="agent" />
         <CmdbPanel v-else-if="view === 'cmdb'" :agent-id="query.agent" :meta="agent" @refresh="fetchAgent" />
@@ -117,6 +119,8 @@ import MonitorPanel from './MonitorPanel.vue';
 import GrafanaPanel from './GrafanaPanel.vue';
 import NetworkPanel from './NetworkPanel.vue';
 import OverviewPanel from './OverviewPanel.vue';
+import SSHAlertPanel from './SSHAlertPanel.vue';
+import TrafficAlertPanel from './TrafficAlertPanel.vue';
 import PackagesPanel from './PackagesPanel.vue';
 import PortFwdPanel from './PortFwdPanel.vue';
 import ServicesPanel from './ServicesPanel.vue';
@@ -163,6 +167,13 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'disks', label: '磁盘监控', desc: '磁盘清单与 SMART 健康状态', icon: 'hard-drive' },
       { value: 'network', label: '网络监控', desc: '速率、接口、TCP 状态、TOP 远端', icon: 'internet' },
       { value: 'cmdb', label: '资产信息(CMDB)', desc: '所属部门/组织/架构/项目登记', icon: 'server' },
+    ],
+  },
+  {
+    title: '告警',
+    items: [
+      { value: 'alert-traffic', label: '流量告警', desc: '速率阈值、持续窗口与告警记录', icon: 'chart-bubble' },
+      { value: 'alert-ssh', label: 'SSH 登录告警', desc: '失败窗口、登录事件与告警记录', icon: 'lock-on' },
     ],
   },
   {
