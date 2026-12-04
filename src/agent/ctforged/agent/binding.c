@@ -62,6 +62,23 @@ void ctc_sysinfo(char *os_version, size_t os_sz, char *kernel, size_t k_sz) {
 
 /* ---- 握手 ---- */
 
+/* JSON 字符串转义（身份字段防破帧）：name 可由服务端经 MSG_CONFIG_SET
+ * 设成含引号/反斜杠的任意串，agent_id/machineid 出自配置文件——原样
+ * %s 拼进握手帧会让 JSON 破损，服务端解析失败即拒绝注册。返回 malloc
+ * 串，失败返回 NULL。 */
+static char *hs_esc(const char *s) {
+    if (!s) s = "";
+    size_t n = 0;
+    char *out = malloc(strlen(s) * 2 + 1);
+    if (!out) return NULL;
+    for (const char *p = s; *p; p++) {
+        if (*p == '"' || *p == '\\') out[n++] = '\\';
+        out[n++] = *p;
+    }
+    out[n] = 0;
+    return out;
+}
+
 /* 在已连接的 fd 上执行 handshake_req/ack 交换。
  * 成功且批准返回 0（out 记录批准来源地址，供随后 register）；未批准
  * 返回 1；失败返回 -1。 */
@@ -82,17 +99,27 @@ int ctc_handshake(int fd, const ctc_config *cfg, const char *host, int port, ctc
     char local_ip[64] = "";
     ctc_detect_local_ip(fd, NULL, local_ip, sizeof(local_ip));
 
+    /* 身份字段转义后拼帧（name 等含引号时帧必须仍是合法 JSON） */
+    char *e_agent_id = hs_esc(cfg->agent_id);
+    char *e_machineid = hs_esc(cfg->machineid);
+    char *e_name = hs_esc(cfg->name);
+    if (!e_agent_id || !e_machineid || !e_name) {
+        free(e_agent_id); free(e_machineid); free(e_name);
+        return -1;
+    }
+
     /* 构造 handshake_req 的 payload（machineid=主机唯一标识） */
     char payload[1536];
     snprintf(payload, sizeof(payload),
         "{\"agent_id\":\"%s\",\"machineid\":\"%s\",\"name\":\"%s\",\"hostname\":\"%s\",\"ip\":\"%s\",\"os\":\"%s\","
         "\"os_version\":\"%s\",\"kernel\":\"%s\",\"arch\":\"%s\",\"version\":\"%s\","
         "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f}",
-        cfg->agent_id, cfg->machineid, cfg->name, un.nodename, local_ip, un.sysname,
+        e_agent_id, e_machineid, e_name, un.nodename, local_ip, un.sysname,
         os_ver, kernel, un.machine, CTC_VERSION,
         (unsigned long long)m.disk_total_kb,
         (unsigned long long)m.disk_used_kb,
         m.disk_percent);
+    free(e_agent_id); free(e_machineid); free(e_name);
 
     /* 直接构造完整消息（含 token） */
     char full[2048];
