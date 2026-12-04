@@ -193,9 +193,24 @@ char *ctc_file_write_json(const char *payload) {
         err = strdup(buf);
         goto out;
     }
-    fwrite(data, 1, dlen, f);
-    fclose(f);
+    /* 写入结果必须检查：磁盘满/配额超限时 "wb" 打开即已把原文件
+     * 截断，部分写入若仍报 written，远程文件编辑器会把原文件毁成
+     * 半截而界面毫无感知（ENOSPC 下这是数据破坏，不只是缺个报错）。
+     * 大块写入在 fwrite 处短写；全缓冲小写入的错误延迟到 fclose
+     * 刷盘——两处都查才算数。 */
+    size_t written = fwrite(data, 1, dlen, f);
+    int werr = (written != dlen) ? errno : 0;
+    if (fclose(f) != 0 && werr == 0) {
+        werr = errno;
+    }
     free(data);
+    if (written != dlen || werr != 0) {
+        char buf[192];
+        snprintf(buf, sizeof(buf), "{\"error\":\"write failed: %s\"}",
+                 werr != 0 ? strerror(werr) : "short write");
+        err = strdup(buf);
+        goto out;
+    }
 out:
     free(b64);
     return err ? err : strdup("{\"ok\":true,\"message\":\"written\"}");
@@ -223,6 +238,11 @@ char *ctc_file_simple_json(const char *action, const char *payload) {
         if (safe_path(a, sf, sizeof(sf)) < 0 || safe_path(b, st, sizeof(st)) < 0)
             return strdup("{\"error\":\"invalid path\"}");
         rc = rename(sf, st);
+    } else {
+        /* 未知 action 不能落到 rc<0＋陈旧 errno：remove/mkdir/rename
+         * 之外的 action 会带着上一次系统调用的 errno 报
+         * {"error":"Success"}——既有误导性又把笔误静默当成功。 */
+        return strdup("{\"error\":\"unknown action\"}");
     }
     if (rc < 0) {
         char buf[160];
