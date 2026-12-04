@@ -377,6 +377,19 @@ func (s *Store) UpdateMetrics(agentID string, m *proto.MetricsPayload) {
 		mergeMetric(a, m)
 		a.LastSeen = time.Now()
 		a.Online = true
+		// fast/全量报文携带网卡速率与 TCP 状态：就地喂活
+		// NetRxRate/NetTxRate/NetConns（agent 侧已排除 lo/容器
+		// 虚拟网卡）。此前这三者只在打开「网络监控」面板时按需
+		// 刷新——没人看面板就冻结在旧值，服务端流量告警规则
+		// （net_spike 快循环）读到的是死数据，开了也永不触发
+		if len(m.Net) > 0 {
+			var rx, tx float64
+			for _, it := range m.Net {
+				rx += it.RxBps
+				tx += it.TxBps
+			}
+			applyNetRatesLocked(a, rx, tx, netTCPConns(m))
+		}
 		// 环只在 fast/全量上追加：1s 节奏下 240 点 ≈ 4 分钟滑动窗，
 		// 供主机卡片 sparkline、tsdb 降级视图与实时视图（live 档）。
 		// 追加的是合并态全量快照（非本级部分报文）：disk/load/temps 取
@@ -688,10 +701,28 @@ func (s *Store) RecordNet(agentID string, rxRate, txRate float64, conns int, ifa
 	if !ok {
 		return
 	}
+	applyNetRatesLocked(a, rxRate, txRate, conns)
+	a.NetIfaces = ifaces
+}
+
+// netTCPConns 报文里的 TCP 状态缺省时返回 -1（保留存量连接数——
+// 仅流量不带 TCP 的报文不应当把连接数清零）。
+func netTCPConns(m *proto.MetricsPayload) int {
+	if m.TCP != nil {
+		return m.TCP.Total
+	}
+	return -1
+}
+
+// applyNetRatesLocked 喂活速率/连接数（调用方须持 agentsMu）。
+// conns<0 = 未携带，保留存量。速率历史环形 120 点：fast 1s 节奏下
+// 约 2 分钟窗口，列表卡片流量曲线随之变成秒级活数据。
+func applyNetRatesLocked(a *Agent, rxRate, txRate float64, conns int) {
 	a.NetRxRate = rxRate
 	a.NetTxRate = txRate
-	a.NetConns = conns
-	a.NetIfaces = ifaces
+	if conns >= 0 {
+		a.NetConns = conns
+	}
 	a.NetAt = time.Now().UnixMilli()
 	a.NetRxHist = append(a.NetRxHist, rxRate)
 	a.NetTxHist = append(a.NetTxHist, txRate)

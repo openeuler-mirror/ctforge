@@ -281,6 +281,50 @@ func TestAlertEventKindAndResolveByID(t *testing.T) {
 	}
 }
 
+// TestMetricsFeedNetRates fast 报文的网卡速率/TCP 状态须喂活
+// NetRxRate/NetConns：此前只在打开网络监控面板时按需刷新，服务端
+// 流量告警规则读到的是死数据（开了也永不触发）。
+func TestMetricsFeedNetRates(t *testing.T) {
+	s := New(t.TempDir())
+	s.Register(&Agent{AgentID: "net-1", Hostname: "h1", Online: true})
+
+	s.UpdateMetrics("net-1", &proto.MetricsPayload{
+		Class: proto.MetricsClassFast, Timestamp: 1000,
+		Net: []proto.NetRateItem{{Name: "eth0", RxBps: 2048, TxBps: 1024}, {Name: "eth1", RxBps: 4096, TxBps: 0}},
+		TCP: &proto.TCPStates{Total: 42, Established: 40},
+	})
+	a, _ := s.GetAgent("net-1")
+	if a.NetRxRate != 6144 || a.NetTxRate != 1024 {
+		t.Errorf("rates not fed: rx=%v tx=%v, want 6144/1024", a.NetRxRate, a.NetTxRate)
+	}
+	if a.NetConns != 42 {
+		t.Errorf("conns not fed: %d, want 42", a.NetConns)
+	}
+
+	// 不带 TCP 的报文：连接数保留（不得清零）
+	s.UpdateMetrics("net-1", &proto.MetricsPayload{
+		Class: proto.MetricsClassFast, Timestamp: 2000,
+		Net: []proto.NetRateItem{{Name: "eth0", RxBps: 8192, TxBps: 0}},
+	})
+	a, _ = s.GetAgent("net-1")
+	if a.NetRxRate != 8192 {
+		t.Errorf("rates not updated: %v", a.NetRxRate)
+	}
+	if a.NetConns != 42 {
+		t.Errorf("conns must survive TCP-less report: %d", a.NetConns)
+	}
+
+	// temp 级报文（无 Net）：速率保留原值
+	s.UpdateMetrics("net-1", &proto.MetricsPayload{
+		Class: proto.MetricsClassTemp, Timestamp: 3000,
+		Temps: []proto.TempItem{{Name: "k10temp", Label: "Tctl", Celsius: 45}},
+	})
+	a, _ = s.GetAgent("net-1")
+	if a.NetRxRate != 8192 {
+		t.Errorf("temp report must not touch rates: %v", a.NetRxRate)
+	}
+}
+
 // TestSeriesSinceSnapshot 环存的是合并态全量快照（非 fast 部分报文）：// SeriesSince 按毫秒时间戳过滤窗口，返回的快照里 temp/disk/host 字段
 // 来自最近一次对应级报文——实时视图（tsdb live 档）据此直出全家族。
 func TestSeriesSinceSnapshot(t *testing.T) {
