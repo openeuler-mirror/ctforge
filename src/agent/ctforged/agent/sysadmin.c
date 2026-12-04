@@ -764,6 +764,15 @@ char *ctc_docker_create_json(const char *payload_json) {
         if (!strchr(safe_ok, *q)) return strdup("{\"ok\":false,\"output\":\"invalid name\"}");
     for (const char *q = image; *q; q++)
         if (!strchr(safe_ok, *q)) return strdup("{\"ok\":false,\"output\":\"invalid image\"}");
+    /* restart/network 与 cmd 走同样的白名单：它们都未加转义地拼进
+     * sh -c 命令串，引号/分号/反引号在内层 shell 照常生效——此前
+     * 只校验 name/image，restart='always'; <任意命令>; echo' 即注入。 */
+    for (const char *q = restart; *q; q++)
+        if (!strchr(safe_ok, *q)) return strdup("{\"ok\":false,\"output\":\"invalid restart\"}");
+    for (const char *q = network; *q; q++)
+        if (!strchr(safe_ok, *q)) return strdup("{\"ok\":false,\"output\":\"invalid network\"}");
+    for (const char *q = cmd; *q; q++)
+        if (!strchr(safe_ok, *q)) return strdup("{\"ok\":false,\"output\":\"invalid cmd\"}");
 
     /* 组装 docker create 命令 */
     char dcmd[8192];
@@ -897,6 +906,12 @@ char *ctc_docker_compose_json(const char *payload_json) {
     ctc_json_get_string(payload_json, "content", content, sizeof(content));
 
     if (!action[0]) return strdup("{\"ok\":false,\"output\":\"missing action\"}");
+    /* action 未加引号拼进 "cd '...' && docker compose %s"，且服务端
+     * 原样转发不校验——只收 compose 子命令词（字母数字连字符下划线），
+     * 分号/引号等元字符一律拒绝，堵住注入。 */
+    for (const char *q = action; *q; q++)
+        if (!isalnum((unsigned char)*q) && *q != '-' && *q != '_')
+            return strdup("{\"ok\":false,\"output\":\"invalid action\"}");
 
     /* 定位 compose 命令 */
     char compose_cmd[64];
