@@ -246,8 +246,20 @@ function bytesFmt(v: number): string {
   return `${Math.round(v)}`;
 }
 
-/** 泛化渲染：渐变面积 + 稀疏虚线网格 + 色点 tooltip（配色与全站图表一致） */
-function renderChart(c: ChartDef) {
+/** 整秒槽位化（实时档）：把毫秒抖动的样本归到整秒槽位。点与定界轴
+ *  网格逐像素对齐后，每拍曲线整格向左平移，末点不再呼吸摆动。
+ *  输入按 t 升序：同槽后写覆盖前写 → 保留最新样本 */
+function binToSlots(points: { t: number; v: number }[]): { t: number; v: number }[] {
+  const out: { t: number; v: number }[] = [];
+  for (const p of points) {
+    const t = Math.floor(p.t / 1000) * 1000;
+    if (out.length && out[out.length - 1].t === t) out[out.length - 1].v = p.v;
+    else out.push({ t, v: p.v });
+  }
+  return out;
+}
+
+/** 泛化渲染：渐变面积 + 稀疏虚线网格 + 色点 tooltip（配色与全站图表一致） */function renderChart(c: ChartDef) {
   const el = chartEls[c.key];
   if (!el) return;
   let chart = charts.get(c.key);
@@ -267,8 +279,21 @@ function renderChart(c: ChartDef) {
   const legend: string[] = [];
   const seriesOpts: any[] = [];
 
+  /* 实时档轴定界 + 槽位对齐：轴钉在整秒边界的固定窗口（右端 = 秒级
+   * ceil(当下)，新样本永不落右缘之外），每拍恰好推进 1s。数据点重采
+   * 样到同样的整秒槽位（同槽取最新值），点与轴网格逐像素对齐——
+   * 每拍曲线整格向左平移（Grafana 式步进平移）。
+   * 若轴随数据自适应：上报/轮询的毫秒抖动会令轴端与末点每拍漂移
+   * 不等量，视觉上就是"抖一下再左移" */
+  let axisBounds: { min?: number; max?: number } = {};
+  if (chartRange[c.key] === 'live' && spanSec > 0) {
+    const endMs = Math.ceil(Date.now() / 1000) * 1000;
+    axisBounds = { min: endMs - spanSec * 1000, max: endMs };
+  }
+
   let familyIdx = 0;
   let colorIdx = 0;
+  const live = chartRange[c.key] === 'live';
   for (const f of c.families) {
     let list = s[f] || [];
     if (tsdbDown.value) {
@@ -279,6 +304,8 @@ function renderChart(c: ChartDef) {
       const name = legendName(c.key, f, one.name);
       legend.push(name);
       const color = colorFor(c, familyIdx, colorIdx);
+      /* 实时档样本整秒槽位化：与定界轴网格对齐，消除毫秒抖动 */
+      const pts = live ? binToSlots(one.points) : one.points;
       seriesOpts.push({
         name,
         type: 'line',
@@ -286,7 +313,7 @@ function renderChart(c: ChartDef) {
         showSymbol: false,
         connectNulls: true,
         sampling: 'lttb',
-        data: one.points.map((p) => [p.t, p.v]),
+        data: pts.map((p) => [p.t, p.v]),
         lineStyle: { width: 2, color },
         itemStyle: { color },
         areaStyle: {
@@ -308,6 +335,10 @@ function renderChart(c: ChartDef) {
 
   chart.setOption(
     {
+      /* 周期刷新面板禁用动画：每拍整包替换数据，任何形变/进入动画都会
+       * 被看成参数在抖。关掉后每拍瞬时落位，配合实时档定界轴 → 干净
+       * 的步进平移（Grafana 同款行为） */
+      animation: false,
       grid: { left: 46, right: 12, top: legend.length > 1 && legend.length <= 8 ? 26 : 12, bottom: 26 },
       legend: {
         show: legend.length > 1 && legend.length <= 8,
@@ -339,6 +370,7 @@ function renderChart(c: ChartDef) {
       },
       xAxis: {
         type: 'time',
+        ...(axisBounds.min !== undefined ? { min: axisBounds.min, max: axisBounds.max } : {}),
         /* 逐秒刻度窗口：splitNumber=跨度秒数 → 逼 time 轴取 1s 档刻度 */
         splitNumber: secTicks ? Math.max(2, Math.round(spanSec)) : 5,
         axisLabel: {
