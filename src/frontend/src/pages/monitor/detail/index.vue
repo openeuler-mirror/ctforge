@@ -96,7 +96,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -209,6 +209,21 @@ const VIEW_KEYS = FUNC_GROUPS.flatMap((g) => g.items.map((f) => f.value));
 // ?view= 直达功能视图；旧 ?tab= 链接同样兼容
 const initView = (route.query.view as string) || (route.query.tab as string) || 'home';
 const view = ref<string>(VIEW_KEYS.includes(initView) ? initView : 'home');
+
+/* 路由驱动同步：同路径换 query（另一台主机 / 直达视图）时组件复用、
+ * 不重新挂载，view 与 agent 若不跟随 query 会停留在上一台的视图与数据。
+ * enterView/goHome 的 replace 也会触发：读回的值与本地一致 → 无操作 */
+watch(
+  () => ({
+    agent: route.query.agent as string | undefined,
+    v: (route.query.view as string) || (route.query.tab as string) || 'home',
+  }),
+  (nv, ov) => {
+    if (nv.agent && nv.agent !== ov.agent) fetchAgent();
+    const target = VIEW_KEYS.includes(nv.v) ? nv.v : 'home';
+    if (target !== view.value) view.value = target;
+  },
+);
 
 const visibleGroups = computed(() =>
   FUNC_GROUPS.map((g) => ({ title: g.title, items: g.items.filter((f) => !f.perm || hasPerm(f.perm)) }))
