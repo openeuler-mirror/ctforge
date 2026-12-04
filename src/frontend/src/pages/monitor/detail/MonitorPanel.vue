@@ -258,6 +258,13 @@ function renderChart(c: ChartDef) {
     charts.set(c.key, chart);
   }
 
+  /* 逐秒刻度窗口（实时/1m/短自定义，≤90s 且秒级步长）：time 轴默认
+   * splitNumber≈5 会选 5s/10s 整刻度，与 1s 数据粒度脱节——逐秒看
+   * 实时曲线时轴标必须 1s 一格，由 splitNumber=窗口秒数逼出 1s 档 */
+  const stepSec = chartStep[c.key] || 0;
+  const spanSec = spanSecOf(c.key);
+  const secTicks = stepSec > 0 && stepSec <= 5 && spanSec > 0 && spanSec <= 90;
+
   const s = chartData[c.key]?.series || {};
   const legend: string[] = [];
   const seriesOpts: any[] = [];
@@ -334,14 +341,17 @@ function renderChart(c: ChartDef) {
       },
       xAxis: {
         type: 'time',
+        /* 逐秒刻度窗口：splitNumber=跨度秒数 → 逼 time 轴取 1s 档刻度 */
+        splitNumber: secTicks ? Math.max(2, Math.round(spanSec)) : 5,
         axisLabel: {
           color: 'rgba(148, 163, 184, 0.8)',
           fontFamily: 'Menlo, Consolas, monospace',
           fontSize: 10,
           hideOverlap: true,
           /* 秒级步长轴标带秒：time 轴默认只到分钟，肉眼看不出 1s 粒度；
-           * 大区间只标日期，中档带分钟，避免轴标拥挤 */
-          formatter: (v: number) => dayjs(v).format(axisTimeFmt(c)),
+           * 大区间只标日期，中档带分钟，避免轴标拥挤。逐秒刻度窗口
+           * 标签见 secAxisLabel（紧凑秒数 + 整分锚点） */
+          formatter: (v: number, i: number) => (secTicks ? secAxisLabel(v, i) : dayjs(v).format(axisTimeFmt(c))),
         },
         axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.2)' } },
         axisTick: { show: false },
@@ -547,6 +557,15 @@ function axisTimeFmt(c: ChartDef): string {
 function tipTimeFmt(c: ChartDef): string {
   const step = chartStep[c.key] || 0;
   return step > 0 && step <= 5 ? 'MM-DD HH:mm:ss' : axisTimeFmt(c);
+}
+
+/** 逐秒刻度标签：非整分标裸秒数（1-2 字符，60 个刻度全放得下——
+ * "23s" 这类 3 字符在 10px 等宽字体下与刻度间距同宽，必然触发
+ * hideOverlap 折半）；整分与首刻度回退完整 HH:mm:ss 锚定分钟上下文 */
+function secAxisLabel(v: number, index: number): string {
+  const d = dayjs(v);
+  if (index === 0 || d.second() === 0) return d.format('HH:mm:ss');
+  return String(d.second());
 }
 
 /** 自动刷新节奏：任一板块在实时档 → 1s 一拍（live 曲线逐秒推进）；
