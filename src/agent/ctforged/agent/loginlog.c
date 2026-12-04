@@ -156,10 +156,13 @@ static int llEvCmp(const void *a, const void *b) {
     return x->time < y->time ? -1 : x->time > y->time ? 1 : 0;
 }
 
-/* failed=0：wtmp 成功登录（USER_PROCESS）；failed=1：btmp 全部有用户名记录 */
+/* failed=0：wtmp 成功登录（USER_PROCESS）；failed=1：btmp 全部有用户名记录
+ * 倒序游走（新→旧），超 cap 时保留最新一段：正序游走会留下最旧 cap 条，
+ * wtmp 一满就把 btmp 整体挤掉——失败登录恰是这个页面的安全关注点。 */
 static void llWalk(const char *data, size_t len, int failed, llEv *ev, int *ne, int cap) {
     size_t cnt = len / sizeof(struct utmp);
-    for (size_t i = 0; i < cnt && *ne < cap; i++) {
+    for (size_t k = 0; k < cnt && *ne < cap; k++) {
+        size_t i = cnt - 1 - k;
         const struct utmp *u = (const struct utmp *)(data + i * sizeof(struct utmp));
         if (u->ut_tv.tv_sec <= 0) continue;
         if (!failed) {
@@ -183,17 +186,30 @@ char *ctc_login_log_json(void) {
     char *w = llReadUtmpSet("/var/log/wtmp", &wl);
     char *b = llReadUtmpSet("/var/log/btmp", &bl);
 
-    llEv ev[LL_MAX_EVENTS];
-    int ne = 0;
-    if (w) llWalk(w, wl, 0, ev, &ne, LL_MAX_EVENTS);
-    if (b) llWalk(b, bl, 1, ev, &ne, LL_MAX_EVENTS);
+    /* 双桶各留最新 cap 条（llWalk 倒序游走），再按时间归并取全局最新
+     * cap 条：单桶直填时大文件会把另一来源整体挤出——wtmp 量大时
+     * btmp（失败登录，本页面的安全关注点）一条不剩，且留下的还是
+     * 最旧段。两桶归并在数学上等价于全局最新 cap 条：全局前 N 条
+     * 必落在各源前 N 条之内。 */
+    llEv evw[LL_MAX_EVENTS], evb[LL_MAX_EVENTS], ev[LL_MAX_EVENTS];
+    int nw = 0, nb = 0, ne = 0, iw = 0, ib = 0;
+    if (w) llWalk(w, wl, 0, evw, &nw, LL_MAX_EVENTS);
+    if (b) llWalk(b, bl, 1, evb, &nb, LL_MAX_EVENTS);
     free(w);
     free(b);
-    if (!ne) return strdup("{\"entries\":[],\"total\":0}");
+    if (!nw && !nb) return strdup("{\"entries\":[],\"total\":0}");
 
-    /* 统一时间序：升序排序后超限丢最旧，再倒序输出（最近在前） */
+    /* 两桶均已时间倒序（新→旧），双指针归并 */
+    while (ne < LL_MAX_EVENTS && (iw < nw || ib < nb)) {
+        int from_w;
+        if (iw >= nw) from_w = 0;
+        else if (ib >= nb) from_w = 1;
+        else from_w = (evw[iw].time >= evb[ib].time);
+        ev[ne++] = from_w ? evw[iw++] : evb[ib++];
+    }
+
+    /* 全局升序排序，输出倒序（最近在前） */
     qsort(ev, ne, sizeof(llEv), llEvCmp);
-    if (ne > LL_MAX_EVENTS) ne = LL_MAX_EVENTS;
 
     llBuf o;
     llbInit(&o);
