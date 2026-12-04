@@ -107,7 +107,7 @@ import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 import { useRouter } from 'vue-router';
 
-import { getSecurityPosture, refreshSecurityBaseline, type SecurityPosture } from '@/api/agent';
+import { getSecurityPosture, refreshSecurityBaseline, type PostureHost, type SecurityPosture } from '@/api/agent';
 
 const router = useRouter();
 const posture = ref<SecurityPosture | null>(null);
@@ -172,7 +172,9 @@ async function onRescan() {
   }
 }
 
-function goDetail(row: any) {
+/* 同仪表盘：row-click 回调收 context，解包取行（agent_id 传 undefined 会令详情页残缺） */
+function goDetail(ctx: any) {
+  const row = (ctx?.row ?? ctx) as PostureHost;
   router.push({ path: '/monitor/detail', query: { agent: row.agent_id, hostname: row.hostname, view: 'security' } });
 }
 
