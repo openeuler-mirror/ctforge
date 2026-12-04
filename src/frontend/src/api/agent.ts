@@ -540,11 +540,47 @@ export interface AlertItem {
   detail: string;
   created_at: number;
   resolved: boolean;
+  resolved_at?: number;
 }
 
 export const listAlerts = (includeResolved = false) =>
   http.get<never, AlertItem[]>(`/alerts?resolved=${includeResolved ? 1 : 0}`);
-export const resolveAlert = (agentId: string, kind: string) => http.post(`/alerts/${agentId}/${kind}`);
+
+/* ---- 主机级告警规则（主机详情「告警」功能） ---- */
+export interface AlertRule {
+  traffic_enabled: boolean;
+  traffic_rx_bps: number;
+  traffic_tx_bps: number;
+  traffic_sec: number;
+  ssh_enabled: boolean;
+  ssh_fail_limit: number;
+  ssh_window_sec: number;
+  ssh_notify_login: boolean;
+}
+
+/** 服务端引擎的 SSH 状态快照（规则窗口内失败累计 + 最近来源/登录） */
+export interface SSHAlertStatus {
+  window_sec: number;
+  window_fails: number;
+  last_ips?: string;
+  last_fail_at?: number;
+  last_login_at?: number;
+  last_login?: string;
+}
+
+export const getAlertRules = (id: string) =>
+  http.get<never, { rule: AlertRule; ssh_status?: SSHAlertStatus }>(`/agents/${id}/alert-rules`);
+
+export const setAlertRules = (id: string, rule: AlertRule) =>
+  http.put<never, { ok: boolean; rule: AlertRule }>(`/agents/${id}/alert-rules`, rule);
+
+/** 本主机告警条目（新在前，含已解决） */
+export const listAgentAlerts = (id: string) =>
+  http.get<never, AlertItem[]>(`/agents/${id}/alerts`);
+
+/** 告警解决：缺省 kind 级（状态型告警）；带 alertId 逐条确认（事件型） */
+export const resolveAlert = (agentId: string, kind: string, alertId?: string) =>
+  http.post<never, { ok: boolean }>(`/alerts/${agentId}/${kind}/resolve`, alertId ? { id: alertId } : {});
 
 // ---------- 通知配置 ----------
 export interface NotifyChannel {

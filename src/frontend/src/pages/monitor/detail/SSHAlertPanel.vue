@@ -1,0 +1,224 @@
+<template>
+  <div class="sap">
+    <!-- 状态卡：窗口失败进度 + 最近来源/登录 -->
+    <t-card :bordered="false" title="SSH 登录状态">
+      <div v-if="!status" class="dim" style="padding: 8px 0">加载中…</div>
+      <template v-else>
+        <div class="stat-row">
+          <div class="stat-item">
+            <div class="stat-label">窗口失败次数</div>
+            <div class="stat-num mono" :class="{ hot: statHot }">{{ status.window_fails }}</div>
+            <div class="dim stat-sub">阈值 {{ rule?.ssh_enabled ? rule.ssh_fail_limit : '—' }} 次 / {{ status.window_sec }}s 窗口</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">最近失败来源</div>
+            <div class="stat-ips mono">{{ status.last_ips || '—' }}</div>
+            <div class="dim stat-sub">{{ status.last_fail_at ? fmtTime(status.last_fail_at) : '窗口内无失败' }}</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">最近成功登录</div>
+            <div class="stat-login mono">{{ status.last_login || '—' }}</div>
+            <div class="dim stat-sub">{{ status.last_login_at ? fmtTime(status.last_login_at) : '暂无记录' }}</div>
+          </div>
+        </div>
+        <div v-if="statHot" class="hot-bar">
+          <t-icon name="error-circle" />
+          窗口失败已达到阈值——若告警未出现，请确认规则已保存且客户端在线
+        </div>
+      </template>
+    </t-card>
+
+    <!-- 规则卡 -->
+    <t-card :bordered="false" title="SSH 登录告警规则">
+      <template #actions>
+        <t-tag v-if="rule?.ssh_enabled" theme="success" variant="light" size="small">已启用</t-tag>
+        <t-tag v-else theme="default" variant="light" size="small">未启用</t-tag>
+      </template>
+
+      <div v-if="loading" class="dim" style="padding: 8px 0">加载中…</div>
+      <template v-else-if="rule">
+        <div class="rule-grid">
+          <div class="rule-item">
+            <div class="rule-label">启用登录失败告警</div>
+            <t-switch v-model="rule.ssh_enabled" />
+            <div class="rule-hint dim">滑动窗口内失败累计达阈值时告警（ssh_brute）；窗口冷却后自动解决</div>
+          </div>
+
+          <div class="rule-item">
+            <div class="rule-label">失败次数阈值</div>
+            <t-input-number
+              v-model="rule.ssh_fail_limit"
+              :min="1"
+              :max="100000"
+              :step="5"
+              theme="column"
+              style="width: 160px"
+              :disabled="!rule.ssh_enabled"
+            />
+            <div class="rule-hint dim">窗口内失败累计达到该次数触发告警</div>
+          </div>
+
+          <div class="rule-item">
+            <div class="rule-label">统计窗口（秒）</div>
+            <t-input-number
+              v-model="rule.ssh_window_sec"
+              :min="10"
+              :max="3600"
+              :step="30"
+              theme="column"
+              style="width: 160px"
+              :disabled="!rule.ssh_enabled"
+            />
+            <div class="rule-hint dim">失败累计的滑动窗口长度（10s ~ 1h）</div>
+          </div>
+
+          <div class="rule-item">
+            <div class="rule-label">成功登录逐次通知</div>
+            <t-switch v-model="rule.ssh_notify_login" />
+            <div class="rule-hint dim">每次成功 SSH 登录生成一条告警记录（ssh_login），可逐条确认</div>
+          </div>
+        </div>
+
+        <div class="rule-actions">
+          <t-button size="small" theme="primary" :loading="saving" @click="save">保存规则</t-button>
+          <t-button v-if="dirty" size="small" variant="text" theme="default" @click="reload">还原</t-button>
+        </div>
+      </template>
+    </t-card>
+
+    <!-- 告警历史：ssh_* 条目（含逐条 ssh_login 事件） -->
+    <t-card :bordered="false" title="SSH 告警记录">
+      <div v-if="!alerts.length" class="dim empty">暂无 SSH 告警记录</div>
+      <div v-else class="alert-list">
+        <div v-for="a in alerts" :key="a.id" class="alert-row" :class="{ resolved: a.resolved }">
+          <span class="lv-dot" :class="a.level"></span>
+          <div class="alert-main">
+            <div class="alert-head">
+              <span class="alert-title">{{ a.title }}</span>
+              <t-tag size="small" variant="light" :theme="kindTheme(a.kind)">{{ kindLabel(a.kind) }}</t-tag>
+              <t-tag v-if="!a.resolved" theme="danger" variant="light" size="small">未恢复</t-tag>
+              <t-tag v-else theme="success" variant="light" size="small">已恢复</t-tag>
+            </div>
+            <div class="dim alert-detail">{{ a.detail }}</div>
+            <div class="dim alert-time mono">{{ fmtTime(a.created_at) }}<span v-if="a.resolved && a.resolved_at"> → {{ fmtTime(a.resolved_at) }}</span></div>
+          </div>
+          <t-button v-if="!a.resolved" size="small" variant="outline" theme="warning" @click="resolve(a)">确认</t-button>
+        </div>
+      </div>
+    </t-card>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { MessagePlugin } from 'tdesign-vue-next';
+
+import { getAlertRules, listAgentAlerts, resolveAlert, setAlertRules, type AlertItem, type AlertRule, type SSHAlertStatus } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
+
+const props = defineProps<{ agentId: string }>();
+
+const loading = ref(true);
+const saving = ref(false);
+const rule = ref<AlertRule | null>(null);
+const status = ref<SSHAlertStatus | null>(null);
+const alerts = ref<AlertItem[]>([]);
+
+async function fetchAll() {
+  try {
+    const [rr, al] = await Promise.all([getAlertRules(props.agentId), listAgentAlerts(props.agentId)]);
+    rule.value = rr.rule;
+    status.value = rr.ssh_status || null;
+    alerts.value = (al || []).filter((a) => a.kind.startsWith('ssh_'));
+  } finally {
+    loading.value = false;
+  }
+}
+
+const dirty = computed(() => {
+  if (!rule.value || !status.value) return false;
+  return status.value.window_sec !== rule.value.ssh_window_sec; // 展示窗口随保存值同步
+});
+
+async function save() {
+  if (!rule.value) return;
+  saving.value = true;
+  try {
+    const body = { ...rule.value };
+    await setAlertRules(props.agentId, body);
+    rule.value = { ...body };
+    MessagePlugin.success('SSH 登录告警规则已保存');
+    fetchAll();
+  } catch (e: any) {
+    MessagePlugin.error(e.message || '保存失败');
+  } finally {
+    saving.value = false;
+  }
+}
+
+function reload() { fetchAll(); }
+
+async function resolve(a: AlertItem) {
+  try {
+    await resolveAlert(props.agentId, a.kind, a.id);
+    MessagePlugin.success('已确认');
+    fetchAll();
+  } catch (e: any) {
+    MessagePlugin.error(e.message || '操作失败');
+  }
+}
+
+const statHot = computed(() =>
+  !!rule.value?.ssh_enabled && !!status.value && status.value.window_fails >= rule.value.ssh_fail_limit);
+
+function kindLabel(kind: string): string {
+  if (kind === 'ssh_brute') return '爆破';
+  if (kind === 'ssh_login') return '登录';
+  return kind;
+}
+function kindTheme(kind: string): 'warning' | 'primary' {
+  return kind === 'ssh_brute' ? 'warning' : 'primary';
+}
+
+function fmtTime(ms: number): string {
+  const d = new Date(ms);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+}
+
+watch(() => props.agentId, () => { loading.value = true; fetchAll(); });
+useAutoRefresh(fetchAll, 5);
+</script>
+
+<style scoped>
+.sap { display: flex; flex-direction: column; gap: 12px; }
+.stat-row { display: flex; gap: 40px; flex-wrap: wrap; }
+.stat-item { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
+.stat-label { font-size: 12px; color: var(--td-text-color-secondary); }
+.stat-num { font-size: 26px; font-weight: 600; color: var(--td-text-color-primary); }
+.stat-num.hot { color: var(--td-error-color); }
+.stat-ips { font-size: 14px; font-weight: 600; color: var(--td-text-color-primary); word-break: break-all; }
+.stat-login { font-size: 14px; font-weight: 600; color: var(--td-text-color-primary); }
+.stat-sub { font-size: 12px; }
+.hot-bar { margin-top: 12px; display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 6px; background: var(--td-error-color-1); color: var(--td-error-color); font-size: 12px; }
+.rule-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px 24px; }
+.rule-item { display: flex; flex-direction: column; gap: 8px; }
+.rule-label { font-size: 13px; font-weight: 600; color: var(--td-text-color-primary); }
+.rule-hint { font-size: 12px; }
+.rule-actions { margin-top: 16px; display: flex; gap: 8px; }
+.empty { padding: 18px 0; text-align: center; }
+.alert-list { display: flex; flex-direction: column; gap: 10px; }
+.alert-row { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--td-component-stroke); border-radius: 8px; background: var(--td-bg-color-container); }
+.alert-row.resolved { opacity: 0.65; }
+.lv-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex-shrink: 0; }
+.lv-dot.warning { background: var(--td-warning-color); }
+.lv-dot.critical { background: var(--td-error-color); }
+.lv-dot.info { background: var(--td-brand-color); }
+.alert-main { flex: 1; min-width: 0; }
+.alert-head { display: flex; align-items: center; gap: 8px; }
+.alert-title { font-weight: 600; font-size: 13px; color: var(--td-text-color-primary); }
+.alert-detail { font-size: 12px; margin-top: 2px; white-space: pre-line; }
+.alert-time { font-size: 11px; margin-top: 2px; }
+.mono { font-family: Menlo, Consolas, monospace; }
+.dim { color: var(--td-text-color-secondary); }
+</style>
