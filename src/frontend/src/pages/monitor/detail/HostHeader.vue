@@ -1,11 +1,16 @@
 <template>
   <div class="host-header">
-    <!-- 身份区：返回列表（左）+ 主机名/状态/可复制 Agent ID + 动作按钮（右） -->
-    <div class="hero">
-      <t-button class="hero-back" variant="outline" theme="default" size="small" @click="goBackToList">
+    <!-- 返回列表：独立一行置于卡片上方——与身份区（备注名/Agent ID）
+         彻底拉开，不再挤在同一行里 -->
+    <div class="back-row">
+      <t-button class="hero-back" variant="text" theme="primary" @click="goBackToList">
         <template #icon><t-icon name="chevron-left" /></template>
         返回列表
       </t-button>
+    </div>
+    <!-- 身份卡：主机名/状态/可复制 Agent ID（左）+ 动作按钮（右） -->
+    <div class="hero-card">
+      <div class="hero">
       <div class="hero-main">
         <div class="hero-title">
           <span class="host-name">{{ hostName }}</span>
@@ -97,6 +102,7 @@
         <span class="sep">·</span>
         <span class="mono" :title="agent.machineid">主机标识 {{ shortId(agent.machineid) }}</span>
       </template>
+    </div>
     </div>
   </div>
 </template>
@@ -199,7 +205,19 @@ function fmtKB(kb?: number) {
 </script>
 
 <style scoped>
+/* 纯包裹层：返回行浮在页面上，卡片视觉移到 hero-card */
 .host-header {
+  display: block;
+}
+/* 返回列表独立行：与下方身份卡拉开 12px，文本链接风格与页内
+ * 「返回主机详情」一致（同页同导航语义，同一视觉语言） */
+.back-row {
+  margin: 0 0 12px;
+}
+.hero-back {
+  padding-left: 0;
+}
+.hero-card {
   padding: 20px 24px 16px;
   background: var(--td-bg-color-container);
   border: 1px solid var(--td-component-stroke);
@@ -212,13 +230,8 @@ function fmtKB(kb?: number) {
   gap: 16px;
   flex-wrap: wrap;
 }
-/* 返回列表居左：放在 flex 行首（hero-main 之前），窄屏换行后仍靠左 */
-.hero-back {
-  flex: none;
-  margin-top: 2px;
-}
 .hero-main {
-  /* 三段布局（返回/身份/动作）下填充中间空间：动作区始终贴右 */
+  /* 两段布局（身份/动作）：动作区始终贴右 */
   flex: 1 1 auto;
   min-width: 260px;
 }
