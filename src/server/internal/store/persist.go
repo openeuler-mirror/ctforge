@@ -31,6 +31,7 @@ type PersistRecord struct {
 	DiskUsedKB    uint64     `json:"disk_used_kb,omitempty"`
 	DiskPercent   float64    `json:"disk_percent,omitempty"`
 	Asset         *AssetInfo `json:"asset,omitempty"` // CMDB 资产信息（责任人/环境等，管理员维护）
+	AlertRule     *AlertRule `json:"alert_rule,omitempty"` // 主机级告警规则（流量/SSH 登录阈值）
 }
 
 type Persister struct {
@@ -96,6 +97,7 @@ func (p *Persister) Load() error {
 		a.ApprovedAt = r.ApprovedAt
 		a.OfflineCount = r.OfflineCount
 		a.Asset = r.Asset
+		a.AlertRule = r.AlertRule
 		if r.OSVersion != "" {
 			a.OSVersion = r.OSVersion
 			a.Kernel = r.Kernel
@@ -115,6 +117,15 @@ func snapshotAsset(a *AssetInfo) *AssetInfo {
 		return nil
 	}
 	cp := *a
+	return &cp
+}
+
+// snapshotAlertRule 深拷贝告警规则指针（与 snapshotAsset 同一原因）。
+func snapshotAlertRule(r *AlertRule) *AlertRule {
+	if r == nil {
+		return nil
+	}
+	cp := *r
 	return &cp
 }
 
@@ -138,6 +149,7 @@ func (p *Persister) records() []*PersistRecord {
 			DiskTotalKB: a.DiskTotalKB, DiskUsedKB: a.DiskUsedKB,
 			DiskPercent: a.DiskPercent,
 			Asset:       snapshotAsset(a.Asset),
+			AlertRule:   snapshotAlertRule(a.AlertRule),
 		})
 	}
 	return list

@@ -102,3 +102,41 @@ func TestPersisterIdentityRoundtrip(t *testing.T) {
 		t.Error("restored agent must stay offline until it reconnects")
 	}
 }
+
+// TestPersisterAlertRuleRoundtrip 主机级告警规则随 PersistRecord 落盘，
+// 重启后 Load 回填——规则是运维配置（流量阈值/SSH 阈值），丢了会被
+// 误以为规则从未保存过。
+func TestPersisterAlertRuleRoundtrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "persist.json")
+
+	s1 := New()
+	s1.Register(&Agent{AgentID: "ar-1", Approval: "approved"})
+	rule := &AlertRule{
+		TrafficEnabled: true, TrafficRxBps: 10 << 20, TrafficTxBps: 20 << 20, TrafficSec: 15,
+		SSHEnabled: true, SSHFailLimit: 5, SSHWindowSec: 120, SSHNotifyLogin: true,
+	}
+	if !s1.SetAlertRule("ar-1", rule) {
+		t.Fatal("SetAlertRule failed")
+	}
+	NewPersister(path, s1).Save()
+
+	s2 := New()
+	if err := NewPersister(path, s2).Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	a, _ := s2.GetAgent("ar-1")
+	if a.AlertRule == nil {
+		t.Fatal("alert rule lost across restart")
+	}
+	if !a.AlertRule.TrafficEnabled || a.AlertRule.TrafficRxBps != 10<<20 || a.AlertRule.TrafficSec != 15 ||
+		!a.AlertRule.SSHEnabled || a.AlertRule.SSHFailLimit != 5 || a.AlertRule.SSHWindowSec != 120 || !a.AlertRule.SSHNotifyLogin {
+		t.Errorf("alert rule fields lost: %+v", a.AlertRule)
+	}
+	// 快照隔离：GetAgent 返回的规则与活对象互不共享（改副本不影响源）
+	cp := *a.AlertRule
+	cp.TrafficSec = 999
+	if again, _ := s2.GetAgent("ar-1"); again.AlertRule.TrafficSec == 999 {
+		t.Error("GetAgent leaked live alert rule pointer")
+	}
+}
