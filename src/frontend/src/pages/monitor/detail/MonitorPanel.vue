@@ -86,11 +86,11 @@ import { useAutoRefresh } from '@/hooks';
  * 监控面板（主机详情）：实时快照 + 历史趋势。
  * 容器与详情页其余页签统一（标准 t-card）；六图（CPU/内存/网络/磁盘IO/
  * TCP/温度）各自独立板块全宽纵排，板块右上粒度下拉按图独立切换区间
- * （预设 1m~30d + 实时档滑动 60s 窗口逐秒推进，默认 3 分钟；或"自定义
- * 区间"选任意事件窗口回看），同区间请求去重合并——全量族走 Grafana
- * 时序页签。
- * 数据源：VictoriaMetrics（预设/自定义窗口均按跨度归档步长 + 保峰聚合；
- * 实时档走自定义通道 1s 步长，任一板块实时时趋势轮询提到 1s）；
+ * （预设 1m~30d + 实时档（range=live，服务端内存快照环直出、零落库
+ * 延迟的 60s 滑动窗口），默认 3 分钟；或"自定义区间"选任意事件窗口
+ * 回看），同区间请求去重合并——全量族走 Grafana 时序页签。
+ * 数据源：实时档为服务端内存环形（不经 VM）；历史预设/自定义窗口为
+ * VictoriaMetrics（按跨度归档步长 + 保峰聚合）；
  * 未启用降级内存环形（fast 族 1s 上报下 4 分钟窗口）。
  */
 const props = defineProps<{ agentId: string; meta?: Agent | null }>();
@@ -206,17 +206,15 @@ chartDefs.forEach((c) => {
 
 /* 板块 → 查询描述：q 为去重键（预设名或 custom:start-end 秒）。
  * 同预设 / 完全相同的自定义窗口在本轮内只发一次请求。
- * live 档每轮重算滑动窗口（最近 60s 固定跨度，右端跟随当下），换算成
- * custom 查询——服务端不感知 live，复用自定义区间通道（1s 步长）。
- * live 的 q 每拍都不同（窗口滑动），命中不了节流缓存也不写缓存 */
-type RangeReq = { q: string; preset?: string; custom?: { start: number; end: number }; live?: boolean };
+ * live 档走服务端 range=live：内存快照环直出（agent 上报即写入，
+ * 零落库延迟——VM 摄入缓冲对新样本有几秒查询不可见），窗口由
+ * 服务端固定 60s 滑动，前端不传 start/end */
+type RangeReq = { q: string; preset?: string; custom?: { start: number; end: number } };
 function rangeReqOf(key: string): RangeReq {
-  const w = chartCustom[key];
-  if (chartRange[key] === 'live' && w) {
-    const start = Math.floor(w.start / 1000);
-    const end = Math.floor(w.end / 1000);
-    return { q: `custom:${start}-${end}`, custom: { start, end }, live: true };
+  if (chartRange[key] === 'live') {
+    return { q: 'live', preset: 'live' };
   }
+  const w = chartCustom[key];
   if (chartRange[key] === 'custom' && w) {
     const start = Math.floor(w.start / 1000);
     const end = Math.floor(w.end / 1000);
@@ -402,27 +400,22 @@ function legacySeries(key: string) {
 
 /* ================= 数据拉取 ================= */
 
-/* 慢窗口节流：live 节奏（1s 一拍）下，非 live 查询沿用 ≤4s 的新鲜缓存，
- * 避免大区间窗口（如 30d）跟着 1Hz 空转；常规 5s 节奏下缓存必过期，
- * 行为与逐轮直查一致。切档/新窗口的 q 缓存未命中 → 立即直查 */
+/* 慢窗口节流缓存：详见 fetchAll 内注释 */
 const queryCache = new Map<string, { at: number; data: TSDbData | null }>();
 const SLOW_QUERY_MIN_AGE_MS = 4000;
 
 async function fetchAll() {
   if (!props.agentId) return;
-  /* 实时档窗口每拍滑动：右端跟随当下、固定 60s 跨度（不滑动则曲线冻结） */
-  const nowMs = Date.now();
-  chartDefs.forEach((c) => {
-    if (chartRange[c.key] === 'live' && chartCustom[c.key]) {
-      chartCustom[c.key] = { start: nowMs - 60_000, end: nowMs };
-    }
-  });
   /* 同查询去重：默认全部 3m 时仅一次请求；不同板块切到不同粒度/不同
-   * 自定义窗口后按去重结果数请求，服务端各窗口独立计算步长 */
+   * 自定义窗口后按去重结果数请求。live 档全部板块同 key（一次请求），
+   * 服务端从内存快照环直出，右端天然跟随服务端时钟 */
   const uniq = [...new Set(chartDefs.map((c) => rangeReqOf(c.key).q))]
     .map((q) => chartDefs.map((c) => rangeReqOf(c.key)).find((r) => r.q === q)!);
   const tPromises = uniq.map((rq) => {
-    if (rq.preset) {
+    /* 慢窗口节流：live 节奏（1s 一拍）下，非 live 查询沿用 ≤4s 的新鲜
+     * 缓存，避免大区间窗口（如 30d）跟着 1Hz 空转；live 本身每拍必须
+     * 新数据（窗口在服务端滑动），不读也不写缓存 */
+    if (rq.preset && rq.preset !== 'live') {
       const hit = queryCache.get(rq.q);
       if (hit && Date.now() - hit.at < SLOW_QUERY_MIN_AGE_MS) {
         return Promise.resolve({ q: rq.q, t: hit.data });
@@ -432,7 +425,9 @@ async function fetchAll() {
       .then((t: TSDbData) => ({ q: rq.q, t }))
       .catch(() => ({ q: rq.q, t: null as TSDbData | null }))
       .then((p) => {
-        if (!rq.live) queryCache.set(rq.q, { at: Date.now(), data: p.t });
+        if (rq.preset && rq.preset !== 'live') {
+          queryCache.set(rq.q, { at: Date.now(), data: p.t });
+        }
         return p;
       });
   });
@@ -483,11 +478,7 @@ function switchRange(key: string, r: string) {
     return;
   }
   if (r === 'live') {
-    /* 初切实时：先给最近 60s 窗口立即出图；此后每拍滑动（fetchAll 内） */
-    if (!chartCustom[key]) {
-      const end = Date.now();
-      chartCustom[key] = { start: end - 60_000, end };
-    }
+    /* 实时档：服务端 range=live 固定 60s 滑动窗口，无需前端窗口态 */
     if (chartRange[key] === 'live') return;
     chartRange[key] = 'live';
     refresh();
@@ -526,14 +517,16 @@ function onResize() {
 
 /** 预设跨度（秒）：轴标格式按窗口跨度选紧凑程度用 */
 const PRESET_SPAN_SEC: Record<string, number> = {
+  live: 60,
   '1m': 60, '3m': 180, '5m': 300, '10m': 600, '1h': 3600, '6h': 21600,
   '12h': 43200, '24h': 86400, '7d': 604800, '30d': 2592000,
 };
 
 /** 板块窗口跨度（秒）：live/自定义取实际窗口，预设查表；未知返回 0 */
 function spanSecOf(key: string): number {
+  if (chartRange[key] === 'live') return PRESET_SPAN_SEC.live;
   const w = chartCustom[key];
-  if ((chartRange[key] === 'live' || chartRange[key] === 'custom') && w) {
+  if (chartRange[key] === 'custom' && w) {
     return (w.end - w.start) / 1000;
   }
   return PRESET_SPAN_SEC[chartRange[key]] || 0;
