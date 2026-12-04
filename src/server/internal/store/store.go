@@ -45,6 +45,8 @@ type Agent struct {
 	OfflineCount int   `json:"offline_count"`
 	// 未解决告警
 	Alerts []*Alert `json:"alerts,omitempty"`
+	// 主机级告警规则（主机详情「告警」功能；nil = 默认规则）
+	AlertRule *AlertRule `json:"alert_rule,omitempty"`
 
 	// 心跳图形状态：最近 N 次心跳的到达时间与间隔，用于前端画状态条
 	HBHistory []int64 `json:"hb_history,omitempty"` // 每次心跳的时间戳（毫秒），最近 60 个
@@ -497,6 +499,10 @@ func cloneAgent(a *Agent) *Agent {
 		ac := *a.Asset
 		cp.Asset = &ac
 	}
+	if a.AlertRule != nil {
+		rc := *a.AlertRule
+		cp.AlertRule = &rc
+	}
 	if a.HBHistory != nil {
 		cp.HBHistory = append([]int64(nil), a.HBHistory...)
 	}
@@ -807,6 +813,65 @@ func (s *Store) AddOfflineEvent(agentID string) *OfflineEvent {
 	}
 }
 
+// AlertRule 主机级告警规则（主机详情「告警」功能配置；持久化随 PersistRecord）。
+// 零值字段在消费侧回退默认（DefaultAlertRule），允许只改个别项。
+//   - 流量告警：接收/发送任一方向速率超阈值并持续 TrafficSec 秒 → net_spike
+//   - SSH 登录告警：SSHWindowSec 窗口内失败累计达 SSHFailLimit → ssh_brute；
+//     SSHNotifyLogin 开启时每次成功登录额外产生一条事件型告警（ssh_login）
+type AlertRule struct {
+	TrafficEnabled bool    `json:"traffic_enabled"`
+	TrafficRxBps   float64 `json:"traffic_rx_bps"` // 接收阈值 B/s
+	TrafficTxBps   float64 `json:"traffic_tx_bps"` // 发送阈值 B/s
+	TrafficSec     int     `json:"traffic_sec"`    // 持续秒数（防毛刺）
+	SSHEnabled     bool    `json:"ssh_enabled"`
+	SSHFailLimit   int     `json:"ssh_fail_limit"` // 窗口内失败次数阈值
+	SSHWindowSec   int     `json:"ssh_window_sec"` // 失败统计窗口
+	SSHNotifyLogin bool    `json:"ssh_notify_login"`
+}
+
+// DefaultAlertRule 未配置主机的默认规则：SSH 失败告警默认开启（延续
+// 内置阈值 20 次/60 秒的既有行为），流量规则默认关（引擎的全局兜底
+// 检查仍覆盖），成功登录通知默认关（按需开启）。
+func DefaultAlertRule() *AlertRule {
+	return &AlertRule{
+		TrafficRxBps:  50 * 1024 * 1024,
+		TrafficTxBps:  50 * 1024 * 1024,
+		TrafficSec:    30,
+		SSHEnabled:    true,
+		SSHFailLimit:  20,
+		SSHWindowSec:  60,
+	}
+}
+
+// EffectiveAlertRule 取主机生效规则：未配置时用默认值副本。
+func EffectiveAlertRule(a *Agent) *AlertRule {
+	if a.AlertRule != nil {
+		return a.AlertRule
+	}
+	return DefaultAlertRule()
+}
+
+// SetAlertRule 设置主机告警规则（整体替换），变更后触发持久化。
+func (s *Store) SetAlertRule(agentID string, rule *AlertRule) bool {
+	if rule == nil {
+		return false
+	}
+	s.agentsMu.Lock()
+	a, ok := s.agents[agentID]
+	if ok {
+		a.AlertRule = rule
+	}
+	if ok && s.OnPersist != nil {
+		s.OnPersist()
+	}
+	s.agentsMu.Unlock()
+	return ok
+}
+
+// alertEventKinds 事件型告警：不按 kind 合并（每次触发都是独立条目，
+// 各自单独解决/确认），与状态型告警（同 kind 原地更新直至恢复）相对。
+var alertEventKinds = map[string]bool{"ssh_login": true}
+
 func (s *Store) AddAlert(al *Alert) bool {
 	s.agentsMu.Lock()
 	defer s.agentsMu.Unlock()
@@ -814,12 +879,14 @@ func (s *Store) AddAlert(al *Alert) bool {
 	if !ok {
 		return false
 	}
-	for _, e := range a.Alerts {
-		if e.Kind == al.Kind && !e.Resolved {
-			e.Detail = al.Detail
-			e.Level = al.Level
-			e.CreatedAt = al.CreatedAt
-			return false
+	if !alertEventKinds[al.Kind] {
+		for _, e := range a.Alerts {
+			if e.Kind == al.Kind && !e.Resolved {
+				e.Detail = al.Detail
+				e.Level = al.Level
+				e.CreatedAt = al.CreatedAt
+				return false
+			}
 		}
 	}
 	a.Alerts = append(a.Alerts, al)
@@ -827,6 +894,25 @@ func (s *Store) AddAlert(al *Alert) bool {
 		a.Alerts = a.Alerts[len(a.Alerts)-50:]
 	}
 	return true
+}
+
+// ResolveAlertByID 按告警 ID 解决（事件型告警逐条确认用）；
+// kind 级解决见 ResolveAlert（状态型告警恢复用）。
+func (s *Store) ResolveAlertByID(agentID, alertID string) bool {
+	s.agentsMu.Lock()
+	defer s.agentsMu.Unlock()
+	a, ok := s.agents[agentID]
+	if !ok {
+		return false
+	}
+	for _, al := range a.Alerts {
+		if al.ID == alertID && !al.Resolved {
+			al.Resolved = true
+			al.ResolvedAt = time.Now().UnixMilli()
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Store) ResolveAlert(agentID, kind string) {

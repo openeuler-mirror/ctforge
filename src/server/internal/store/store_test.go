@@ -235,8 +235,53 @@ func TestUpdateMetricsClassMerge(t *testing.T) {
 	}
 }
 
-// TestSeriesSinceSnapshot 环存的是合并态全量快照（非 fast 部分报文）：
-// SeriesSince 按毫秒时间戳过滤窗口，返回的快照里 temp/disk/host 字段
+// TestAlertEventKindAndResolveByID 事件型告警（ssh_login）不按 kind 合并：
+// 每次触发都是独立条目、逐条按 ID 解决；状态型告警（high_cpu）保持
+// 同 kind 原地更新语义。
+func TestAlertEventKindAndResolveByID(t *testing.T) {
+	s := New(t.TempDir())
+	s.Register(&Agent{AgentID: "ev-1", Approval: "approved"})
+
+	// 事件型：两次登录 → 两条独立告警
+	mk := func(id string, at int64) *Alert {
+		return &Alert{ID: id, AgentID: "ev-1", Kind: "ssh_login", Level: "info", Detail: id, CreatedAt: at}
+	}
+	if !s.AddAlert(mk("l1", 1000)) || !s.AddAlert(mk("l2", 2000)) {
+		t.Fatal("event alerts should always create new entries")
+	}
+	a, _ := s.GetAgent("ev-1")
+	if len(a.Alerts) != 2 {
+		t.Fatalf("event kind merged: %d entries", len(a.Alerts))
+	}
+	// 逐条解决：只解决第一条
+	if !s.ResolveAlertByID("ev-1", "l1") {
+		t.Fatal("ResolveAlertByID failed")
+	}
+	if s.ResolveAlertByID("ev-1", "l1") {
+		t.Error("second resolve of same id should be no-op")
+	}
+	a, _ = s.GetAgent("ev-1")
+	if !a.Alerts[0].Resolved || a.Alerts[1].Resolved {
+		t.Errorf("resolve by id wrong rows: l1=%v l2=%v", *a.Alerts[0], *a.Alerts[1])
+	}
+	// 事件型告警再触发仍新增（未解决的旧条目不吞并新条目）
+	if !s.AddAlert(mk("l3", 3000)) {
+		t.Error("new event after partial resolve should create entry")
+	}
+
+	// 状态型：同 kind 未解决 → 原地更新（既有语义不回归）
+	s.AddAlert(&Alert{ID: "c1", AgentID: "ev-1", Kind: "high_cpu", Level: "warning", CreatedAt: 1000})
+	if s.AddAlert(&Alert{ID: "c2", AgentID: "ev-1", Kind: "high_cpu", Level: "critical", CreatedAt: 2000}) {
+		t.Error("state kind should merge in place")
+	}
+	a, _ = s.GetAgent("ev-1")
+	hc := a.Alerts[len(a.Alerts)-1]
+	if hc.Kind != "high_cpu" || hc.ID != "c1" || hc.Level != "critical" {
+		t.Errorf("state alert merge broken: %+v", hc)
+	}
+}
+
+// TestSeriesSinceSnapshot 环存的是合并态全量快照（非 fast 部分报文）：// SeriesSince 按毫秒时间戳过滤窗口，返回的快照里 temp/disk/host 字段
 // 来自最近一次对应级报文——实时视图（tsdb live 档）据此直出全家族。
 func TestSeriesSinceSnapshot(t *testing.T) {
 	s := New(t.TempDir())
