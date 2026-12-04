@@ -362,6 +362,12 @@ func ParseCron(expr string) (*Cron, error) {
 func parseField(s string, min, max int) ([]int, error) {
 	var out []int
 	for _, part := range strings.Split(s, ",") {
+		// 空段（双逗号/首尾逗号的笔误）必须整体拒绝：一旦放行，
+		// 空段会走 base=="" 分支保持 lo,hi=min,max——静默展开为
+		// 全范围，一个多打的逗号就让任务从每 5 分钟变成每分钟执行。
+		if part == "" {
+			return nil, fmt.Errorf("逗号列表含空段: %s", s)
+		}
 		step := 1
 		base := part
 		if idx := strings.Index(part, "/"); idx >= 0 {

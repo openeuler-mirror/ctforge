@@ -149,3 +149,21 @@ func TestCronDomDowOrSemantics(t *testing.T) {
 		t.Fatalf("仅周受限语义被改变：期望 %s，实际 %s", want, got)
 	}
 }
+
+// TestParseCronRejectsEmptySegments 逗号列表中的空段（双逗号/首尾逗号笔误）
+// 必须整体拒绝：旧实现把空段当裸 "*" 展开——手滑多打一个逗号，任务从
+// 每 5 分钟静默变成每分钟执行（超频 5 倍），且 Create/Update 校验无感放行。
+func TestParseCronRejectsEmptySegments(t *testing.T) {
+	for _, expr := range []string{"*/5,,10 * * * *", "*/5,10, * * * *", ",5 * * * *", "*/2,, * * * *"} {
+		if _, err := ParseCron(expr); err == nil {
+			t.Fatalf("含空段的 cron %q 应被拒绝（空段被静默展开为全范围，任务每分钟跑）", expr)
+		}
+	}
+	// 合法列表不受影响
+	if _, err := ParseCron("*/5,10 * * * *"); err != nil {
+		t.Fatalf("合法列表不应被误拒: %v", err)
+	}
+	if _, err := ParseCron("0,30 3 * * *"); err != nil {
+		t.Fatalf("合法多值不应被误拒: %v", err)
+	}
+}
