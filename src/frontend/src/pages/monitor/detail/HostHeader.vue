@@ -1,7 +1,11 @@
 <template>
   <div class="host-header">
-    <!-- 身份区：主机名 + 状态 + 可复制 Agent ID -->
+    <!-- 身份区：返回列表（左）+ 主机名/状态/可复制 Agent ID + 动作按钮（右） -->
     <div class="hero">
+      <t-button class="hero-back" variant="outline" theme="default" size="small" @click="goBackToList">
+        <template #icon><t-icon name="chevron-left" /></template>
+        返回列表
+      </t-button>
       <div class="hero-main">
         <div class="hero-title">
           <span class="host-name">{{ hostName }}</span>
@@ -28,10 +32,6 @@
         </div>
       </div>
       <div class="hero-actions">
-        <t-button variant="outline" theme="default" size="small" @click="goBackToList">
-          <template #icon><t-icon name="chevron-left" /></template>
-          返回列表
-        </t-button>
         <t-button variant="outline" size="small" @click="emit('remark')">备注</t-button>
         <t-button theme="primary" size="small" :loading="loading" @click="emit('refresh')">刷新</t-button>
       </div>
@@ -211,6 +211,16 @@ function fmtKB(kb?: number) {
   align-items: flex-start;
   gap: 16px;
   flex-wrap: wrap;
+}
+/* 返回列表居左：放在 flex 行首（hero-main 之前），窄屏换行后仍靠左 */
+.hero-back {
+  flex: none;
+  margin-top: 2px;
+}
+.hero-main {
+  /* 三段布局（返回/身份/动作）下填充中间空间：动作区始终贴右 */
+  flex: 1 1 auto;
+  min-width: 260px;
 }
 .hero-title {
   display: flex;
