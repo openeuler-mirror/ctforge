@@ -7,12 +7,15 @@ import (
 	"time"
 )
 
-// TestTSDBRangeLadder 区间阶梯不变量：预设齐全（含秒级 10m）、步长随区间
+// TestTSDBRangeLadder 区间阶梯不变量：预设齐全（含秒级 3m/5m/10m）、步长随区间
 // 单调不降、点数有上限（防止大区间把响应撑爆）。
 func TestTSDBRangeLadder(t *testing.T) {
-	want := []string{"10m", "1h", "6h", "12h", "24h", "7d", "30d"}
+	want := []string{"3m", "5m", "10m", "1h", "6h", "12h", "24h", "7d", "30d"}
 	if len(tsdbRanges) != len(want) {
 		t.Fatalf("ranges = %d keys, want %d", len(tsdbRanges), len(want))
+	}
+	if len(tsdbRangeKeys) != len(want) {
+		t.Fatalf("range keys = %d, want %d", len(tsdbRangeKeys), len(want))
 	}
 	var prevStep time.Duration
 	for _, key := range want {
@@ -28,9 +31,11 @@ func TestTSDBRangeLadder(t *testing.T) {
 			t.Errorf("%s yields %d points (cap 800)", key, pts)
 		}
 	}
-	// 秒级粒度入口：10m→1s、1h→5s
-	if s := tsdbRanges["10m"].step; s != time.Second {
-		t.Errorf("10m step = %s, want 1s", s)
+	// 秒级粒度入口：3m/5m/10m→1s、1h→5s
+	for _, k := range []string{"3m", "5m", "10m"} {
+		if s := tsdbRanges[k].step; s != time.Second {
+			t.Errorf("%s step = %s, want 1s", k, s)
+		}
 	}
 	if s := tsdbRanges["1h"].step; s != 5*time.Second {
 		t.Errorf("1h step = %s, want 5s", s)
@@ -90,8 +95,11 @@ func TestTSDBBaseStep(t *testing.T) {
 		span time.Duration
 		want time.Duration
 	}{
-		{time.Minute, time.Second},                        // ≤10m 档 → 1s
-		{10 * time.Minute, time.Second},                   // 恰在 10m 档
+		{time.Minute, time.Second},                        // ≤3m 档 → 1s
+		{3 * time.Minute, time.Second},                    // 恰在 3m 档
+		{3*time.Minute + time.Second, time.Second},        // →5m 档（同为 1s）
+		{5 * time.Minute, time.Second},                    // 恰在 5m 档
+		{10 * time.Minute, time.Second},                   // →10m 档
 		{10*time.Minute + time.Second, 5 * time.Second},   // →1h 档
 		{45 * time.Minute, 5 * time.Second},
 		{time.Hour, 5 * time.Second},
@@ -136,6 +144,15 @@ func TestTSDBResolveWindow(t *testing.T) {
 	}
 	if !start.Equal(now.Add(-time.Hour)) || !end.Equal(now) {
 		t.Errorf("preset window = [%s, %s]", start, end)
+	}
+
+	// 最短预设 3m → 1s 步长、窗口 3 分钟
+	start, end, base, label, errMsg = tsdbResolveWindow(q("range", "3m"), now)
+	if errMsg != "" || label != "3m" || base != time.Second {
+		t.Fatalf("preset 3m: label=%q base=%s err=%q", label, base, errMsg)
+	}
+	if !start.Equal(now.Add(-3*time.Minute)) {
+		t.Errorf("3m window start = %s", start)
 	}
 
 	// 自定义 3h 事件窗口 → 归入 6h 档，基础步长 30s
