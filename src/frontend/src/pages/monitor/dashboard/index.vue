@@ -444,9 +444,11 @@ const topColumns: PrimaryTableCol[] = [
   { colKey: 'mem', title: '内存 %' },
   { colKey: 'disk', title: '磁盘 %' },
 ];
-function goDetail(row: any) {
-  // 详情页是 query 驱动（/monitor/detail?agent=），路由表里没有路径参数形式——
-  // push 路径参数式会命中 no-match，跳转静默失败
+/* TDesign 表格 row-click 回调参数是 context（{row, ...}）而非行本身：
+ * 直接把 context 当行用会取到 undefined agent_id，跳转落空——
+ * 详情页拉不到主机（信息残缺），监控面板全部请求 404（打不开） */
+function goDetail(ctx: any) {
+  const row = (ctx?.row ?? ctx) as Agent;
   router.push({ path: '/monitor/detail', query: { agent: row.agent_id, hostname: row.hostname } });
 }
 
