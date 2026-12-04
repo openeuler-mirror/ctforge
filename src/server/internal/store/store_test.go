@@ -1,6 +1,8 @@
 package store
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 
 	"ctforge/server/internal/proto"
@@ -230,4 +232,52 @@ func TestUpdateMetricsClassMerge(t *testing.T) {
 	if pts[1].Disk != 55 || pts[1].CPU != 12 {
 		t.Errorf("fast ring point wrong: %+v", pts[1])
 	}
+}
+
+// TestRemoveAgentVsMetricLogWriters RemoveAgent 对 series/logs 的 delete
+// 必须持各自的锁。Store 是分锁设计（agentsMu/seriesMu/logsMu 各管各的 map），
+// 但 RemoveAgent 只持 agentsMu 就裸 delete series/logs——卸载路径的删除
+// 与在线 agent 的 UpdateMetrics（seriesMu 追加）/AddLog（logsMu 追加）
+// 天然并发：只持 agentsMu 的裸 delete 与持锁 append 同写一张 map。
+// 本测试在 -race 下并发打点，HEAD 上必报 race；修复后（分锁 delete）
+// 必须干净通过。写侧批量注册全新主机后持续打点（全新 ID 不会被
+// tombstone 拒绝），删侧逐台 RemoveAgent 模拟卸载清理。
+func TestRemoveAgentVsMetricLogWriters(t *testing.T) {
+	s := New()
+	const batch = 60
+	ids := make([]string, 0, batch)
+	for i := 0; i < batch; i++ {
+		id := fmt.Sprintf("race-agent-%02d", i)
+		ids = append(ids, id)
+		s.Register(&Agent{AgentID: id, Hostname: id})
+	}
+
+	var wg sync.WaitGroup
+	// 写侧 x2：模拟在线 agent 的 1s 指标节奏与日志吞入
+	for w := 0; w < 2; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for round := 0; round < 3; round++ {
+				for i, id := range ids {
+					s.UpdateMetrics(id, &proto.MetricsPayload{
+						Class:      proto.MetricsClassFast,
+						CPUPercent: float64(i),
+						MemPercent: float64(i),
+						Timestamp:  int64(i),
+					})
+					s.AddLog(id, LogEntry{Timestamp: int64(i), Level: "info", Message: "tick"})
+				}
+			}
+		}()
+	}
+	// 删侧：模拟卸载批准后的清理（与写侧并发逐台删除）
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for _, id := range ids {
+			s.RemoveAgent(id)
+		}
+	}()
+	wg.Wait()
 }
