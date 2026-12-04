@@ -244,13 +244,37 @@ static int connect_server(const ctc_config *cfg) {
     return -1;
 }
 
+/* JSON 字符串转义（身份字段防破帧）：name 可由服务端经 MSG_CONFIG_SET
+ * 设成含引号/反斜杠的任意串——原样 %s 拼进 register 帧会让 JSON 破损，
+ * 服务端解析失败即注册失败。与 binding.c 的 hs_esc 同理。 */
+static char *reg_esc(const char *s) {
+    if (!s) s = "";
+    size_t n = 0;
+    char *out = malloc(strlen(s) * 2 + 1);
+    if (!out) return NULL;
+    for (const char *p = s; *p; p++) {
+        if (*p == '"' || *p == '\\') out[n++] = '\\';
+        out[n++] = *p;
+    }
+    out[n] = 0;
+    return out;
+}
+
 static int do_register(int fd, const ctc_config *cfg) {
     struct utsname un;
     uname(&un);
+    char *e_agent_id = reg_esc(cfg->agent_id);
+    char *e_machineid = reg_esc(cfg->machineid);
+    char *e_name = reg_esc(cfg->name);
+    if (!e_agent_id || !e_machineid || !e_name) {
+        free(e_agent_id); free(e_machineid); free(e_name);
+        return -1;
+    }
     char payload[1024];
     snprintf(payload, sizeof(payload),
              "{\"agent_id\":\"%s\",\"machineid\":\"%s\",\"name\":\"%s\",\"hostname\":\"%s\",\"os\":\"%s\",\"arch\":\"%s\",\"version\":\"%s\"}",
-             cfg->agent_id, cfg->machineid, cfg->name, un.nodename, un.sysname, un.machine, CTC_VERSION);
+             e_agent_id, e_machineid, e_name, un.nodename, un.sysname, un.machine, CTC_VERSION);
+    free(e_agent_id); free(e_machineid); free(e_name);
     /* register 需要带 token，直接手工构造顶层消息 */
     char full[1400];
     snprintf(full, sizeof(full),
