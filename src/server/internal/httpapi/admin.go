@@ -802,7 +802,7 @@ func (s *Server) handleTaskRecords(w http.ResponseWriter, r *http.Request) {
 // ==================== 告警 ====================
 
 // GET  /api/alerts?resolved=1
-// POST /api/alerts/{agentID}/resolve
+// POST /api/alerts/{agentID}/{kind}/resolve
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
@@ -845,8 +845,23 @@ func (s *Server) handleAlertResolve(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		return
 	}
-	s.st.ResolveAlert(parts[0], parts[1])
-	s.auth.AddAudit(sess.Username, "alert_resolve", parts[0]+":"+parts[1], clientIP(r), true, "")
+	// 可选 body {"id": "..."}：事件型告警（如 ssh_login，同 kind 多条
+	// 并存）逐条解决；缺省 kind 级解决——状态型告警的既有语义
+	var req struct {
+		ID string `json:"id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req) // body 可为空（既有调用方不传）
+	target := parts[0] + ":" + parts[1]
+	if req.ID != "" {
+		if !s.st.ResolveAlertByID(parts[0], req.ID) {
+			fail(w, http.StatusNotFound, 40402, "alert not found or already resolved")
+			return
+		}
+		target = parts[0] + ":" + req.ID
+	} else {
+		s.st.ResolveAlert(parts[0], parts[1])
+	}
+	s.auth.AddAudit(sess.Username, "alert_resolve", target, clientIP(r), true, "")
 	ok(w, map[string]any{"ok": true})
 }
 
