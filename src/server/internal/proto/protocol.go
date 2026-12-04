@@ -650,6 +650,10 @@ type AnomalyPayload struct {
 	Level   string `json:"level"`
 	Detail  string `json:"detail"`
 	Metrics string `json:"metrics,omitempty"`
+	// ssh_fail 聚合上报的补充结构：本轮新增失败次数与来源 IP 样本
+	// （逗号分隔）。Count=0 表示本轮无新增（服务端忽略）。
+	Count int    `json:"count,omitempty"`
+	IPs   string `json:"ips,omitempty"`
 }
 
 // ---- 端口转发 ----

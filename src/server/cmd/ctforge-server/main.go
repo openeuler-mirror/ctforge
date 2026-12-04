@@ -243,13 +243,13 @@ func main() {
 		})
 		histMgr.CloseOfflineEvent(agentID)
 	}
-	agentSrv.OnAnomaly = func(agentID, kind, level, detail string) {
-		a, _ := st.GetAgent(agentID)
+	agentSrv.OnAnomaly = func(agentID string, a proto.AnomalyPayload) {
+		ag, _ := st.GetAgent(agentID)
 		host := agentID
-		if a != nil {
-			host = a.Hostname
+		if ag != nil {
+			host = ag.Hostname
 		}
-		engine.ReportAnomaly(agentID, host, kind, level, detail)
+		engine.ReportAnomaly(agentID, host, a)
 	}
 
 	// 端口 9000 协议嗅探：同端口同时支持 TLS 与明文（首字节 0x16 = TLS handshake）
