@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"ctforge/server/internal/proto"
 )
@@ -231,6 +232,59 @@ func TestUpdateMetricsClassMerge(t *testing.T) {
 	// fast 点的 disk/load 取合并态（disk=55 时尚未有 disk 级报文，沿用全量值）
 	if pts[1].Disk != 55 || pts[1].CPU != 12 {
 		t.Errorf("fast ring point wrong: %+v", pts[1])
+	}
+}
+
+// TestSeriesSinceSnapshot 环存的是合并态全量快照（非 fast 部分报文）：
+// SeriesSince 按毫秒时间戳过滤窗口，返回的快照里 temp/disk/host 字段
+// 来自最近一次对应级报文——实时视图（tsdb live 档）据此直出全家族。
+func TestSeriesSinceSnapshot(t *testing.T) {
+	s := New(t.TempDir())
+	s.Register(&Agent{AgentID: "live-001", Hostname: "h1", Online: true})
+
+	s.UpdateMetrics("live-001", &proto.MetricsPayload{
+		Class: proto.MetricsClassHost, Timestamp: 90_000, Load1: 2, Procs: 120,
+	})
+	s.UpdateMetrics("live-001", &proto.MetricsPayload{
+		Class: proto.MetricsClassTemp, Timestamp: 95_000,
+		Temps: []proto.TempItem{{Name: "k10temp", Label: "Tctl", Celsius: 45}},
+	})
+	s.UpdateMetrics("live-001", &proto.MetricsPayload{
+		Class: proto.MetricsClassFast, Timestamp: 100_000,
+		CPUPercent: 12, MemPercent: 41,
+		Net:    []proto.NetRateItem{{Name: "eth0", RxBps: 1024, TxBps: 512}},
+		DiskIO: []proto.DiskIOItem{{Name: "sda", ReadKbps: 10, WriteKbps: 20}},
+		TCP:    &proto.TCPStates{Total: 9, Established: 7, TimeWait: 2},
+	})
+	s.UpdateMetrics("live-001", &proto.MetricsPayload{
+		Class: proto.MetricsClassFast, Timestamp: 101_000, CPUPercent: 13, MemPercent: 42,
+	})
+
+	// 窗口只含 [100s, ...)：第一条 fast 快照 + 第二条
+	got := s.SeriesSince("live-001", time.UnixMilli(100_000))
+	if len(got) != 2 {
+		t.Fatalf("SeriesSince len = %d, want 2", len(got))
+	}
+	// 快照是合并态全量：temp/host 字段在场，值来自最近一次对应级报文
+	p := got[0]
+	if p.CPUPercent != 12 || p.MemPercent != 41 {
+		t.Errorf("fast fields wrong: cpu=%v mem=%v", p.CPUPercent, p.MemPercent)
+	}
+	if len(p.Temps) != 1 || p.Temps[0].Celsius != 45 {
+		t.Errorf("temps not in snapshot: %+v", p.Temps)
+	}
+	if p.Load1 != 2 || p.Procs != 120 {
+		t.Errorf("host fields not in snapshot: load=%v procs=%v", p.Load1, p.Procs)
+	}
+	if len(p.Net) != 1 || p.Net[0].RxBps != 1024 {
+		t.Errorf("net not in snapshot: %+v", p.Net)
+	}
+	if p.TCP == nil || p.TCP.Established != 7 {
+		t.Errorf("tcp not in snapshot: %+v", p.TCP)
+	}
+	// 两条快照独立（浅拷贝语义下互不别名）：后一条 CPU 是自己的值
+	if got[1].CPUPercent != 13 {
+		t.Errorf("second snapshot aliased: cpu=%v", got[1].CPUPercent)
 	}
 }
 
