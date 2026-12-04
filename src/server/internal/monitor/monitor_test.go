@@ -217,18 +217,155 @@ func TestRaiseNotifiesOnLevelEscalation(t *testing.T) {
 	registerOnlineAgent(t, st, "esc1")
 
 	// warning 首报：新告警必须通知
-	e.ReportAnomaly("esc1", "esc1", "ssh_brute", "warning", "first hit")
+	e.ReportAnomaly("esc1", "esc1", proto.AnomalyPayload{Kind: "ssh_brute", Level: "warning", Detail: "first hit"})
 	waitForHits(t, hits, "首报 warning 未通知")
 
 	// 升级 critical：必须重新通知
-	e.ReportAnomaly("esc1", "esc1", "ssh_brute", "critical", "escalated")
+	e.ReportAnomaly("esc1", "esc1", proto.AnomalyPayload{Kind: "ssh_brute", Level: "critical", Detail: "escalated"})
 	waitForHits(t, hits, "升级到 critical 未重新通知（去重更新吞掉了升级通知）")
 
 	// 同级重复：不刷屏
-	e.ReportAnomaly("esc1", "esc1", "ssh_brute", "critical", "same level repeat")
+	e.ReportAnomaly("esc1", "esc1", proto.AnomalyPayload{Kind: "ssh_brute", Level: "critical", Detail: "same level repeat"})
 	select {
 	case <-hits:
 		t.Fatal("同级重复不应再通知")
 	case <-time.After(300 * time.Millisecond):
 	}
+}
+
+// TestTrafficRuleFastLoop 主机级流量规则：5s 快循环按每主机阈值 + 持续
+// 窗口评估——连续 need 轮命中才告警（单轮毛刺不触发），回落即解决；
+// 未配置规则的主机不走快循环（30s 主循环兜底），配置但停用的主机
+// 明确退出流量告警（遗留告警被清算）。
+func TestTrafficRuleFastLoop(t *testing.T) {
+	e, st := newTestEngine(t)
+	registerOnlineAgent(t, st, "tf1")
+
+	// 规则：阈值 10MB/s、持续 10s（→need=2 轮）
+	st.SetAlertRule("tf1", &store.AlertRule{TrafficEnabled: true, TrafficRxBps: 10 << 20, TrafficTxBps: 10 << 20, TrafficSec: 10})
+
+	// 单轮超阈（毛刺）：不告警
+	st.RecordNet("tf1", 20<<20, 0, 1, nil)
+	e.checkTraffic()
+	if kinds := activeAlertKinds(st, "tf1"); kinds["net_spike"] {
+		t.Fatal("单轮毛刺不应告警（持续窗口防抖失效）")
+	}
+
+	// 第二轮仍超阈：告警
+	st.RecordNet("tf1", 20<<20, 0, 1, nil)
+	e.checkTraffic()
+	if kinds := activeAlertKinds(st, "tf1"); !kinds["net_spike"] {
+		t.Fatal("连续 2 轮超阈应告警")
+	}
+
+	// 回落：解决
+	st.RecordNet("tf1", 1<<20, 0, 1, nil)
+	e.checkTraffic()
+	if kinds := activeAlertKinds(st, "tf1"); kinds["net_spike"] {
+		t.Fatal("回落应自动解决")
+	}
+
+	// 规则停用：明确退出流量告警（超阈也不告警，遗留告警清算）
+	st.SetAlertRule("tf1", &store.AlertRule{TrafficEnabled: false, TrafficRxBps: 10 << 20, TrafficTxBps: 10 << 20, TrafficSec: 10})
+	st.RecordNet("tf1", 20<<20, 20<<20, 1, nil)
+	for i := 0; i < 5; i++ {
+		e.checkTraffic()
+	}
+	if kinds := activeAlertKinds(st, "tf1"); kinds["net_spike"] {
+		t.Fatal("规则停用后不应再告警")
+	}
+}
+
+// TestSSHTripAndCoolDown ssh_fail 聚合上报 → 滑动窗口累计 → 达阈值
+// ssh_brute 告警；窗口冷却（无新事件且超窗口）自动解决。
+func TestSSHTripAndCoolDown(t *testing.T) {
+	e, st := newTestEngine(t)
+	registerOnlineAgent(t, st, "ssh1")
+	// 规则：60s 窗口内 ≥5 次失败
+	st.SetAlertRule("ssh1", &store.AlertRule{SSHEnabled: true, SSHFailLimit: 5, SSHWindowSec: 60})
+
+	report := func(n int, ips string) {
+		e.ReportAnomaly("ssh1", "ssh1", proto.AnomalyPayload{Kind: "ssh_fail", Count: n, IPs: ips, Detail: "fails"})
+	}
+	report(3, "1.1.1.1")
+	if kinds := activeAlertKinds(st, "ssh1"); kinds["ssh_brute"] {
+		t.Fatal("未达阈值不应告警")
+	}
+	// 状态快照：窗口累计 3
+	if s := e.SSHStatusFor("ssh1", store.EffectiveAlertRule(mustGet(st, "ssh1"))); s.WindowFails != 3 {
+		t.Fatalf("window fails = %d, want 3", s.WindowFails)
+	}
+	report(2, "2.2.2.2") // 累计 5 → 触发
+	if kinds := activeAlertKinds(st, "ssh1"); !kinds["ssh_brute"] {
+		t.Fatal("达阈值应告警 ssh_brute")
+	}
+	// 触发后窗口清空：再报 2 次不触发（新窗口重新累计）
+	report(2, "3.3.3.3")
+	if kinds := activeAlertKinds(st, "ssh1"); !kinds["ssh_brute"] {
+		t.Fatal("ssh_brute 应保持（状态型未恢复）")
+	}
+
+	// 冷却：把窗口事件时间改到窗口外，sweep 应解决
+	e.sshMu.Lock()
+	for i := range e.sshEvents["ssh1"] {
+		e.sshEvents["ssh1"][i].at = time.Now().Add(-2 * time.Minute)
+	}
+	e.sshMu.Unlock()
+	e.sshSweep()
+	if kinds := activeAlertKinds(st, "ssh1"); kinds["ssh_brute"] {
+		t.Fatal("窗口冷却后应自动解决")
+	}
+}
+
+// TestSSHLoginEventAlerts 成功登录事件：规则开启逐次通知 → 每次登录
+// 一条独立 ssh_login 告警（事件型不合并、不互相吞并）；关闭时仅记状态。
+func TestSSHLoginEventAlerts(t *testing.T) {
+	e, st := newTestEngine(t)
+	registerOnlineAgent(t, st, "lg1")
+	st.SetAlertRule("lg1", &store.AlertRule{SSHNotifyLogin: true})
+
+	e.ReportAnomaly("lg1", "lg1", proto.AnomalyPayload{Kind: "ssh_login", Detail: "root from 10.0.0.8"})
+	e.ReportAnomaly("lg1", "lg1", proto.AnomalyPayload{Kind: "ssh_login", Detail: "deploy from 10.0.0.9"})
+
+	var logins int
+	for _, al := range st.AllAlerts(true) {
+		if al.AgentID == "lg1" && al.Kind == "ssh_login" {
+			logins++
+		}
+	}
+	if logins != 2 {
+		t.Fatalf("ssh_login entries = %d, want 2（事件型不得合并）", logins)
+	}
+	// 状态快照：最近登录是第二条
+	rule := store.EffectiveAlertRule(mustGet(st, "lg1"))
+	if s := e.SSHStatusFor("lg1", rule); s.LastLogin != "deploy from 10.0.0.9" || s.LastLoginAt == 0 {
+		t.Fatalf("last login state wrong: %+v", s)
+	}
+
+	// 关闭逐次通知：登录只记状态，不产生新告警
+	st.SetAlertRule("lg1", &store.AlertRule{SSHNotifyLogin: false})
+	e.ReportAnomaly("lg1", "lg1", proto.AnomalyPayload{Kind: "ssh_login", Detail: "root from 10.0.0.8"})
+	for _, al := range st.AllAlerts(true) {
+		if al.AgentID == "lg1" && al.Kind == "ssh_login" && al.Detail == "root from 10.0.0.8" {
+			// 关闭前第一条登录也是 root from 10.0.0.8——计数应仍为 2
+		}
+	}
+	var logins2 int
+	for _, al := range st.AllAlerts(true) {
+		if al.AgentID == "lg1" && al.Kind == "ssh_login" {
+			logins2++
+		}
+	}
+	if logins2 != 2 {
+		t.Fatalf("ssh_login entries after disable = %d, want 2（关闭后不应新增）", logins2)
+	}
+}
+
+// mustGet 测试助手：取主机（不存在即 fail）。
+func mustGet(st *store.Store, id string) *store.Agent {
+	a, ok := st.GetAgent(id)
+	if !ok || a == nil {
+		panic("agent missing: " + id)
+	}
+	return a
 }

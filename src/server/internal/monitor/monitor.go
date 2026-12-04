@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"ctforge/server/internal/notify"
+	"ctforge/server/internal/proto"
 	"ctforge/server/internal/rules"
 	"ctforge/server/internal/store"
 )
@@ -25,14 +26,41 @@ type Engine struct {
 	// 采样毛刺/瞬时抖动，需连续 rounds 轮命中才 raise。
 	// 仅 check goroutine 访问，无需加锁。
 	streak map[string]int
+	// 流量规则快循环的连续命中轮数（仅 checkTraffic goroutine 访问）
+	trafficStreak map[string]int
+	// SSH 登录失败滑动窗口事件与状态快照（sshMu 保护；重启即空，
+	// 状态是展示用，事件窗口重累计）
+	sshMu     sync.Mutex
+	sshEvents map[string][]sshEvent
+	sshStat   map[string]*SSHStatus
+}
+
+// sshEvent 一轮 agent 上报的 SSH 失败增量（agent 每 ~15s 聚合一次）。
+type sshEvent struct {
+	at  time.Time
+	n   int
+	ips string
+}
+
+// SSHStatus 主机详情「SSH 登录告警」面板的状态快照。
+type SSHStatus struct {
+	WindowSec    int    `json:"window_sec"`              // 当前规则统计窗口
+	WindowFails  int    `json:"window_fails"`            // 窗口内累计失败次数
+	LastIPs      string `json:"last_ips,omitempty"`      // 最近一轮失败来源 IP
+	LastFailAt   int64  `json:"last_fail_at,omitempty"`  // 最近失败（毫秒）
+	LastLoginAt  int64  `json:"last_login_at,omitempty"` // 最近成功登录（毫秒）
+	LastLogin    string `json:"last_login,omitempty"`    // 最近登录 "user from ip"
 }
 
 func NewEngine(st *store.Store, r *rules.Manager, s *notify.Sender) *Engine {
 	return &Engine{
 		st: st, rules: r, sender: s,
-		stopCh:  make(chan struct{}),
-		alerted: make(map[string]string),
-		streak:  make(map[string]int),
+		stopCh:        make(chan struct{}),
+		alerted:       make(map[string]string),
+		streak:        make(map[string]int),
+		trafficStreak: make(map[string]int),
+		sshEvents:     make(map[string][]sshEvent),
+		sshStat:       make(map[string]*SSHStatus),
 	}
 }
 
@@ -46,6 +74,22 @@ func (e *Engine) Start() {
 				return
 			case <-t.C:
 				e.check()
+			}
+		}
+	}()
+	// 流量规则快循环：主机级阈值 + 持续窗口需要比 30s 主循环更快的
+	// 评估节奏（fast 族 1s 速率已就绪，5s 轮询开销可忽略）；
+	// SSH 爆破的窗口冷却恢复清算也搭这班车
+	go func() {
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-e.stopCh:
+				return
+			case <-t.C:
+				e.checkTraffic()
+				e.sshSweep()
 			}
 		}
 	}()
@@ -144,15 +188,53 @@ func (e *Engine) check() {
 			}
 		}
 
-		// ---- 网络流量突增 ----
-		// 基准：历史平均的 5 倍且绝对值 > 50MB/s
-		if a.NetRxRate > 50*1024*1024 || a.NetTxRate > 50*1024*1024 {
-			e.raise(a.AgentID, a.Hostname, "net_spike", "warning",
-				fmt.Sprintf("%s 网络流量异常", a.Hostname),
-				fmt.Sprintf("接收：%.1f MB/s\n发送：%.1f MB/s\nTCP 连接：%d",
-					a.NetRxRate/1024/1024, a.NetTxRate/1024/1024, a.NetConns))
+		// ---- 网络流量突增（未配置规则主机的全局兜底）----
+		// 配置了主机级规则的主机由 5s 快循环按每主机阈值 + 持续窗口
+		// 评估（规则停用 = 明确退出流量告警），此处跳过避免双重告警
+		if a.AlertRule == nil {
+			if a.NetRxRate > 50*1024*1024 || a.NetTxRate > 50*1024*1024 {
+				e.raise(a.AgentID, a.Hostname, "net_spike", "warning",
+					fmt.Sprintf("%s 网络流量异常", a.Hostname),
+					fmt.Sprintf("接收：%.1f MB/s\n发送：%.1f MB/s\nTCP 连接：%d",
+						a.NetRxRate/1024/1024, a.NetTxRate/1024/1024, a.NetConns))
+			} else {
+				// 流量回落即解决（与 CPU/内存/磁盘的阈值清除对称）
+				e.clear(a.AgentID, "net_spike")
+			}
+		}
+	}
+}
+
+// checkTraffic 流量规则快循环：按每主机阈值（接收/发送任一方向超限）
+// + 持续窗口（连续 need 轮命中，5s/轮）评估；回落即解决。
+func (e *Engine) checkTraffic() {
+	for _, a := range e.st.ListAgents() {
+		if a.Approval != "approved" || !a.Online || a.AlertRule == nil {
+			continue
+		}
+		rule := store.EffectiveAlertRule(a)
+		key := a.AgentID + "|net_spike"
+		if !rule.TrafficEnabled || (rule.TrafficRxBps <= 0 && rule.TrafficTxBps <= 0) {
+			delete(e.trafficStreak, key)
+			e.clear(a.AgentID, "net_spike") // 规则停用：清算遗留告警
+			continue
+		}
+		if a.NetRxRate >= rule.TrafficRxBps || a.NetTxRate >= rule.TrafficTxBps {
+			e.trafficStreak[key]++
+			need := (rule.TrafficSec + 4) / 5 // ceil(持续秒/5s)，至少 1 轮
+			if need < 1 {
+				need = 1
+			}
+			if e.trafficStreak[key] >= need {
+				e.raise(a.AgentID, a.Hostname, "net_spike", "warning",
+					fmt.Sprintf("%s 网络流量异常", a.Hostname),
+					fmt.Sprintf("接收：%.1f MB/s（阈值 %.1f MB/s）\n发送：%.1f MB/s（阈值 %.1f MB/s）\n已持续约 %d 秒",
+						a.NetRxRate/1024/1024, rule.TrafficRxBps/1024/1024,
+						a.NetTxRate/1024/1024, rule.TrafficTxBps/1024/1024,
+						e.trafficStreak[key]*5))
+			}
 		} else {
-			// 流量回落即解决（与 CPU/内存/磁盘的阈值清除对称）
+			delete(e.trafficStreak, key)
 			e.clear(a.AgentID, "net_spike")
 		}
 	}
@@ -177,6 +259,22 @@ func (e *Engine) miss(agentID, kind string) {
 // （操作员手动解决/重连清算）而条件仍满足，必须把告警补回 store
 // 恢复可见性，但不再重复通知。
 func (e *Engine) raise(agentID, hostname, kind, level, title, detail string) {
+	// 事件型告警（如 ssh_login）：每次触发都是独立条目、必须逐次通知——
+	// 走 notified 去重会吞掉后续登录事件，直接绕过
+	if store.IsEventAlert(kind) {
+		e.st.AddAlert(&store.Alert{
+			ID:        fmt.Sprintf("%s-%s-%d", agentID, kind, time.Now().UnixNano()),
+			AgentID:   agentID,
+			Kind:      kind,
+			Level:     level,
+			Title:     title,
+			Detail:    detail,
+			CreatedAt: time.Now().UnixMilli(),
+		})
+		e.notify(agentID, kind, level, title, detail)
+		return
+	}
+
 	e.mu.Lock()
 	key := agentID + "|" + kind
 	notified := false  // 该级别是否已通知过（决定本次是否发通知）
@@ -214,7 +312,11 @@ func (e *Engine) raise(agentID, hostname, kind, level, title, detail string) {
 	if (!isNew && !escalated) || notified {
 		return
 	}
+	e.notify(agentID, kind, level, title, detail)
+}
 
+// notify 按通知规则匹配渠道并发送（异步，失败仅记日志）。
+func (e *Engine) notify(agentID, kind, level, title, detail string) {
 	channels := e.rules.Match(agentID, kind, level, time.Now())
 	if len(channels) == 0 {
 		return
@@ -251,18 +353,151 @@ func (e *Engine) clear(agentID, kind string) {
 	e.st.ResolveAlert(agentID, kind)
 }
 
-// ReportAnomaly agent 主动上报的异常（如 SSH 爆破）
-func (e *Engine) ReportAnomaly(agentID, hostname, kind, level, detail string) {
-	titles := map[string]string{
-		"ssh_brute": "SSH 暴力破解尝试",
-		"net_spike": "网络流量异常",
-		"high_cpu":  "CPU 使用率过高",
-		"custom":    "客户端异常",
+// ReportAnomaly agent 主动上报的异常路由：
+//   - ssh_fail：滑动窗口累计，达规则阈值 → ssh_brute（状态型，窗口冷却自动恢复）
+//   - ssh_login：成功登录事件；规则开启逐次通知 → ssh_login（事件型，逐条确认）
+//   - ssh_brute：旧版 agent 的聚合上报直通（未升级 agent 的兼容路径）
+//   - 其余：generic raise（沿用 title 映射）
+func (e *Engine) ReportAnomaly(agentID, hostname string, p proto.AnomalyPayload) {
+	rule := store.DefaultAlertRule()
+	if a, ok := e.st.GetAgent(agentID); ok && a != nil {
+		rule = store.EffectiveAlertRule(a)
 	}
-	title := titles[kind]
-	if title == "" {
-		title = "客户端异常"
+	now := time.Now()
+	switch p.Kind {
+	case "ssh_fail":
+		if p.Count <= 0 {
+			return
+		}
+		sum, ips, trip := e.recordSSHFail(agentID, rule, now, p.Count, p.IPs)
+		if trip {
+			e.raise(agentID, hostname, "ssh_brute", "critical",
+				fmt.Sprintf("%s SSH 暴力破解尝试", hostname),
+				fmt.Sprintf("近 %d 秒 SSH 登录失败 %d 次（阈值 %d 次）\n来源 IP：%s",
+					rule.SSHWindowSec, sum, rule.SSHFailLimit, ips))
+		}
+	case "ssh_login":
+		e.recordSSHLogin(agentID, now, p.Detail)
+		if rule.SSHNotifyLogin {
+			e.raise(agentID, hostname, "ssh_login", "info",
+				fmt.Sprintf("%s SSH 登录", hostname), p.Detail)
+		}
+	case "ssh_brute", "net_spike", "high_cpu", "custom":
+		titles := map[string]string{
+			"ssh_brute": "SSH 暴力破解尝试",
+			"net_spike": "网络流量异常",
+			"high_cpu":  "CPU 使用率过高",
+			"custom":    "客户端异常",
+		}
+		title := titles[p.Kind]
+		if title == "" {
+			title = "客户端异常"
+		}
+		e.raise(agentID, hostname, p.Kind, p.Level,
+			fmt.Sprintf("%s %s", hostname, title), p.Detail)
+	default:
+		e.raise(agentID, hostname, p.Kind, p.Level,
+			fmt.Sprintf("%s 客户端异常", hostname), p.Detail)
 	}
-	e.raise(agentID, hostname, kind, level,
-		fmt.Sprintf("%s %s", hostname, title), detail)
+}
+
+// recordSSHFail 记录一轮 SSH 失败增量并按规则窗口判断是否触发阈值。
+// 触发即清空窗口（下一窗口重新累计）：持续爆破会周期性重新评估，
+// raise 的同级去重避免通知刷屏、store 条目原地续期。
+// 返回触发时刻的窗口累计值与最新来源 IP（供告警明细）。
+func (e *Engine) recordSSHFail(agentID string, rule *store.AlertRule, now time.Time, n int, ips string) (sum int, lastIPs string, trip bool) {
+	e.sshMu.Lock()
+	defer e.sshMu.Unlock()
+	evs := append(e.sshEvents[agentID], sshEvent{at: now, n: n, ips: ips})
+	cut := now.Add(-time.Duration(rule.SSHWindowSec) * time.Second)
+	kept := evs[:0]
+	for _, ev := range evs {
+		if ev.at.After(cut) {
+			kept = append(kept, ev)
+			sum += ev.n
+			lastIPs = ev.ips
+		}
+	}
+	e.sshEvents[agentID] = kept
+	st := e.sshStatOf(agentID)
+	st.LastFailAt = now.UnixMilli()
+	if lastIPs != "" {
+		st.LastIPs = lastIPs
+	}
+	trip = rule.SSHEnabled && rule.SSHFailLimit > 0 && sum >= rule.SSHFailLimit
+	if trip {
+		e.sshEvents[agentID] = nil
+	}
+	return sum, lastIPs, trip
+}
+
+// recordSSHLogin 记录最近一次成功登录（状态展示用；告警与否由规则决定）。
+func (e *Engine) recordSSHLogin(agentID string, now time.Time, detail string) {
+	e.sshMu.Lock()
+	defer e.sshMu.Unlock()
+	st := e.sshStatOf(agentID)
+	st.LastLogin = detail
+	st.LastLoginAt = now.UnixMilli()
+}
+
+// sshStatOf 取/建状态条目（调用方须持 sshMu）。
+func (e *Engine) sshStatOf(agentID string) *SSHStatus {
+	st := e.sshStat[agentID]
+	if st == nil {
+		st = &SSHStatus{}
+		e.sshStat[agentID] = st
+	}
+	return st
+}
+
+// SSHStatusFor 主机详情面板读状态：按当前规则窗口重算失败累计与最新来源。
+func (e *Engine) SSHStatusFor(agentID string, rule *store.AlertRule) SSHStatus {
+	e.sshMu.Lock()
+	defer e.sshMu.Unlock()
+	var st SSHStatus
+	if base := e.sshStat[agentID]; base != nil {
+		st = *base
+	}
+	st.WindowSec = rule.SSHWindowSec
+	st.WindowFails = 0
+	cut := time.Now().Add(-time.Duration(rule.SSHWindowSec) * time.Second)
+	for _, ev := range e.sshEvents[agentID] {
+		if ev.at.After(cut) {
+			st.WindowFails += ev.n
+			if ev.ips != "" {
+				st.LastIPs = ev.ips
+			}
+		}
+	}
+	return st
+}
+
+// sshSweep SSH 爆破恢复清算：规则窗口内无新失败事件且告警仍在 → 解决。
+func (e *Engine) sshSweep() {
+	hot := map[string]bool{}
+	for _, al := range e.st.AllAlerts(false) {
+		if al.Kind == "ssh_brute" {
+			hot[al.AgentID] = true
+		}
+	}
+	now := time.Now()
+	for id := range hot {
+		rule := store.DefaultAlertRule()
+		if a, ok := e.st.GetAgent(id); ok && a != nil {
+			rule = store.EffectiveAlertRule(a)
+		}
+		e.sshMu.Lock()
+		cut := now.Add(-time.Duration(rule.SSHWindowSec) * time.Second)
+		fresh := false
+		for _, ev := range e.sshEvents[id] {
+			if ev.at.After(cut) {
+				fresh = true
+				break
+			}
+		}
+		e.sshMu.Unlock()
+		if !fresh {
+			e.clear(id, "ssh_brute")
+		}
+	}
 }

@@ -31,7 +31,7 @@ type Server struct {
 
 	// 回调钩子（main 注入）
 	OnOffline        func(agentID string)                      // 掉线触发告警
-	OnAnomaly        func(agentID, kind, level, detail string) // 异常上报
+	OnAnomaly        func(agentID string, a proto.AnomalyPayload) // 异常上报（ssh_fail/ssh_login 走结构化字段）
 	OnTaskResult     func(taskID, agentID string, ok bool, exitCode int, stdout, stderr string, durMS int64, timedOut bool)
 	OnApprovalChange func() // 批准状态变更回调（用于持久化）
 	OnPFData         func(p *proto.PortForwardDataPayload)
@@ -470,7 +470,7 @@ func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 		var a proto.AnomalyPayload
 		if err := proto.DecodePayload(m, &a); err == nil {
 			if s.OnAnomaly != nil {
-				s.OnAnomaly(ac.AgentID, a.Kind, a.Level, a.Detail)
+				s.OnAnomaly(ac.AgentID, a)
 			}
 		}
 	case proto.MsgCtfDaemon:

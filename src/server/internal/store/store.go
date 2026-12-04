@@ -896,8 +896,11 @@ func (s *Store) AddAlert(al *Alert) bool {
 	return true
 }
 
-// ResolveAlertByID 按告警 ID 解决（事件型告警逐条确认用）；
-// kind 级解决见 ResolveAlert（状态型告警恢复用）。
+// IsEventAlert 事件型告警：不按 kind 合并（每次触发都是独立条目），
+// 服务逐条确认。Exported：monitor/httpapi 与前端约定共用。
+func IsEventAlert(kind string) bool { return alertEventKinds[kind] }
+
+// ResolveAlertByID 按告警 ID 解决（事件型告警逐条确认用）；// kind 级解决见 ResolveAlert（状态型告警恢复用）。
 func (s *Store) ResolveAlertByID(agentID, alertID string) bool {
 	s.agentsMu.Lock()
 	defer s.agentsMu.Unlock()
