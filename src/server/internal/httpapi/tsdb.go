@@ -4,8 +4,8 @@
 // 拉该主机的指标家族矩阵，按家族分组返回。前端一次请求拿到全部序列。
 //
 // 设计要点：
-//   - range 预设白名单（10m/1h/6h/12h/24h/7d/30d），step 阶梯随区间放大
-//     （10m→1s … 30d→1h），点数恒 ~600-720，大区间不失真靠保峰聚合
+//   - range 预设白名单（3m/5m/10m/1h/6h/12h/24h/7d/30d），step 阶梯随区间放大
+//     （3m~10m→1s … 30d→1h），点数恒 ~180-720，大区间不失真靠保峰聚合
 //   - start+end（epoch 秒）自定义事件区间：回看任意时间窗口，基础步长按
 //     跨度归入最小能覆盖的预设档（跨度≤预设时长→点数不超该档上限），
 //     跨度边界 1 分钟 ~ 31 天
@@ -29,11 +29,13 @@ import (
 )
 
 // tsdbRange 预设区间与步长阶梯（区间越大步长越粗，保峰聚合保尖峰）。
-// 分级上报后 fast 族 1s 采样，10m/1h 区间可达秒级粒度。
+// 分级上报后 fast 族 1s 采样，3m/5m/10m/1h 区间可达秒级粒度。
 var tsdbRanges = map[string]struct {
 	dur  time.Duration
 	step time.Duration
 }{
+	"3m":  {3 * time.Minute, time.Second},
+	"5m":  {5 * time.Minute, time.Second},
 	"10m": {10 * time.Minute, time.Second},
 	"1h":  {time.Hour, 5 * time.Second},
 	"6h":  {6 * time.Hour, 30 * time.Second},
@@ -87,7 +89,7 @@ func tsdbStepFor(key string, base time.Duration) time.Duration {
 
 // tsdbRangeKeys 预设区间按跨度升序：自定义窗口按跨度归入最小能覆盖
 // 的预设档，取该档步长（跨度≤预设时长 → 点数不超该档的点数上限）。
-var tsdbRangeKeys = []string{"10m", "1h", "6h", "12h", "24h", "7d", "30d"}
+var tsdbRangeKeys = []string{"3m", "5m", "10m", "1h", "6h", "12h", "24h", "7d", "30d"}
 
 // 自定义窗口边界：下限避免 start≈end 的退化查询（步长下限之下无意义），
 // 上限与最大预设同量级（31 天），防超大窗口把单次响应撑爆。
@@ -134,7 +136,7 @@ func tsdbResolveWindow(q url.Values, now time.Time) (start, end time.Time, base 
 	}
 	rg, found := tsdbRanges[q.Get("range")]
 	if !found {
-		return now, now, 0, "", "无效 range（支持 10m/1h/6h/12h/24h/7d/30d 或 start+end 自定义区间）"
+		return now, now, 0, "", "无效 range（支持 3m/5m/10m/1h/6h/12h/24h/7d/30d 或 start+end 自定义区间）"
 	}
 	return now.Add(-rg.dur), now, rg.step, q.Get("range"), ""
 }
