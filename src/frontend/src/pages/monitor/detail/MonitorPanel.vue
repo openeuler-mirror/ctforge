@@ -4,7 +4,7 @@
     <div class="mp-livebar">
       <span class="live-dot"></span>
       <span>自动刷新中</span>
-      <span class="dim">快照每秒 · 趋势每 5 秒 · 最近更新 {{ lastUpdateText }}</span>
+      <span class="dim">快照每秒 · {{ trendRateText }} · 最近更新 {{ lastUpdateText }}</span>
     </div>
 
     <!-- 时序库不可用降级提示 -->
@@ -31,7 +31,7 @@
       <div v-if="detailLine" class="mp-detail dim">{{ detailLine }}</div>
     </t-card>
 
-    <!-- 历史趋势：六图独立板块，全宽纵排；每板块独立时间粒度下拉（预设/自定义事件区间） -->
+    <!-- 历史趋势：六图独立板块，全宽纵排；每板块独立时间粒度下拉（实时/预设/自定义事件区间） -->
     <t-card
       v-for="c in chartDefs"
       :key="c.key"
@@ -86,17 +86,19 @@ import { useAutoRefresh } from '@/hooks';
  * 监控面板（主机详情）：实时快照 + 历史趋势。
  * 容器与详情页其余页签统一（标准 t-card）；六图（CPU/内存/网络/磁盘IO/
  * TCP/温度）各自独立板块全宽纵排，板块右上粒度下拉按图独立切换区间
- * （预设 1m~30d，默认 3 分钟，或"自定义区间"选任意事件窗口回看），同区间请求去重
- * 合并——全量族走 Grafana 时序页签。
- * 数据源：VictoriaMetrics（预设 + 自定义窗口均按跨度归档步长 + 保峰聚合）；
+ * （预设 1m~30d + 实时档滑动 60s 窗口逐秒推进，默认 3 分钟；或"自定义
+ * 区间"选任意事件窗口回看），同区间请求去重合并——全量族走 Grafana
+ * 时序页签。
+ * 数据源：VictoriaMetrics（预设/自定义窗口均按跨度归档步长 + 保峰聚合；
+ * 实时档走自定义通道 1s 步长，任一板块实时时趋势轮询提到 1s）；
  * 未启用降级内存环形（fast 族 1s 上报下 4 分钟窗口）。
  */
 const props = defineProps<{ agentId: string; meta?: Agent | null }>();
 
-const RANGES = ['1m', '3m', '5m', '10m', '1h', '6h', '12h', '24h', '7d', '30d'];
+const RANGES = ['live', '1m', '3m', '5m', '10m', '1h', '6h', '12h', '24h', '7d', '30d'];
 const RANGE_LABELS: Record<string, string> = {
-  '1m': '1 分钟', '3m': '3 分钟', '5m': '5 分钟', '10m': '10 分钟', '1h': '1 小时',
-  '6h': '6 小时', '12h': '12 小时', '24h': '24 小时', '7d': '7 天', '30d': '30 天',
+  live: '实时', '1m': '1 分钟', '3m': '3 分钟', '5m': '5 分钟', '10m': '10 分钟',
+  '1h': '1 小时', '6h': '6 小时', '12h': '12 小时', '24h': '24 小时', '7d': '7 天', '30d': '30 天',
 };
 const DEFAULT_RANGE = '3m';
 const tsdbDown = ref(false);
@@ -203,10 +205,18 @@ chartDefs.forEach((c) => {
 });
 
 /* 板块 → 查询描述：q 为去重键（预设名或 custom:start-end 秒）。
- * 同预设 / 完全相同的自定义窗口在本轮内只发一次请求 */
-type RangeReq = { q: string; preset?: string; custom?: { start: number; end: number } };
+ * 同预设 / 完全相同的自定义窗口在本轮内只发一次请求。
+ * live 档每轮重算滑动窗口（最近 60s 固定跨度，右端跟随当下），换算成
+ * custom 查询——服务端不感知 live，复用自定义区间通道（1s 步长）。
+ * live 的 q 每拍都不同（窗口滑动），命中不了节流缓存也不写缓存 */
+type RangeReq = { q: string; preset?: string; custom?: { start: number; end: number }; live?: boolean };
 function rangeReqOf(key: string): RangeReq {
   const w = chartCustom[key];
+  if (chartRange[key] === 'live' && w) {
+    const start = Math.floor(w.start / 1000);
+    const end = Math.floor(w.end / 1000);
+    return { q: `custom:${start}-${end}`, custom: { start, end }, live: true };
+  }
   if (chartRange[key] === 'custom' && w) {
     const start = Math.floor(w.start / 1000);
     const end = Math.floor(w.end / 1000);
@@ -382,16 +392,40 @@ function legacySeries(key: string) {
 
 /* ================= 数据拉取 ================= */
 
+/* 慢窗口节流：live 节奏（1s 一拍）下，非 live 查询沿用 ≤4s 的新鲜缓存，
+ * 避免大区间窗口（如 30d）跟着 1Hz 空转；常规 5s 节奏下缓存必过期，
+ * 行为与逐轮直查一致。切档/新窗口的 q 缓存未命中 → 立即直查 */
+const queryCache = new Map<string, { at: number; data: TSDbData | null }>();
+const SLOW_QUERY_MIN_AGE_MS = 4000;
+
 async function fetchAll() {
   if (!props.agentId) return;
+  /* 实时档窗口每拍滑动：右端跟随当下、固定 60s 跨度（不滑动则曲线冻结） */
+  const nowMs = Date.now();
+  chartDefs.forEach((c) => {
+    if (chartRange[c.key] === 'live' && chartCustom[c.key]) {
+      chartCustom[c.key] = { start: nowMs - 60_000, end: nowMs };
+    }
+  });
   /* 同查询去重：默认全部 3m 时仅一次请求；不同板块切到不同粒度/不同
    * 自定义窗口后按去重结果数请求，服务端各窗口独立计算步长 */
   const uniq = [...new Set(chartDefs.map((c) => rangeReqOf(c.key).q))]
     .map((q) => chartDefs.map((c) => rangeReqOf(c.key)).find((r) => r.q === q)!);
-  const tPromises = uniq.map((rq) =>
-    getTSDb(props.agentId, rq.preset || '', rq.custom)
+  const tPromises = uniq.map((rq) => {
+    if (rq.preset) {
+      const hit = queryCache.get(rq.q);
+      if (hit && Date.now() - hit.at < SLOW_QUERY_MIN_AGE_MS) {
+        return Promise.resolve({ q: rq.q, t: hit.data });
+      }
+    }
+    return getTSDb(props.agentId, rq.preset || '', rq.custom)
       .then((t: TSDbData) => ({ q: rq.q, t }))
-      .catch(() => ({ q: rq.q, t: null as TSDbData | null })));
+      .catch(() => ({ q: rq.q, t: null as TSDbData | null }))
+      .then((p) => {
+        if (!rq.live) queryCache.set(rq.q, { at: Date.now(), data: p.t });
+        return p;
+      });
+  });
   const pairs = await Promise.all(tPromises);
 
   const byQuery = new Map(pairs.map((p) => [p.q, p.t]));
@@ -435,6 +469,17 @@ function switchRange(key: string, r: string) {
     }
     if (chartRange[key] === 'custom') return;
     chartRange[key] = 'custom';
+    refresh();
+    return;
+  }
+  if (r === 'live') {
+    /* 初切实时：先给最近 60s 窗口立即出图；此后每拍滑动（fetchAll 内） */
+    if (!chartCustom[key]) {
+      const end = Date.now();
+      chartCustom[key] = { start: end - 60_000, end };
+    }
+    if (chartRange[key] === 'live') return;
+    chartRange[key] = 'live';
     refresh();
     return;
   }
@@ -482,9 +527,17 @@ function axisTimeFmt(c: ChartDef): string {
   return 'MM-DD HH:mm';
 }
 
-/** 自动刷新：挂载即拉取，此后每 5s 一轮（fast 族 1s 采样、3m 视图 1s 步长，
- * 5s 轮询保证新点落库即上屏；后台标签页暂停、切回补刷；上轮未完成自动跳过，不堆积） */
-const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, 5);
+/** 自动刷新节奏：任一板块在实时档 → 1s 一拍（live 曲线逐秒推进）；
+ * 其余回 5s。useAutoRefresh 对 Ref 间隔自带 watch 重建定时器 */
+const trendIntervalSec = computed(() => (chartDefs.some((c) => chartRange[c.key] === 'live') ? 1 : 5));
+
+/** 自动刷新：挂载即拉取，此后按上面的节奏轮询（fast 族 1s 采样、3m 视图 1s 步长，
+ * 5s 轮询保证新点落库即上屏；live 档提到 1s；后台标签页暂停、切回补刷；
+ * 上轮未完成自动跳过，不堆积） */
+const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, trendIntervalSec);
+
+/** 顶条趋势节奏文案：实时档 1s，其余 5s */
+const trendRateText = computed(() => (trendIntervalSec.value === 1 ? '趋势每秒' : '趋势每 5 秒'));
 
 const lastUpdateText = computed(() =>
   (snapAt.value || lastRefreshAt.value) ? dayjs(snapAt.value || lastRefreshAt.value).format('HH:mm:ss') : '—');
