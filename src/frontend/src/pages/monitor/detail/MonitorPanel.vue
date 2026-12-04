@@ -86,19 +86,19 @@ import { useAutoRefresh } from '@/hooks';
  * 监控面板（主机详情）：实时快照 + 历史趋势。
  * 容器与详情页其余页签统一（标准 t-card）；六图（CPU/内存/网络/磁盘IO/
  * TCP/温度）各自独立板块全宽纵排，板块右上粒度下拉按图独立切换区间
- * （预设 10m~30d，或"自定义区间"选任意事件窗口回看），同区间请求去重
+ * （预设 3m~30d，默认 3 分钟，或"自定义区间"选任意事件窗口回看），同区间请求去重
  * 合并——全量族走 Grafana 时序页签。
  * 数据源：VictoriaMetrics（预设 + 自定义窗口均按跨度归档步长 + 保峰聚合）；
  * 未启用降级内存环形（fast 族 1s 上报下 4 分钟窗口）。
  */
 const props = defineProps<{ agentId: string; meta?: Agent | null }>();
 
-const RANGES = ['10m', '1h', '6h', '12h', '24h', '7d', '30d'];
+const RANGES = ['3m', '5m', '10m', '1h', '6h', '12h', '24h', '7d', '30d'];
 const RANGE_LABELS: Record<string, string> = {
-  '10m': '10 分钟', '1h': '1 小时', '6h': '6 小时', '12h': '12 小时',
-  '24h': '24 小时', '7d': '7 天', '30d': '30 天',
+  '3m': '3 分钟', '5m': '5 分钟', '10m': '10 分钟', '1h': '1 小时', '6h': '6 小时',
+  '12h': '12 小时', '24h': '24 小时', '7d': '7 天', '30d': '30 天',
 };
-const DEFAULT_RANGE = '10m';
+const DEFAULT_RANGE = '3m';
 const tsdbDown = ref(false);
 
 /* ================= 实时快照 ================= */
@@ -190,7 +190,7 @@ const chartDefs: ChartDef[] = [
 ];
 
 /* 每板块独立区间与数据：六图拆板后各带粒度下拉；同区间的请求在
- * 每轮拉取内去重合并（默认全部 10m 时仍是一次请求）。除预设外支持
+ * 每轮拉取内去重合并（默认全部 3m 时仍是一次请求）。除预设外支持
  * 自定义事件区间（chartCustom，epoch 毫秒固定窗口，不随刷新滑动） */
 const chartRange = reactive<Record<string, string>>({});
 const chartCustom = reactive<Record<string, { start: number; end: number }>>({});
@@ -384,7 +384,7 @@ function legacySeries(key: string) {
 
 async function fetchAll() {
   if (!props.agentId) return;
-  /* 同查询去重：默认全部 10m 时仅一次请求；不同板块切到不同粒度/不同
+  /* 同查询去重：默认全部 3m 时仅一次请求；不同板块切到不同粒度/不同
    * 自定义窗口后按去重结果数请求，服务端各窗口独立计算步长 */
   const uniq = [...new Set(chartDefs.map((c) => rangeReqOf(c.key).q))]
     .map((q) => chartDefs.map((c) => rangeReqOf(c.key)).find((r) => r.q === q)!);
@@ -469,7 +469,7 @@ function onResize() {
   charts.forEach((c) => c.resize());
 }
 
-/** 轴标/tooltip 时间格式：秒级步长（10m/1h）带秒；跨度 ≥7 天只标日期；
+/** 轴标/tooltip 时间格式：秒级步长（3m~1h）带秒；跨度 ≥7 天只标日期；
  * 其余到分钟。步长与跨度均取本板块自己的值——拆板后各图粒度互不影响 */
 function axisTimeFmt(c: ChartDef): string {
   const step = chartStep[c.key] || 0;
@@ -482,7 +482,7 @@ function axisTimeFmt(c: ChartDef): string {
   return 'MM-DD HH:mm';
 }
 
-/** 自动刷新：挂载即拉取，此后每 5s 一轮（fast 族 1s 采样、10m 视图 1s 步长，
+/** 自动刷新：挂载即拉取，此后每 5s 一轮（fast 族 1s 采样、3m 视图 1s 步长，
  * 5s 轮询保证新点落库即上屏；后台标签页暂停、切回补刷；上轮未完成自动跳过，不堆积） */
 const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, 5);
 
