@@ -426,9 +426,16 @@ int do_remove_sign(char *input_file)
 		ret = do_remove_tail_sign(input_file);
 		if (ret == 0)
 			pr_info("remove tail sign ok!");
-		ret = do_remove_ebpf_section_sign(input_file);
-		if (ret == 0)
+		/* A failed tail removal must not be masked by a
+		 * successful section removal below: a remove->resign
+		 * rotation would keep the old tail signature while
+		 * the pipeline believes the file is clean.
+		 */
+		int sec_ret = do_remove_ebpf_section_sign(input_file);
+		if (sec_ret == 0)
 			pr_info("remove ebpf section sign ok!");
+		else if (ret == 0)
+			ret = sec_ret;
 	} else {
 		ret = do_remove_tail_sign(input_file);
 		if (ret == 0)
