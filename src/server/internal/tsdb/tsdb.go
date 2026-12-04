@@ -4,7 +4,8 @@
 // 设计原则：时序写入是纯旁路——核心监控/告警/eBPF 链路绝不因 TSDB
 // 慢或不可达而受影响：
 //   - Enqueue 非阻塞：队列满直接丢弃（30s 后新样本自来，丢窗口无伤）
-//   - 写入协程批量 flush（2s 周期或攒满 8192 行）
+//   - 写入协程批量 flush（1s 周期或攒满 8192 行——监控页实时档按秒看
+//     曲线，落库节奏必须跟上采样节奏，批量只兜突发）
 //   - TSDB 不可达：丢弃当批（数据 30s 自愈），节流记日志
 //   - URL 为空 = 禁用（no-op），零开销
 package tsdb
@@ -41,7 +42,9 @@ type Writer struct {
 }
 
 const (
-	flushInterval = 2 * time.Second
+	// flushInterval 1s：fast 族 1s 采样 + 监控页实时档按秒轮询，flush
+	// 周期必须与采样同拍，否则实时曲线右端恒落后一个批量周期
+	flushInterval = time.Second
 	flushBatch    = 8192 // 攒满立即 flush 的行数
 	queueDepth    = 4096 // 待写消息数（每条消息一批行）
 	warnEveryMs   = 30_000
