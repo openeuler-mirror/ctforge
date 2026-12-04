@@ -31,31 +31,33 @@
       <div v-if="detailLine" class="mp-detail dim">{{ detailLine }}</div>
     </t-card>
 
-    <!-- 历史趋势：精选六图（区间切换在卡片右上） -->
-    <t-card title="历史趋势" :bordered="false" style="margin-top: 12px">
+    <!-- 历史趋势：六图独立板块，全宽纵排；每板块独立时间粒度下拉 -->
+    <t-card
+      v-for="c in chartDefs"
+      :key="c.key"
+      :title="c.title"
+      :bordered="false"
+      class="mp-trend-card"
+    >
       <template #actions>
-        <div class="range-pills">
-          <button
-            v-for="r in RANGES"
-            :key="r"
-            class="range-pill"
-            :class="{ active: range === r }"
+        <div class="mp-range-bar">
+          <t-select
+            :value="chartRange[c.key]"
+            size="small"
+            class="mp-range-select"
             :disabled="tsdbDown"
-            @click="switchRange(r)"
-          >{{ r.toUpperCase() }}</button>
-          <span v-if="stepText" class="dim mp-step">{{ stepText }}</span>
+            @change="(v: any) => switchRange(c.key, v)"
+          >
+            <t-option v-for="r in RANGES" :key="r" :value="r" :label="RANGE_LABELS[r] || r" />
+          </t-select>
+          <span class="dim mp-unit">{{ c.unit }}</span>
+          <span v-if="stepTextOf(c.key)" class="dim mp-step">{{ stepTextOf(c.key) }} 粒度</span>
         </div>
       </template>
-      <div class="mp-chart-grid">
-        <div v-for="c in chartDefs" v-show="hasSeries(c)" :key="c.key" class="mp-chart">
-          <div class="mp-chart-cap">
-            <span class="mp-chart-label">{{ c.title }}</span>
-            <span class="dim mp-chart-unit">{{ c.unit }}</span>
-          </div>
-          <div :ref="setChartEl(c.key)" class="mp-chart-body"></div>
-        </div>
+      <div v-show="hasSeries(c)" :ref="setChartEl(c.key)" class="mp-chart-body"></div>
+      <div v-if="!hasSeries(c)" class="mp-empty dim">
+        {{ tsdbDown ? '降级模式：本指标不可用' : '暂无数据（主机刚接入，稍候自动积累）' }}
       </div>
-      <div v-if="!anySeries && !tsdbDown" class="mp-empty dim">暂无时序数据（主机刚接入，稍候自动积累）</div>
     </t-card>
 
     <!-- 日志（保留） -->
@@ -73,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import * as echarts from 'echarts';
 import dayjs from 'dayjs';
 
@@ -82,16 +84,20 @@ import { useAutoRefresh } from '@/hooks';
 
 /**
  * 监控面板（主机详情）：实时快照 + 历史趋势 + 日志。
- * 容器与详情页其余页签统一（标准 t-card）；精选六图（CPU/内存/网络/
- * 磁盘IO/TCP/温度）——全量族走 Grafana 时序页签。
+ * 容器与详情页其余页签统一（标准 t-card）；六图（CPU/内存/网络/磁盘IO/
+ * TCP/温度）各自独立板块全宽纵排，板块右上粒度下拉按图独立切换区间
+ * （同区间请求去重合并）——全量族走 Grafana 时序页签。
  * 数据源：VictoriaMetrics（10m~30d 预设 + 保峰聚合，10m/1h 秒级步长）；
  * 未启用降级内存环形（fast 族 1s 上报下 4 分钟窗口）。
  */
 const props = defineProps<{ agentId: string; meta?: Agent | null }>();
 
 const RANGES = ['10m', '1h', '6h', '12h', '24h', '7d', '30d'];
-const range = ref('10m');
-const stepSec = ref(0);
+const RANGE_LABELS: Record<string, string> = {
+  '10m': '10 分钟', '1h': '1 小时', '6h': '6 小时', '12h': '12 小时',
+  '24h': '24 小时', '7d': '7 天', '30d': '30 天',
+};
+const DEFAULT_RANGE = '10m';
 const tsdbDown = ref(false);
 
 /* ================= 实时快照 ================= */
@@ -182,15 +188,22 @@ const chartDefs: ChartDef[] = [
   { key: 'temp', title: '硬件温度', unit: '°C', families: ['temp'], colors: MULTI_PALETTE },
 ];
 
-const data = shallowRef<TSDbData | null>(null);
+/* 每板块独立区间与数据：六图拆板后各带粒度下拉；同区间的请求在
+ * 每轮拉取内去重合并（默认全部 10m 时仍是一次请求） */
+const chartRange = reactive<Record<string, string>>({});
+const chartData = reactive<Record<string, TSDbData | null>>({});
+const chartStep = reactive<Record<string, number>>({});
+chartDefs.forEach((c) => {
+  chartRange[c.key] = DEFAULT_RANGE;
+  chartData[c.key] = null;
+  chartStep[c.key] = 0;
+});
 
 function hasSeries(c: ChartDef): boolean {
   if (tsdbDown.value) return ['cpu', 'mem'].includes(c.key);
-  const s = data.value?.series || {};
+  const s = chartData[c.key]?.series || {};
   return c.families.some((f) => (s[f]?.length ?? 0) > 0);
 }
-
-const anySeries = computed(() => chartDefs.some(hasSeries));
 
 /* ---- DOM refs ---- */
 const chartEls = reactive<Record<string, HTMLElement | null>>({});
@@ -219,7 +232,7 @@ function renderChart(c: ChartDef) {
     charts.set(c.key, chart);
   }
 
-  const s = data.value?.series || {};
+  const s = chartData[c.key]?.series || {};
   const legend: string[] = [];
   const seriesOpts: any[] = [];
 
@@ -264,9 +277,9 @@ function renderChart(c: ChartDef) {
 
   chart.setOption(
     {
-      grid: { left: 40, right: 8, top: legend.length > 1 && legend.length <= 4 ? 22 : 10, bottom: 22 },
+      grid: { left: 46, right: 12, top: legend.length > 1 && legend.length <= 8 ? 26 : 12, bottom: 26 },
       legend: {
-        show: legend.length > 1 && legend.length <= 4,
+        show: legend.length > 1 && legend.length <= 8,
         top: 0,
         right: 0,
         icon: 'circle',
@@ -283,7 +296,7 @@ function renderChart(c: ChartDef) {
         textStyle: { color: '#e2e8f0', fontSize: 11 },
         formatter: (ps: any) => {
           if (!ps?.length) return '';
-          const head = `<div style="font-family:monospace;font-size:10px;opacity:.65;margin-bottom:3px">${dayjs(ps[0].data[0] as number).format(axisTimeFmt())}</div>`;
+          const head = `<div style="font-family:monospace;font-size:10px;opacity:.65;margin-bottom:3px">${dayjs(ps[0].data[0] as number).format(axisTimeFmt(c))}</div>`;
           const rows = ps
             .map((p: any) => {
               const v = c.bytes ? bytesFmt(p.data[1]) : (c.yMax === 100 ? `${Number(p.data[1]).toFixed(1)}%` : p.data[1]);
@@ -302,7 +315,7 @@ function renderChart(c: ChartDef) {
           hideOverlap: true,
           /* 秒级步长轴标带秒：time 轴默认只到分钟，肉眼看不出 1s 粒度；
            * 大区间只标日期，中档带分钟，避免轴标拥挤 */
-          formatter: (v: number) => dayjs(v).format(axisTimeFmt()),
+          formatter: (v: number) => dayjs(v).format(axisTimeFmt(c)),
         },
         axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.2)' } },
         axisTick: { show: false },
@@ -373,22 +386,36 @@ function logTheme(level: string) {
 async function fetchAll() {
   if (!props.agentId) return;
   const lPromise = getLogs(props.agentId, 100).catch(() => [] as LogEntry[]);
-  const tPromise: Promise<TSDbData | null> = getTSDb(props.agentId, range.value).catch(() => {
-    tsdbDown.value = true;
-    return null;
-  });
-  const [t, l] = await Promise.all([tPromise, lPromise]);
+  /* 同区间去重：默认全部 10m 时仅一次请求；用户把不同板块切到不同
+   * 粒度后按去重结果数请求，服务端各区间独立计算步长 */
+  const wanted = [...new Set(chartDefs.map((c) => chartRange[c.key]))];
+  const tPromises = wanted.map((r) =>
+    getTSDb(props.agentId, r)
+      .then((t: TSDbData) => ({ r, t }))
+      .catch(() => ({ r, t: null as TSDbData | null })));
+  const [pairs, l] = await Promise.all([Promise.all(tPromises), lPromise]);
 
-  if (t) {
+  const byRange = new Map(pairs.map((p) => [p.r, p.t]));
+  const anyOk = pairs.some((p) => p.t);
+  if (anyOk) {
     tsdbDown.value = false;
-    data.value = t;
-    stepSec.value = t.step_sec;
-  } else if (tsdbDown.value && !legacy.value) {
-    /* 降级数据源：仅首次拉取（fast 族 1s 上报，环形 4 分钟窗口，无区间切换）。
-     * stepSec 置 1：环形本就 1s 一点，轴标/tooltip 走秒级格式 */
-    const m = await getMetrics(props.agentId).catch(() => []);
-    legacy.value = m as any;
-    stepSec.value = 1;
+    chartDefs.forEach((c) => {
+      const t = byRange.get(chartRange[c.key]) || null;
+      chartData[c.key] = t;
+      chartStep[c.key] = t?.step_sec || 0;
+    });
+  } else {
+    /* 全区间拉取失败 → 时序库不可用，降级内存环形（fast 族 1s 上报，
+     * 环形 4 分钟窗口，无区间切换）。step 置 1：环形本就 1s 一点，
+     * 轴标/tooltip 走秒级格式 */
+    tsdbDown.value = true;
+    if (!legacy.value) {
+      const m = await getMetrics(props.agentId).catch(() => []);
+      legacy.value = m as any;
+    }
+    chartDefs.forEach((c) => {
+      chartStep[c.key] = 1;
+    });
   }
   logs.value = [...l].reverse();
   renderAll();
@@ -400,22 +427,29 @@ function renderAll() {
   chartDefs.forEach(renderChart);
 }
 
-function switchRange(r: string) {
-  if (range.value === r) return;
-  range.value = r;
+function switchRange(key: string, r: string) {
+  if (chartRange[key] === r) return;
+  chartRange[key] = r;
   refresh();
+}
+
+function stepTextOf(key: string): string {
+  const sec = chartStep[key] || 0;
+  if (!sec) return '';
+  return sec >= 3600 ? `${Math.round(sec / 3600)}h` : sec >= 60 ? `${Math.round(sec / 60)}m` : `${sec}s`;
 }
 
 function onResize() {
   charts.forEach((c) => c.resize());
 }
 
-const stepText = computed(() => (stepSec.value >= 3600 ? `${stepSec.value / 3600}h` : stepSec.value >= 60 ? `${stepSec.value / 60}m` : stepSec.value ? `${stepSec.value}s` : ''));
-
-/** 轴标/tooltip 时间格式：秒级步长（10m/1h）带秒；7d/30d 只标日期；其余到分钟 */
-function axisTimeFmt(): string {
-  if (stepSec.value > 0 && stepSec.value <= 5) return 'MM-DD HH:mm:ss';
-  if (range.value === '7d' || range.value === '30d') return 'MM-DD';
+/** 轴标/tooltip 时间格式：秒级步长（10m/1h）带秒；7d/30d 只标日期；其余到分钟。
+ * 步长与区间均取本板块自己的值——拆板后各图粒度互不影响 */
+function axisTimeFmt(c: ChartDef): string {
+  const step = chartStep[c.key] || 0;
+  if (step > 0 && step <= 5) return 'MM-DD HH:mm:ss';
+  const r = chartRange[c.key];
+  if (r === '7d' || r === '30d') return 'MM-DD';
   return 'MM-DD HH:mm';
 }
 
@@ -512,71 +546,31 @@ defineExpose({ refresh });
   font-size: 12px;
 }
 
-/* ---- 区间切换 pills（趋势卡右上） ---- */
-.range-pills {
-  display: inline-flex;
+/* ---- 趋势板块：全宽纵排，每板块独立粒度下拉 ---- */
+.mp-trend-card {
+  margin-top: 12px;
+}
+.mp-range-bar {
+  display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 10px;
 }
-.range-pill {
-  padding: 1px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--td-component-stroke, rgba(148, 163, 184, 0.35));
-  background: transparent;
-  color: var(--td-text-color-secondary);
-  font-size: 11px;
-  cursor: pointer;
-  transition: all 0.2s ease;
+.mp-range-select {
+  width: 118px;
 }
-.range-pill:hover:not(:disabled) {
-  border-color: var(--td-brand-color);
-  color: var(--td-brand-color);
-}
-.range-pill.active {
-  background: var(--td-brand-color);
-  border-color: var(--td-brand-color);
-  color: #fff;
-}
-.range-pill:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.mp-unit {
+  font-size: 10px;
 }
 .mp-step {
   font-size: 10px;
-  margin-left: 6px;
-}
-
-/* ---- 图表网格 ---- */
-.mp-chart-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 28px;
-}
-@media (max-width: 900px) {
-  .mp-chart-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.mp-chart-cap {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 2px;
-}
-.mp-chart-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--td-text-color-secondary);
-}
-.mp-chart-unit {
-  font-size: 10px;
+  margin-left: 0;
 }
 .mp-chart-body {
-  height: 168px;
+  height: 260px;
 }
 .mp-empty {
   text-align: center;
-  padding: 30px 0;
+  padding: 60px 0;
   font-size: 12px;
 }
 </style>
