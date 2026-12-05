@@ -90,6 +90,14 @@
             <span v-else class="dim">{{ pciBareId(row) }}</span>
           </template>
           <template #addr="{ row }"><span class="mono">{{ row.addr }}</span></template>
+          <template #class="{ row }">
+            <span v-if="row.class" :title="row.class">{{ row.class }}</span>
+            <span v-else class="dim mono">{{ row.vendor_id ? 'cls ?' : '-' }}</span>
+          </template>
+          <template #revision="{ row }">
+            <span v-if="row.revision" class="mono">{{ row.revision }}</span>
+            <span v-else class="dim">-</span>
+          </template>
           <template #vendor="{ row }">
             <span v-if="row.vendor">{{ row.vendor }}</span>
             <span v-else class="dim mono">{{ row.vendor_id }}</span>
@@ -151,10 +159,12 @@ const nicColumns: PrimaryTableCol[] = [
 ];
 const pciColumns: PrimaryTableCol[] = [
   { colKey: 'addr', title: '地址', width: 130 },
-  { colKey: 'vendor', title: '厂商', width: 170, ellipsis: true },
+  { colKey: 'vendor', title: '厂商', width: 150, ellipsis: true },
   { colKey: 'device', title: '设备', ellipsis: true },
-  { colKey: 'subsystem', title: '板卡', width: 180, ellipsis: true },
-  { colKey: 'driver', title: '驱动', width: 120 },
+  { colKey: 'class', title: '类别', width: 160, ellipsis: true },
+  { colKey: 'revision', title: '版本', width: 70 },
+  { colKey: 'subsystem', title: '板卡', width: 160, ellipsis: true },
+  { colKey: 'driver', title: '驱动', width: 110 },
 ];
 
 /** 未见解析名时回显裸 ID（hex 小写） */
