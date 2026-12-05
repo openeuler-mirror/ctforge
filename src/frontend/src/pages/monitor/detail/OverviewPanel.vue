@@ -1,4 +1,12 @@
 <template>
+  <!-- 离线提示：数据保留最后快照，但必须让操作者知道这不是活数据 -->
+  <t-alert v-if="meta && !meta.online" theme="warning" class="offline-alert">
+    <template #message>
+      主机当前离线，展示的是最后一次上报的快照数据（最后在线 {{ formatTs(lastOnlineMs) }}）；
+      告警规则修改与任务下发将无法送达。
+    </template>
+  </t-alert>
+
   <!-- 资源状态：CPU / 内存 / 磁盘 / 网络 四联卡（数据来自详情页 meta，随其轮询刷新） -->
   <t-row :gutter="12" class="res-strip">
     <t-col :span="6" :xs="24" :sm="12">
@@ -439,6 +447,15 @@ const tcpSegs = computed(() => {
   ];
 });
 
+/** 离线横幅的「最后在线」：优先 online_at，缺失回退解析 last_seen */
+const lastOnlineMs = computed(() => {
+  const a = props.meta;
+  if (!a) return undefined;
+  if (a.online_at) return a.online_at;
+  const t = a.last_seen ? dayjs(a.last_seen).valueOf() : 0;
+  return t || undefined;
+});
+
 /** 资产摘要：meta.asset 非空字段 → 双列键值行 */
 const ASSET_FIELDS: Array<[keyof NonNullable<Agent['asset']>, string]> = [
   ['owner', '责任人'],
@@ -592,6 +609,8 @@ useAutoRefresh(fetchAll, 10);
 </script>
 
 <style scoped>
+/* 离线横幅 */
+.offline-alert { margin-bottom: 12px; }
 /* 资源状态四联卡 */
 .res-strip { margin-bottom: 12px; }
 .res-card :deep(.t-card__body) { padding: 16px; }
