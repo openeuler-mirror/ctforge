@@ -493,11 +493,20 @@ func (s *Store) AddLog(agentID string, e LogEntry) {
 //   - Alerts：AddAlert/ResolveAlert 会原地改既有元素（Detail/Level/CreatedAt/Resolved…）
 //   - Asset：ClearOrgRefs 会原地改 OrgID
 //   - HBHistory/LatencyHist/NetRxHist/NetTxHist：append 会写共享底层数组
+//   - LastMetric：mergeMetric 分级合并会逐字段原地改写
 //
-// 其余指针/切片字段（LastHB/LastMetric/Services/PkgUpdates/Security/NetIfaces）
+// 其余指针/切片字段（LastHB/Services/PkgUpdates/Security/NetIfaces）
 // 只被整体替换、安装后不再改写，共享不可变对象是安全的。
 func cloneAgent(a *Agent) *Agent {
 	cp := *a
+	// LastMetric 的切片头（ptr/len/cap）与标量在合并时被原地改写：
+	// 克隆读者（monitor 循环/HTTP 序列化）不持 agentsMu，共享对象即
+	// 无锁读写同一内存——切片头撕裂可致越界读。此处深拷贝一层即可：
+	// 内部切片（Net/DiskIO/Temps/TCP）只整体换引用，不再被元素级改写。
+	if a.LastMetric != nil {
+		mc := *a.LastMetric
+		cp.LastMetric = &mc
+	}
 	if a.Alerts != nil {
 		cp.Alerts = make([]*Alert, len(a.Alerts))
 		for i, e := range a.Alerts {

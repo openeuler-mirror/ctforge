@@ -424,3 +424,63 @@ func TestRemoveAgentVsMetricLogWriters(t *testing.T) {
 	}()
 	wg.Wait()
 }
+
+// TestCloneAgentDoesNotShareLastMetric cloneAgent 曾把 LastMetric 当作
+// 「安装后不再改写」的不可变对象共享，但分级合并（mergeMetric）对它
+// 逐字段原地改写：克隆读者（monitor 循环/HTTP 序列化）不持 agentsMu，
+// 与写者并发访问同一对象——切片头（ptr/len/cap）撕裂可致越界读。
+// 克隆必须持有私有拷贝。
+func TestCloneAgentDoesNotShareLastMetric(t *testing.T) {
+	st := New(t.TempDir())
+	st.Register(&Agent{AgentID: "lm1", Name: "lm1", Hostname: "lm1", IP: "127.0.0.1", OS: "linux", Arch: "amd64"})
+	st.UpdateMetrics("lm1", &proto.MetricsPayload{Class: proto.MetricsClassFast, Timestamp: 1, CPUPercent: 50,
+		Net: []proto.NetRateItem{{Name: "eth0", RxBps: 1, TxBps: 2}}})
+
+	c1, ok := st.GetAgent("lm1")
+	if !ok || c1.LastMetric == nil {
+		t.Fatalf("agent/metric missing: %v %v", ok, c1.LastMetric)
+	}
+	c2, _ := st.GetAgent("lm1")
+	if c1.LastMetric == c2.LastMetric {
+		t.Fatal("克隆共享活 LastMetric 对象：mergeMetric 原地改写它与克隆读者并发（无锁读同一内存）")
+	}
+	// 私有拷贝内容一致
+	if c1.LastMetric.CPUPercent != 50 || len(c1.LastMetric.Net) != 1 {
+		t.Fatalf("拷贝内容不一致: cpu=%v net=%d", c1.LastMetric.CPUPercent, len(c1.LastMetric.Net))
+	}
+	// 活对象后续原地合并不得影响已发出的克隆（读侧稳定）
+	st.UpdateMetrics("lm1", &proto.MetricsPayload{Class: proto.MetricsClassFast, Timestamp: 2, CPUPercent: 99})
+	if c1.LastMetric.CPUPercent != 50 {
+		t.Fatal("早前克隆观察到后续原地合并：它仍别名活对象")
+	}
+}
+
+// TestCloneAgentLastMetricConcurrentReads -race 下守卫：并发更新与
+// 克隆读取不得出现共享内存访问对（修复前此测试在 -race 下必报）。
+func TestCloneAgentLastMetricConcurrentReads(t *testing.T) {
+	st := New(t.TempDir())
+	st.Register(&Agent{AgentID: "lm2", Name: "lm2", Hostname: "lm2", IP: "127.0.0.1", OS: "linux", Arch: "amd64"})
+	st.UpdateMetrics("lm2", &proto.MetricsPayload{Class: proto.MetricsClassFast, Timestamp: 1, CPUPercent: 1,
+		Net: []proto.NetRateItem{{Name: "eth0", RxBps: 1}}})
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 800; i++ {
+			st.UpdateMetrics("lm2", &proto.MetricsPayload{Class: proto.MetricsClassFast,
+				Timestamp: int64(i), CPUPercent: float64(i % 100),
+				Net: []proto.NetRateItem{{Name: "eth0", RxBps: float64(i)}}})
+		}
+	}()
+	for i := 0; i < 800; i++ {
+		c, ok := st.GetAgent("lm2")
+		if !ok || c.LastMetric == nil {
+			continue
+		}
+		_ = c.LastMetric.CPUPercent
+		for _, n := range c.LastMetric.Net {
+			_ = n.RxBps
+		}
+	}
+	<-done
+}
