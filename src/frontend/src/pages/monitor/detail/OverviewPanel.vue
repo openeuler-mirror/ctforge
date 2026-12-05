@@ -100,6 +100,24 @@
         </div>
       </t-card>
     </t-col>
+    <!-- TCP 连接分布 -->
+    <t-col :span="8">
+      <t-card title="TCP 连接" :bordered="false">
+        <div class="tcp-total"><span class="tcp-num">{{ lm?.tcp?.total ?? 0 }}</span><span class="tcp-unit">条连接</span></div>
+        <div v-if="(lm?.tcp?.total ?? 0) > 0" class="tcp-bar">
+          <span
+            v-for="s in tcpSegs" :key="s.key" class="tcp-seg" :class="'seg-' + s.key"
+            :style="{ flexGrow: s.value }" :title="`${s.label} ${s.value}`"
+          />
+        </div>
+        <div v-if="(lm?.tcp?.total ?? 0) > 0" class="tcp-legend">
+          <span v-for="s in tcpSegs" :key="s.key" class="legend-item">
+            <i class="dot" :class="'dot-' + s.key" />{{ s.label }} <b>{{ s.value }}</b>
+          </span>
+        </div>
+        <div v-if="(lm?.tcp?.total ?? 0) === 0" class="swap-none">暂无连接数据</div>
+      </t-card>
+    </t-col>
   </t-row>
 
   <t-row :gutter="12">
@@ -256,6 +274,19 @@ const osName = computed(() => {
   if (!os) return ver || '-';
   return ver ? `${os} ${ver}` : os;
 });
+/** TCP 连接分布：五个分段（established/listen/time_wait/close_wait/syn 合并），零值段自然折叠 */
+const tcpSegs = computed(() => {
+  const t = props.meta?.last_metrics?.tcp;
+  if (!t) return [];
+  return [
+    { key: 'est', label: '已建立', value: t.established ?? 0 },
+    { key: 'lis', label: '监听', value: t.listen ?? 0 },
+    { key: 'tw', label: 'TIME_WAIT', value: t.time_wait ?? 0 },
+    { key: 'cw', label: 'CLOSE_WAIT', value: t.close_wait ?? 0 },
+    { key: 'syn', label: 'SYN', value: (t.syn_recv ?? 0) + (t.syn_sent ?? 0) },
+  ];
+});
+
 /** 运行时长：天 / 时分 */
 function fmtUptime(sec?: number) {
   if (sec == null || sec < 0) return '-';
@@ -357,6 +388,26 @@ onUnmounted(() => window.clearInterval(timer));
 .swap-label, .swap-text { font-size: 12px; color: var(--td-text-color-secondary); white-space: nowrap; }
 .swap-bar { flex: 1; }
 .swap-none { font-size: 12px; color: var(--td-text-color-placeholder); margin: 6px 0 2px; }
+/* TCP 连接分布卡 */
+.tcp-total { display: flex; align-items: baseline; gap: 6px; margin-bottom: 10px; }
+.tcp-num { font-size: 22px; font-weight: 600; color: var(--td-text-color-primary); }
+.tcp-unit { font-size: 12px; color: var(--td-text-color-placeholder); }
+.tcp-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--td-bg-color-component); margin-bottom: 10px; }
+.tcp-seg { flex-basis: 0; min-width: 0; }
+.seg-est { background: var(--td-brand-color); }
+.seg-lis { background: var(--td-success-color); }
+.seg-tw { background: var(--td-warning-color); }
+.seg-cw { background: var(--td-error-color); }
+.seg-syn { background: var(--td-gray-color-6, #909699); }
+.tcp-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--td-text-color-secondary); }
+.legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.legend-item b { font-weight: 600; color: var(--td-text-color-primary); }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot-est { background: var(--td-brand-color); }
+.dot-lis { background: var(--td-success-color); }
+.dot-tw { background: var(--td-warning-color); }
+.dot-cw { background: var(--td-error-color); }
+.dot-syn { background: var(--td-gray-color-6, #909699); }
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
