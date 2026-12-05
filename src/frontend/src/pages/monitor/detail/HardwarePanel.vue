@@ -124,6 +124,41 @@
         <t-alert v-else theme="info">当前 Agent 版本不支持 PCI 信息上报，升级后可见。</t-alert>
       </t-card>
 
+      <!-- USB 设备 -->
+      <t-card :bordered="false" style="margin-top: 12px">
+        <template #title>
+          <t-space :size="8" align="center">
+            <t-icon name="usb" />
+            <span>USB 设备（{{ hw.usb?.length || 0 }}）</span>
+          </t-space>
+        </template>
+        <t-table
+          v-if="hw.usb && hw.usb.length" :data="hw.usb" :columns="usbColumns"
+          size="small" :max-height="320"
+        >
+          <template #busdev="{ row }"><span class="mono">{{ row.bus }}-{{ row.dev }}</span></template>
+          <template #vendor="{ row }">
+            <span v-if="row.vendor">{{ row.vendor }}</span>
+            <span v-else class="dim mono">{{ row.vendor_id }}</span>
+          </template>
+          <template #product="{ row }">
+            <span v-if="row.product">{{ row.product }}</span>
+            <span v-else class="dim mono">{{ row.product_id }}</span>
+          </template>
+          <template #serial="{ row }">
+            <span v-if="row.serial" class="mono">{{ row.serial }}</span>
+            <span v-else class="dim">-</span>
+          </template>
+          <template #class="{ row }">
+            <span v-if="row.class">{{ row.class }}</span>
+            <span v-else class="dim">-</span>
+          </template>
+          <template #speed="{ row }">{{ row.speed ? row.speed + ' Mbps' : '-' }}</template>
+        </t-table>
+        <t-empty v-else-if="hw.usb" description="无 USB 设备" />
+        <t-alert v-else theme="info">当前 Agent 版本不支持 USB 信息上报，升级后可见。</t-alert>
+      </t-card>
+
     </template>
     <t-empty v-else-if="!loading" :description="offline ? '主机离线，硬件信息需在线实时采集' : '暂无硬件信息'" />
   </t-loading>
@@ -198,6 +233,14 @@ const pciCountLabel = computed(() => {
   const shown = pciRows.value.length;
   return all === shown ? `${all}` : `${shown}/${all}`;
 });
+const usbColumns: PrimaryTableCol[] = [
+  { colKey: 'busdev', title: '总线', width: 80 },
+  { colKey: 'vendor', title: '厂商', width: 170, ellipsis: true },
+  { colKey: 'product', title: '设备', ellipsis: true },
+  { colKey: 'class', title: '类别', width: 130, ellipsis: true },
+  { colKey: 'serial', title: '序列号', width: 150, ellipsis: true },
+  { colKey: 'speed', title: '速率', width: 100 },
+];
 
 /** 类别统计摘要：如「网络 2 · 存储 4」；无类别数据返回空串 */
 const pciStats = computed(() => {
