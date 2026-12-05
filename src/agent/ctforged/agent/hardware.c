@@ -640,6 +640,102 @@ static char *pci_json_build(const PCIDev *devs, int n) {
     return out;
 }
 
+/* ---- USB 设备 ---- */
+
+typedef struct {
+    int  bus, dev;
+    char vendor_id[8];   /* 1d6b（sysfs 裸 hex） */
+    char product_id[8];
+    char vendor[96];     /* sysfs manufacturer，缺失时 usb.ids 兜底 */
+    char product[128];
+    char serial[64];
+    char cls[64];        /* bDeviceClass 查静态表 */
+    char speed[16];      /* Mbps 数值字符串 */
+} USBDev;
+
+#define USB_MAX 128
+
+/* bDeviceClass → 常见类名（usb.ids 无设备类区块，用内置表）。
+ * 00 表示真实类型在接口级（如 CDC 聚合设备），保留原语义。 */
+static const struct { const char *id, *name; } usb_class_names[] = {
+    { "00", "Interface defined" }, { "01", "Audio" }, { "02", "Communications" },
+    { "03", "HID" },               { "05", "Physical" }, { "06", "Image" },
+    { "07", "Printer" },           { "08", "Mass storage" }, { "09", "Hub" },
+    { "0a", "CDC-Data" },          { "0b", "Smart card" },   { "0d", "Content security" },
+    { "0e", "Video" },             { "0f", "Personal healthcare" },
+    { "dc", "Diagnostic" },        { "e0", "Wireless" },     { "ef", "Miscellaneous" },
+    { "fe", "Application specific" }, { "ff", "Vendor specific" },
+};
+
+static const char *usb_class_lookup(const char *hex) {
+    for (size_t i = 0; i < sizeof(usb_class_names) / sizeof(usb_class_names[0]); i++)
+        if (!strcmp(usb_class_names[i].id, hex))
+            return usb_class_names[i].name;
+    return NULL;
+}
+
+static int usb_dev_cmp(const void *a, const void *b) {
+    const USBDev *x = a, *y = b;
+    if (x->bus != y->bus) return x->bus - y->bus;
+    return x->dev - y->dev;
+}
+
+/* 遍历 /sys/bus/usb/devices：接口条目名含 ':'（如 1-0:1.0）跳过；
+ * 根 hub devpath=0 跳过（USB 控制器已在 PCI 列表）。
+ * manufacturer/product/serial 是内核已读好的字符串描述符，直接用。 */
+static int scan_usb(USBDev *out, int max) {
+    DIR *d = opendir("/sys/bus/usb/devices");
+    if (!d) return 0;
+    struct dirent *e;
+    int n = 0;
+    while ((e = readdir(d)) != NULL && n < max) {
+        if (e->d_name[0] == '.') continue;
+        if (strchr(e->d_name, ':')) continue;
+        char base[160], path[192];
+        snprintf(base, sizeof(base), "/sys/bus/usb/devices/%s", e->d_name);
+        char tmp[64] = "";
+        snprintf(path, sizeof(path), "%s/idVendor", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        if (!tmp[0]) continue;
+        snprintf(path, sizeof(path), "%s/devpath", base);
+        char devpath[16] = "";
+        readFirstLine(path, devpath, sizeof(devpath));
+        if (devpath[0] && !strcmp(devpath, "0")) continue;
+
+        USBDev *u = &out[n];
+        memset(u, 0, sizeof(*u));
+        strip_hex(tmp, u->vendor_id, sizeof(u->vendor_id));
+        snprintf(path, sizeof(path), "%s/idProduct", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        strip_hex(tmp, u->product_id, sizeof(u->product_id));
+        snprintf(path, sizeof(path), "%s/busnum", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        u->bus = atoi(tmp);
+        snprintf(path, sizeof(path), "%s/devnum", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        u->dev = atoi(tmp);
+        snprintf(path, sizeof(path), "%s/manufacturer", base);
+        readFirstLine(path, u->vendor, sizeof(u->vendor));
+        snprintf(path, sizeof(path), "%s/product", base);
+        readFirstLine(path, u->product, sizeof(u->product));
+        snprintf(path, sizeof(path), "%s/serial", base);
+        readFirstLine(path, u->serial, sizeof(u->serial));
+        snprintf(path, sizeof(path), "%s/bDeviceClass", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        char cls[8] = "";
+        strip_hex(tmp, cls, sizeof(cls));
+        const char *cn = usb_class_lookup(cls);
+        if (cn) snprintf(u->cls, sizeof(u->cls), "%s", cn);
+        else if (cls[0]) snprintf(u->cls, sizeof(u->cls), "Class 0x%s", cls);
+        snprintf(path, sizeof(path), "%s/speed", base);
+        readFirstLine(path, u->speed, sizeof(u->speed));
+        n++;
+    }
+    closedir(d);
+    qsort(out, (size_t)n, sizeof(USBDev), usb_dev_cmp);
+    return n;
+}
+
 char *ctc_hardware_json(void) {
     char model[256] = "", bios[128] = "", board[128] = "", virt[64] = "", machine_id[128] = "";
     int cores = 0, threads = 0;
