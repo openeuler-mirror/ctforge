@@ -63,17 +63,37 @@ void ctc_sysinfo(char *os_version, size_t os_sz, char *kernel, size_t k_sz) {
 /* ---- 握手 ---- */
 
 /* JSON 字符串转义（身份字段防破帧）：name 可由服务端经 MSG_CONFIG_SET
- * 设成含引号/反斜杠的任意串，agent_id/machineid 出自配置文件——原样
- * %s 拼进握手帧会让 JSON 破损，服务端解析失败即拒绝注册。返回 malloc
- * 串，失败返回 NULL。 */
+ * 设成含引号/反斜杠的任意串——原样 %s 拼进握手帧会让 JSON 破损，
+ * 服务端解析失败即拒绝注册。返回 malloc 串，失败返回 NULL。
+ * 控制字符（<0x20）同样必须转义：Go 解码器对字符串字面量里的裸
+ * 控制字节严格拒绝，而 config-set 的 name 无字符过滤、
+ * ctc_json_get_string 又会把 \n/\t/\r 还原成裸字节存进配置——只转
+ * 引号/反斜杠时含换行的名字依然破帧。\n/\t/\r 用短转义，其余控制
+ * 字符用 \u00XX；每字符最坏 6 字节。 */
 static char *hs_esc(const char *s) {
     if (!s) s = "";
-    size_t n = 0;
-    char *out = malloc(strlen(s) * 2 + 1);
+    char *out = malloc(strlen(s) * 6 + 1);
     if (!out) return NULL;
+    size_t n = 0;
     for (const char *p = s; *p; p++) {
-        if (*p == '"' || *p == '\\') out[n++] = '\\';
-        out[n++] = *p;
+        unsigned char c = (unsigned char)*p;
+        if (c == '"' || c == '\\') {
+            out[n++] = '\\';
+            out[n++] = (char)c;
+        } else if (c == '\n') {
+            out[n++] = '\\';
+            out[n++] = 'n';
+        } else if (c == '\t') {
+            out[n++] = '\\';
+            out[n++] = 't';
+        } else if (c == '\r') {
+            out[n++] = '\\';
+            out[n++] = 'r';
+        } else if (c < 0x20) {
+            n += (size_t)sprintf(out + n, "\\u%04x", (unsigned)c);
+        } else {
+            out[n++] = *p;
+        }
     }
     out[n] = 0;
     return out;
