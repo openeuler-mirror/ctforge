@@ -1,4 +1,53 @@
 <template>
+  <!-- 资源状态：CPU / 内存 / 磁盘 / 网络 四联卡（数据来自详情页 meta，随其轮询刷新） -->
+  <t-row :gutter="12" class="res-strip">
+    <t-col :span="6">
+      <t-card :bordered="false" class="res-card">
+        <div class="res-title">CPU</div>
+        <div class="res-value">{{ fmtPct(lm?.cpu_percent) }}</div>
+        <t-progress :percentage="pct(lm?.cpu_percent)" :status="pctStatus(lm?.cpu_percent)" :label="false" />
+        <div class="res-sub">
+          <span>负载 {{ lm?.load1 != null ? lm.load1.toFixed(2) : '-' }}</span>
+          <span v-if="lm?.cpu_steal_percent != null && lm.cpu_steal_percent >= 0.5">偷取 {{ lm.cpu_steal_percent.toFixed(1) }}%</span>
+        </div>
+      </t-card>
+    </t-col>
+    <t-col :span="6">
+      <t-card :bordered="false" class="res-card">
+        <div class="res-title">内存</div>
+        <div class="res-value">{{ fmtPct(lm?.mem_percent) }}</div>
+        <t-progress :percentage="pct(lm?.mem_percent)" :status="pctStatus(lm?.mem_percent)" :label="false" />
+        <div class="res-sub">
+          <span>已用 {{ fmtKB(lm?.mem_used_kb) }} / {{ fmtKB(lm?.mem_total_kb) }}</span>
+          <span v-if="lm?.mem_available_kb">可用 {{ fmtKB(lm.mem_available_kb) }}</span>
+        </div>
+      </t-card>
+    </t-col>
+    <t-col :span="6">
+      <t-card :bordered="false" class="res-card">
+        <div class="res-title">磁盘</div>
+        <div class="res-value">{{ fmtPct(lm?.disk_percent) }}</div>
+        <t-progress :percentage="pct(lm?.disk_percent)" :status="pctStatus(lm?.disk_percent)" :label="false" />
+        <div class="res-sub">
+          <span>已用 {{ fmtKB(lm?.disk_used_kb) }} / {{ fmtKB(lm?.disk_total_kb) }}</span>
+        </div>
+      </t-card>
+    </t-col>
+    <t-col :span="6">
+      <t-card :bordered="false" class="res-card">
+        <div class="res-title">网络</div>
+        <div class="res-value res-value-pair">
+          <span class="net-rx">↓{{ fmtBps(meta?.net_rx_rate) }}</span>
+          <span class="net-tx">↑{{ fmtBps(meta?.net_tx_rate) }}</span>
+        </div>
+        <t-progress :percentage="netLoadPct" :label="false" />
+        <div class="res-sub">
+          <span>TCP 连接 {{ meta?.net_conns ?? '-' }}</span>
+        </div>
+      </t-card>
+    </t-col>
+  </t-row>
+
   <t-row :gutter="12">
     <!-- 磁盘 IO -->
     <t-col :span="6">
@@ -72,7 +121,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
@@ -98,6 +147,38 @@ const aiOpen = ref(false);
 const aiAvailable = ref(false);
 const aiLoading = ref(false);
 const aiResult = ref<any>(null);
+
+/** 详情页 meta 的实时指标（随父级 15s 轮询响应式更新） */
+const lm = computed(() => props.meta?.last_metrics ?? null);
+
+const NET_LOAD_BASE_BPS = 1_000_000_000; // 万兆基准：速率条以 1Gbps 记满
+const netLoadPct = computed(() => {
+  const peak = Math.max(Number(props.meta?.net_rx_rate) || 0, Number(props.meta?.net_tx_rate) || 0);
+  return Math.min(100, Math.round((peak / NET_LOAD_BASE_BPS) * 100));
+});
+
+function pct(v?: number) { return v == null ? 0 : Math.min(100, Math.max(0, Math.round(v))); }
+function fmtPct(v?: number) { return v == null ? '-' : `${v.toFixed(1)}%`; }
+function pctStatus(v?: number): 'active' | 'warning' | 'error' {
+  if (v == null) return 'active';
+  if (v >= 90) return 'error';
+  if (v >= 75) return 'warning';
+  return 'active';
+}
+function fmtKB(kb?: number) {
+  if (kb == null) return '-';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let v = kb, i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
+}
+function fmtBps(b?: number) {
+  if (b == null || b < 0) return '-';
+  if (b < 1024) return `${b.toFixed(0)} B/s`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB/s`;
+  if (b < 1024 * 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB/s`;
+  return `${(b / 1024 / 1024 / 1024).toFixed(2)} GB/s`;
+}
 
 let timer: number | undefined;
 
@@ -165,6 +246,16 @@ onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
+/* 资源状态四联卡 */
+.res-strip { margin-bottom: 12px; }
+.res-card :deep(.t-card__body) { padding: 16px; }
+.res-title { font-size: 13px; color: var(--td-text-color-secondary); margin-bottom: 8px; }
+.res-value { font-size: 22px; font-weight: 600; line-height: 1.2; margin-bottom: 10px; color: var(--td-text-color-primary); }
+.res-value-pair { display: flex; gap: 12px; align-items: baseline; font-size: 16px; }
+.net-rx { color: var(--td-brand-color); }
+.net-tx { color: var(--td-success-color); }
+.res-sub { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 8px; }
+/* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
 .ai-summary { font-size: 14px; line-height: 1.8; padding: 8px 0; }
