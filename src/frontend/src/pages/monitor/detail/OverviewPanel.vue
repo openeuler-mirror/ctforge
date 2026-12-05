@@ -323,7 +323,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
@@ -331,6 +331,7 @@ import {
   aiAnalyze, getAIStatus, getAlertRules, getDiskIO, listAgentAlerts, listTaskRecords, resolveAlert,
   type Agent, type AlertItem, type AlertRule, type DiskIODev, type SSHAlertStatus,
 } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 /**
  * 主机详情「总览」页签：磁盘 IO、最近任务、快速命令与 AI 健康分析。
@@ -466,8 +467,6 @@ function fmtUptime(sec?: number) {
   return `${m} 分钟`;
 }
 
-let timer: number | undefined;
-
 const ioColumns = [
   { colKey: 'name', title: '设备', width: 100 },
   { colKey: 'read', title: '读', width: 100 },
@@ -583,12 +582,13 @@ watch(() => props.agentId, () => {
   fetchAll();
 });
 
-onMounted(async () => {
-  try { aiAvailable.value = (await getAIStatus()).enabled; } catch { aiAvailable.value = false; }
-  fetchAll();
-  timer = window.setInterval(fetchAll, 10000);
+onMounted(() => {
+  // AI 服务可用性独立探测：不可用则整卡隐藏
+  getAIStatus().then((s) => { aiAvailable.value = s.enabled; }).catch(() => { aiAvailable.value = false; });
 });
-onUnmounted(() => window.clearInterval(timer));
+
+/** 数据轮询：共享 hook —— 挂载即拉取、上一轮未结束自动跳过、后台标签页暂停、单次失败不断流 */
+useAutoRefresh(fetchAll, 10);
 </script>
 
 <style scoped>
