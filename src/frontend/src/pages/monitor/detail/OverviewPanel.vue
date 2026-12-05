@@ -219,15 +219,42 @@
     </t-col>
   </t-row>
 
-  <!-- AI 健康分析：入口卡，结果仍由对话框承载 -->
-  <t-card v-if="aiAvailable" title="AI 健康分析" :bordered="false" style="margin-top: 12px">
-    <div class="ai-entry">
-      <div class="ai-entry-text">
-        汇总该主机的 CPU、内存、磁盘、网络与负载指标，由 AI 给出健康结论、发现的问题与优化建议。
-      </div>
-      <t-button theme="primary" :loading="aiLoading" :disabled="!agentId" @click="openAI">开始分析</t-button>
-    </div>
-  </t-card>
+  <!-- 资产信息 + AI 健康 -->
+  <t-row :gutter="12">
+    <t-col :span="12">
+      <t-card title="资产信息" :bordered="false">
+        <template #actions>
+          <t-link theme="primary" hover="color" @click="emit('view', 'cmdb')">维护</t-link>
+        </template>
+        <template v-if="assetRows.length">
+          <div class="asset-grid">
+            <div v-for="r in assetRows" :key="r.label" class="asset-item">
+              <span class="asset-label">{{ r.label }}</span>
+              <span class="asset-val" :title="r.value">{{ r.value }}</span>
+            </div>
+          </div>
+          <div v-if="meta?.asset?.updated_at" class="res-sub">
+            <span>{{ meta.asset.updated_by || '-' }} 更新于 {{ formatTs(meta.asset.updated_at) }}</span>
+          </div>
+        </template>
+        <div v-else class="swap-none">
+          尚未登记资产责任人、环境等信息。
+          <t-link theme="primary" hover="color" @click="emit('view', 'cmdb')">去登记</t-link>
+        </div>
+      </t-card>
+    </t-col>
+    <t-col :span="12">
+      <!-- AI 健康分析：入口卡，结果仍由对话框承载 -->
+      <t-card v-if="aiAvailable" title="AI 健康分析" :bordered="false">
+        <div class="ai-entry">
+          <div class="ai-entry-text">
+            汇总该主机的 CPU、内存、磁盘、网络与负载指标，由 AI 给出健康结论、发现的问题与优化建议。
+          </div>
+          <t-button theme="primary" :loading="aiLoading" :disabled="!agentId" @click="openAI">开始分析</t-button>
+        </div>
+      </t-card>
+    </t-col>
+  </t-row>
 
   <!-- AI 分析对话框 -->
   <t-dialog v-model:visible="aiOpen" header="AI 健康分析" width="720px" :footer="false">
@@ -375,6 +402,23 @@ const tcpSegs = computed(() => {
     { key: 'cw', label: 'CLOSE_WAIT', value: t.close_wait ?? 0 },
     { key: 'syn', label: 'SYN', value: (t.syn_recv ?? 0) + (t.syn_sent ?? 0) },
   ];
+});
+
+/** 资产摘要：meta.asset 非空字段 → 双列键值行 */
+const ASSET_FIELDS: Array<[keyof NonNullable<Agent['asset']>, string]> = [
+  ['owner', '责任人'],
+  ['env', '环境'],
+  ['department', '部门'],
+  ['location', '位置'],
+  ['project', '项目'],
+  ['arch_tier', '架构层级'],
+  ['description', '描述'],
+];
+const assetRows = computed(() => {
+  const a = props.meta?.asset;
+  if (!a) return [];
+  return ASSET_FIELDS.map(([k, label]) => ({ label, value: String(a[k] ?? '').trim() }))
+    .filter((r) => r.value);
 });
 
 /** 运行时长：天 / 时分 */
@@ -570,6 +614,11 @@ onUnmounted(() => window.clearInterval(timer));
 .ssh-row + .ssh-row { border-top: 1px dashed var(--td-component-stroke); }
 .ssh-val { flex: 1; min-width: 0; font-size: 13px; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: monospace; }
 .ssh-time { font-size: 12px; color: var(--td-text-color-placeholder); white-space: nowrap; }
+/* 资产信息卡 */
+.asset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; }
+.asset-item { display: flex; align-items: baseline; gap: 10px; font-size: 13px; min-width: 0; }
+.asset-label { flex: none; color: var(--td-text-color-secondary); }
+.asset-val { flex: 1; min-width: 0; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
