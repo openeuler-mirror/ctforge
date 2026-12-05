@@ -854,7 +854,36 @@ export interface Hardware {
   mem_total_kb: number; swap_total_kb: number;
   disks: { name: string; model: string; size_gb: number; type: string; mount_on?: string; fs_type?: string }[];
   net_cards: { name: string; mac: string; speed: string; driver: string }[];
+  /** null = agent 版本过旧未上报；数组（含空）= 已采集 */
+  pci?: PCIDevice[] | null;
+  usb?: USBDevice[] | null;
   virtualization?: string; bios_vendor?: string; board_name?: string; machine_id?: string;
+}
+
+/** 单个 PCI 功能：地址 domain:bus:dev.func；名称字段 agent 侧解析，缺失时为空 */
+export interface PCIDevice {
+  addr: string;
+  vendor_id: string;
+  device_id: string;
+  vendor?: string;
+  device?: string;
+  class?: string;
+  revision?: string;
+  subsystem?: string;
+  driver?: string;
+}
+
+/** 单个 USB 物理设备（根 hub 不含） */
+export interface USBDevice {
+  bus: number;
+  dev: number;
+  vendor_id: string;
+  product_id: string;
+  vendor?: string;
+  product?: string;
+  serial?: string;
+  class?: string;
+  speed?: string;
 }
 export const setAgentRemark = (id: string, remark: string) =>
   http.post<never, { ok: boolean; remark: string }>(`/agents/${id}/remark`, { remark });
