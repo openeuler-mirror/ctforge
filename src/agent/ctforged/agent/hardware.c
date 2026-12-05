@@ -736,6 +736,49 @@ static int scan_usb(USBDev *out, int max) {
     return n;
 }
 
+/* 部分设备不带字符串描述符（manufacturer/product 为空）：
+ * 用 usb.ids 兜底厂商/产品名；无数据库则保留空由前端回显裸 ID。 */
+static void resolve_usb_names(USBDev *devs, int n) {
+    int have_db = ids_load_once(&g_usb_ids, USB_IDS_PATHS);
+    for (int i = 0; i < n; i++) {
+        USBDev *u = &devs[i];
+        int vid = (int)strtol(u->vendor_id, NULL, 16);
+        if (!u->vendor[0] && have_db) {
+            const char *v = ids_vendor_name(&g_usb_ids, vid);
+            if (v) snprintf(u->vendor, sizeof(u->vendor), "%s", v);
+        }
+        if (!u->product[0] && have_db) {
+            const char *p = ids_device_name(&g_usb_ids, vid, (int)strtol(u->product_id, NULL, 16));
+            if (p) snprintf(u->product, sizeof(u->product), "%s", p);
+        }
+    }
+}
+
+/* USB 数组序列化：malloc 返回（调用方 free），逐条 reserve 防越界 */
+static char *usb_json_build(const USBDev *devs, int n) {
+    size_t cap = 1024 + (size_t)n * 768;
+    char *out = malloc(cap);
+    if (!out) return strdup("[]");
+    size_t k = 0;
+    k += snprintf(out + k, cap - k, "[");
+    for (int i = 0; i < n; i++) {
+        const USBDev *u = &devs[i];
+        if (k + 640 > cap) break;
+        char *e_vid = hEsc(u->vendor_id), *e_pid = hEsc(u->product_id);
+        char *e_v = hEsc(u->vendor), *e_p = hEsc(u->product), *e_s = hEsc(u->serial);
+        char *e_c = hEsc(u->cls), *e_sp = hEsc(u->speed);
+        if (i > 0) k += snprintf(out + k, cap - k, ",");
+        k += snprintf(out + k, cap - k,
+            "{\"bus\":%d,\"dev\":%d,\"vendor_id\":\"%s\",\"product_id\":\"%s\","
+            "\"vendor\":\"%s\",\"product\":\"%s\",\"serial\":\"%s\","
+            "\"class\":\"%s\",\"speed\":\"%s\"}",
+            u->bus, u->dev, e_vid, e_pid, e_v, e_p, e_s, e_c, e_sp);
+        free(e_vid); free(e_pid); free(e_v); free(e_p); free(e_s); free(e_c); free(e_sp);
+    }
+    k += snprintf(out + k, cap - k, "]");
+    return out;
+}
+
 char *ctc_hardware_json(void) {
     char model[256] = "", bios[128] = "", board[128] = "", virt[64] = "", machine_id[128] = "";
     int cores = 0, threads = 0;
@@ -764,20 +807,33 @@ char *ctc_hardware_json(void) {
     }
     if (!pci_arr) pci_arr = strdup("[]");
 
+    /* USB：同 PCI 模式，堆上扫描 + ids 兜底 */
+    USBDev *usb_devs = malloc(sizeof(USBDev) * USB_MAX);
+    int n_usb = 0;
+    char *usb_arr = NULL;
+    if (usb_devs) {
+        n_usb = scan_usb(usb_devs, USB_MAX);
+        resolve_usb_names(usb_devs, n_usb);
+        usb_arr = usb_json_build(usb_devs, n_usb);
+        free(usb_devs);
+    }
+    if (!usb_arr) usb_arr = strdup("[]");
+
     char *e_model = hEsc(model), *e_bios = hEsc(bios), *e_board = hEsc(board);
     char *e_virt = hEsc(virt), *e_mid = hEsc(machine_id);
 
-    size_t cap = strlen(disks) + strlen(nics) + strlen(pci_arr) + 2048;
+    size_t cap = strlen(disks) + strlen(nics) + strlen(pci_arr) + strlen(usb_arr) + 2048;
     char *out = malloc(cap);
     snprintf(out, cap,
         "{\"cpu_model\":\"%s\",\"cpu_cores\":%d,\"cpu_threads\":%d,\"cpu_mhz\":%.0f,"
         "\"mem_total_kb\":%llu,\"swap_total_kb\":%llu,"
-        "\"disks\":%s,\"net_cards\":%s,\"pci\":%s,"
+        "\"disks\":%s,\"net_cards\":%s,\"pci\":%s,\"usb\":%s,"
         "\"virtualization\":\"%s\",\"bios_vendor\":\"%s\",\"board_name\":\"%s\",\"machine_id\":\"%s\"}",
         e_model, cores, threads, mhz, (unsigned long long)mem, (unsigned long long)swap,
-        disks, nics, pci_arr, e_virt, e_bios, e_board, e_mid);
+        disks, nics, pci_arr, usb_arr, e_virt, e_bios, e_board, e_mid);
 
     free(pci_arr);
+    free(usb_arr);
     free(e_model); free(e_bios); free(e_board); free(e_virt); free(e_mid);
     return out;
 }
