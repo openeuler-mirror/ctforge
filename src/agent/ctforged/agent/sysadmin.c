@@ -907,10 +907,13 @@ char *ctc_docker_compose_json(const char *payload_json) {
 
     if (!action[0]) return strdup("{\"ok\":false,\"output\":\"missing action\"}");
     /* action 未加引号拼进 "cd '...' && docker compose %s"，且服务端
-     * 原样转发不校验——只收 compose 子命令词（字母数字连字符下划线），
-     * 分号/引号等元字符一律拒绝，堵住注入。 */
+     * 原样转发不校验——只收 compose 子命令词与词间空格（字母数字连字
+     * 符下划线）：空格仅作 argv 分词，白名单内没有任何 shell 元字符，
+     * 分号/引号/替换符一律拒绝，堵住注入。前端 compose 面板的操作词
+     * 表（up -d/down/ps/restart/pull）默认值 "up -d" 带词间空格，
+     * 空格必须放行，否则合法操作全被误拒。 */
     for (const char *q = action; *q; q++)
-        if (!isalnum((unsigned char)*q) && *q != '-' && *q != '_')
+        if (!isalnum((unsigned char)*q) && *q != '-' && *q != '_' && *q != ' ')
             return strdup("{\"ok\":false,\"output\":\"invalid action\"}");
 
     /* 定位 compose 命令 */
