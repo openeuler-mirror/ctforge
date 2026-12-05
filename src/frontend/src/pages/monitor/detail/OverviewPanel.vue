@@ -255,13 +255,30 @@
       </t-card>
     </t-col>
     <t-col :span="12">
-      <!-- AI 健康分析：入口卡，结果仍由对话框承载 -->
+      <!-- AI 健康分析：结论内联展示，完整报告进对话框 -->
       <t-card v-if="aiAvailable" title="AI 健康分析" :bordered="false">
+        <template #actions>
+          <t-link v-if="aiResult" theme="primary" hover="color" @click="aiOpen = true">查看详情</t-link>
+        </template>
         <div class="ai-entry">
           <div class="ai-entry-text">
-            汇总该主机的 CPU、内存、磁盘、网络与负载指标，由 AI 给出健康结论、发现的问题与优化建议。
+            <template v-if="aiLoading">正在分析该主机的近期指标，请稍候…</template>
+            <template v-else-if="aiResult?.summary">{{ aiResult.summary }}</template>
+            <template v-else>汇总该主机的 CPU、内存、磁盘、网络与负载指标，由 AI 给出健康结论、发现的问题与优化建议。</template>
           </div>
-          <t-button theme="primary" :loading="aiLoading" :disabled="!agentId" @click="openAI">开始分析</t-button>
+          <t-button
+            v-if="aiResult || aiLoading" theme="default" variant="outline" size="medium"
+            :loading="aiLoading" :disabled="!agentId" @click="runAI"
+          >重新分析</t-button>
+          <t-button v-else theme="primary" :loading="aiLoading" :disabled="!agentId" @click="runAI">开始分析</t-button>
+        </div>
+        <div v-if="aiResult?.issues?.length" class="ai-chips">
+          <t-tag
+            v-for="(i, idx) in aiResult.issues.slice(0, 4)" :key="idx"
+            :theme="i.level === 'critical' ? 'danger' : i.level === 'warning' ? 'warning' : 'primary'"
+            variant="light" size="small"
+          >{{ levelText(i.level) }} · {{ i.title.length > 14 ? i.title.slice(0, 14) + '…' : i.title }}</t-tag>
+          <span v-if="aiResult.issues.length > 4" class="ai-chips-more">共 {{ aiResult.issues.length }} 项</span>
         </div>
       </t-card>
     </t-col>
@@ -548,11 +565,6 @@ async function fetchAll() {
   }
 }
 
-async function openAI() {
-  aiOpen.value = true;
-  if (!aiResult.value) runAI();
-}
-
 async function runAI() {
   aiLoading.value = true;
   aiResult.value = null;
@@ -653,6 +665,8 @@ onUnmounted(() => window.clearInterval(timer));
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
+.ai-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.ai-chips-more { font-size: 12px; color: var(--td-text-color-placeholder); }
 .ai-summary { font-size: 14px; line-height: 1.8; padding: 8px 0; }
 .ai-issue { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .issue-title { font-weight: 500; flex: 1; }
