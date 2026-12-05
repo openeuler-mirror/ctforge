@@ -162,7 +162,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
   {
     title: '主机信息',
     items: [
-      { value: 'overview', label: '总览', desc: '磁盘 IO、最近任务、快速命令、AI 分析', icon: 'dashboard' },
+      { value: 'overview', label: '总览', desc: '资源状态、系统信息、告警动态、SSH 安全、AI 分析', icon: 'dashboard' },
       { value: 'monitor', label: '监控', desc: 'CPU/内存/磁盘/负载曲线与日志', icon: 'chart-bar' },
       { value: 'tsdb', label: '时序图表', desc: 'Grafana 全量指标：30 天回溯、任意区间', icon: 'chart-line' },
       { value: 'hardware', label: '硬件信息', desc: 'CPU/内存/平台/磁盘/网卡', icon: 'cpu' },
