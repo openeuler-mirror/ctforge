@@ -130,32 +130,69 @@
     </t-col>
   </t-row>
 
-  <!-- 告警动态：未解决置顶 + 最近历史 -->
-  <t-card title="告警动态" :bordered="false" style="margin-bottom: 12px">
-    <template #actions>
-      <t-tag v-if="activeAlerts.length" theme="danger" variant="light" size="small">{{ activeAlerts.length }} 待处理</t-tag>
-    </template>
-    <t-table
-      v-if="alertFeed.length" :data="alertFeed" :columns="alertColumns" row-key="id" size="small"
-      :max-height="260"
-    >
-      <template #level="{ row }">
-        <t-tag :theme="row.level === 'critical' ? 'danger' : row.level === 'warning' ? 'warning' : 'primary'" variant="light" size="small">
-          {{ levelText(row.level) }}
-        </t-tag>
-      </template>
-      <template #state="{ row }">
-        <t-tag v-if="!row.resolved" theme="danger" variant="outline" size="small">未解决</t-tag>
-        <t-tag v-else theme="success" variant="outline" size="small">已解决</t-tag>
-      </template>
-      <template #time="{ row }">{{ formatTs(row.created_at) }}</template>
-      <template #op="{ row }">
-        <t-link v-if="!row.resolved" theme="primary" hover="color" @click="resolve(row)">确认解决</t-link>
-        <t-link v-if="alertView(row.kind)" theme="default" hover="color" @click="goAlertView(row.kind)">规则</t-link>
-      </template>
-    </t-table>
-    <t-empty v-else description="暂无告警记录" />
-  </t-card>
+  <!-- 告警动态 + SSH 安全摘要 -->
+  <t-row :gutter="12" style="margin-bottom: 12px">
+    <t-col :span="12">
+      <t-card title="告警动态" :bordered="false">
+        <template #actions>
+          <t-tag v-if="activeAlerts.length" theme="danger" variant="light" size="small">{{ activeAlerts.length }} 待处理</t-tag>
+        </template>
+        <t-table
+          v-if="alertFeed.length" :data="alertFeed" :columns="alertColumns" row-key="id" size="small"
+          :max-height="260"
+        >
+          <template #level="{ row }">
+            <t-tag :theme="row.level === 'critical' ? 'danger' : row.level === 'warning' ? 'warning' : 'primary'" variant="light" size="small">
+              {{ levelText(row.level) }}
+            </t-tag>
+          </template>
+          <template #state="{ row }">
+            <t-tag v-if="!row.resolved" theme="danger" variant="outline" size="small">未解决</t-tag>
+            <t-tag v-else theme="success" variant="outline" size="small">已解决</t-tag>
+          </template>
+          <template #time="{ row }">{{ formatTs(row.created_at) }}</template>
+          <template #op="{ row }">
+            <t-link v-if="!row.resolved" theme="primary" hover="color" @click="resolve(row)">确认解决</t-link>
+            <t-link v-if="alertView(row.kind)" theme="default" hover="color" @click="goAlertView(row.kind)">规则</t-link>
+          </template>
+        </t-table>
+        <t-empty v-else description="暂无告警记录" />
+      </t-card>
+    </t-col>
+    <t-col :span="12">
+      <t-card title="SSH 安全" :bordered="false">
+        <template #actions>
+          <t-tag v-if="sshRule?.ssh_enabled" theme="success" variant="light" size="small">防护开启</t-tag>
+          <t-tag v-else theme="default" variant="light" size="small">未启用</t-tag>
+        </template>
+        <template v-if="sshRule?.ssh_enabled && sshStatus">
+          <div class="ssh-fail-line">
+            <span class="ssh-label">窗口内失败</span>
+            <t-progress class="ssh-bar" :percentage="failPct" :status="failStatus" :label="false" />
+            <span class="ssh-text"><b>{{ sshStatus.window_fails }}</b> / {{ sshRule.ssh_fail_limit }} 次</span>
+          </div>
+          <div class="ssh-row">
+            <span class="ssh-label">失败来源</span>
+            <span class="ssh-val">{{ sshStatus.last_ips || '-' }}</span>
+            <span class="ssh-time">{{ formatTs(sshStatus.last_fail_at) }}</span>
+          </div>
+          <div class="ssh-row">
+            <span class="ssh-label">最近登录</span>
+            <span class="ssh-val">{{ sshStatus.last_login || '-' }}</span>
+            <span class="ssh-time">{{ formatTs(sshStatus.last_login_at) }}</span>
+          </div>
+          <div class="res-sub">
+            <span>窗口 {{ sshStatus.window_sec }} 秒</span>
+            <span v-if="sshRule.ssh_notify_login">成功登录逐次通知</span>
+          </div>
+        </template>
+        <div v-else class="swap-none">
+          未启用 SSH 告警，窗口失败与登录事件不再监测。
+          <t-link theme="primary" hover="color" @click="emit('view', 'alert-ssh')">去开启</t-link>
+        </div>
+      </t-card>
+    </t-col>
+  </t-row>
 
   <t-row :gutter="12">
     <!-- 磁盘 IO -->
@@ -235,8 +272,8 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
 import {
-  aiAnalyze, getAIStatus, getDiskIO, listAgentAlerts, listTaskRecords, resolveAlert,
-  type Agent, type AlertItem, type DiskIODev,
+  aiAnalyze, getAIStatus, getAlertRules, getDiskIO, listAgentAlerts, listTaskRecords, resolveAlert,
+  type Agent, type AlertItem, type AlertRule, type DiskIODev, type SSHAlertStatus,
 } from '@/api/agent';
 
 /**
@@ -258,6 +295,8 @@ const loadingIO = ref(false);
 const diskIO = ref<DiskIODev[]>([]);
 const taskRecords = ref<any[]>([]);
 const alerts = ref<AlertItem[]>([]);
+const sshRule = ref<AlertRule | null>(null);
+const sshStatus = ref<SSHAlertStatus | null>(null);
 const aiOpen = ref(false);
 const aiAvailable = ref(false);
 const aiLoading = ref(false);
@@ -375,6 +414,18 @@ const activeAlerts = computed(() => alerts.value.filter((a) => !a.resolved));
 const alertFeed = computed(() =>
   [...alerts.value].sort((a, b) => Number(a.resolved) - Number(b.resolved) || b.created_at - a.created_at),
 );
+/** SSH 安全：窗口失败进度（达阈值即满格告警色） */
+const failPct = computed(() => {
+  const fails = sshStatus.value?.window_fails ?? 0;
+  const limit = sshRule.value?.ssh_fail_limit ?? 0;
+  if (!limit) return 0;
+  return Math.min(100, Math.round((fails / limit) * 100));
+});
+const failStatus = computed<'active' | 'warning' | 'error'>(() => {
+  if (failPct.value >= 100) return 'error';
+  if (failPct.value >= 60) return 'warning';
+  return 'active';
+});
 
 function formatMs(ms?: number) { return ms ? dayjs(ms).format('MM-DD HH:mm:ss') : '-'; }
 function formatTs(ms?: number) { return ms ? dayjs(ms).format('MM-DD HH:mm') : '-'; }
@@ -409,14 +460,17 @@ async function fetchAll() {
   if (!props.agentId) return;
   loadingIO.value = true;
   try {
-    const [io, tr, al] = await Promise.all([
+    const [io, tr, al, rules] = await Promise.all([
       getDiskIO(props.agentId).catch(() => null),
       listTaskRecords(20),
       listAgentAlerts(props.agentId).catch(() => [] as AlertItem[]),
+      getAlertRules(props.agentId).catch(() => null),
     ]);
     if (io) diskIO.value = io.devices;
     taskRecords.value = tr.filter((r: any) => r.agent_id === props.agentId || r.agent_id === '*');
     alerts.value = al;
+    sshRule.value = rules?.rule ?? null;
+    sshStatus.value = rules?.ssh_status ?? null;
   } finally {
     loadingIO.value = false;
   }
@@ -506,6 +560,16 @@ onUnmounted(() => window.clearInterval(timer));
 .temp-val.active { color: var(--td-success-color); }
 .temp-val.warning { color: var(--td-warning-color); }
 .temp-val.error { color: var(--td-error-color); }
+/* SSH 安全卡 */
+.ssh-fail-line { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.ssh-bar { flex: 1; }
+.ssh-label { font-size: 12px; color: var(--td-text-color-secondary); white-space: nowrap; }
+.ssh-text { font-size: 12px; color: var(--td-text-color-secondary); white-space: nowrap; }
+.ssh-text b { font-size: 14px; color: var(--td-text-color-primary); }
+.ssh-row { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; }
+.ssh-row + .ssh-row { border-top: 1px dashed var(--td-component-stroke); }
+.ssh-val { flex: 1; min-width: 0; font-size: 13px; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: monospace; }
+.ssh-time { font-size: 12px; color: var(--td-text-color-placeholder); white-space: nowrap; }
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
