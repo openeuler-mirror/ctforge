@@ -285,6 +285,128 @@ static void collectSysInfo(char *bios, size_t bsz, char *board, size_t brsz, cha
     }
 }
 
+/* ---- PCI / USB 设备枚举：sysfs 直读 + hwdata ids 查名 ----
+ *
+ * pci.ids 与 usb.ids 同构：4 位 hex 的 vendor 行 + 缩进的 device 行，
+ * 缺少名称数据时所有查找优雅退化为空（前端回显裸 ID）。
+ * 数据库懒加载一次常驻（首次硬件请求时读入，约 1.4MB），失败不重试。
+ */
+
+typedef struct {
+    char *buf;   /* 文件整体内容，行间以 \0 截断复用为字符串 */
+    long  len;   /* buf 有效长度 */
+    int  *vid;   /* vendor id 列表 */
+    long *voff;  /* 各 vendor 行在 buf 中的偏移 */
+    int   nv;
+    int   state; /* 0 未尝试 1 可用 -1 不可用 */
+} IdsDB;
+
+static IdsDB g_pci_ids, g_usb_ids;
+
+static const char *const PCI_IDS_PATHS[] = {
+    "/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids", NULL,
+};
+static const char *const USB_IDS_PATHS[] = {
+    "/usr/share/hwdata/usb.ids", "/usr/share/misc/usb.ids", "/usr/share/usb.ids", NULL,
+};
+
+/* 加载 ids 数据库：识别 vendor 行（"XXXX  Name"，4 位 hex + 两空格），
+ * 跳过注释与缩进行。行内 \n 改写 \0，名称即行内指针。 */
+static int ids_load_once(IdsDB *db, const char *const *paths) {
+    if (db->state) return db->state == 1;
+    db->state = -1;
+    for (int i = 0; paths[i]; i++) {
+        FILE *f = fopen(paths[i], "r");
+        if (!f) continue;
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz <= 0 || sz > 16 * 1024 * 1024) { fclose(f); continue; }
+        char *buf = malloc((size_t)sz + 1);
+        if (!buf) { fclose(f); continue; }
+        size_t got = fread(buf, 1, (size_t)sz, f);
+        fclose(f);
+        if (got == 0) { free(buf); continue; }
+        buf[got] = 0;
+
+        int cap = 512, nv = 0;
+        int *vid = malloc(sizeof(int) * (size_t)cap);
+        long *voff = malloc(sizeof(long) * (size_t)cap);
+        if (!vid || !voff) { free(buf); free(vid); free(voff); continue; }
+
+        /* 逐行扫描并就地截断 */
+        char *p = buf, *end = buf + got;
+        long off = 0;
+        while (p < end) {
+            char *nl = memchr(p, '\n', (size_t)(end - p));
+            if (nl) *nl = 0;
+            size_t ll = strlen(p);
+            /* vendor 行：4 位 hex + 两空格；类行 "C xx"（第 5 字符非空格）被自然排除 */
+            if (ll >= 6 && p[0] != '#' && p[0] != '\t'
+                && isxdigit((unsigned char)p[0]) && isxdigit((unsigned char)p[1])
+                && isxdigit((unsigned char)p[2]) && isxdigit((unsigned char)p[3])
+                && p[4] == ' ' && p[5] == ' ') {
+                if (nv == cap) {
+                    cap *= 2;
+                    int *nvid = realloc(vid, sizeof(int) * (size_t)cap);
+                    long *noff = realloc(voff, sizeof(long) * (size_t)cap);
+                    if (!nvid || !noff) { free(buf); free(nvid ? nvid : vid); free(noff ? noff : voff); vid = NULL; voff = NULL; break; }
+                    vid = nvid; voff = noff;
+                }
+                char hex[5] = { p[0], p[1], p[2], p[3], 0 };
+                vid[nv] = (int)strtol(hex, NULL, 16);
+                voff[nv] = off;
+                nv++;
+            }
+            if (!nl) break;
+            p = nl + 1;
+            off += (long)ll + 1;
+        }
+        if (vid && voff && nv > 0) {
+            db->buf = buf; db->len = got;
+            db->vid = vid; db->voff = voff; db->nv = nv;
+            db->state = 1;
+        } else {
+            free(buf); free(vid); free(voff);
+        }
+        break; /* 首个可解析文件即生效 */
+    }
+    return db->state == 1;
+}
+
+/* vendor 名称：命中返回行内名称指针（跳过 "XXXX  " 6 字节前缀），未命中 NULL */
+static const char *ids_vendor_name(IdsDB *db, int vid) {
+    if (!db || db->state != 1) return NULL;
+    for (int i = 0; i < db->nv; i++)
+        if (db->vid[i] == vid)
+            return db->buf + db->voff[i] + 6;
+    return NULL;
+}
+
+/* device 名称：进入 vendor 块后扫缩进行（"\tXXXX  Name"），
+ * 双缩进的 subsystem 行跳过；遇到非缩进行即出块。 */
+static const char *ids_device_name(IdsDB *db, int vid, int did) {
+    if (!db || db->state != 1) return NULL;
+    int idx = -1;
+    for (int i = 0; i < db->nv; i++)
+        if (db->vid[i] == vid) { idx = i; break; }
+    if (idx < 0) return NULL;
+    const char *end = db->buf + db->len;
+    const char *p = db->buf + db->voff[idx] + strlen(db->buf + db->voff[idx]) + 1;
+    while (p < end && p[0] == '\t') {
+        if (p[1] == '\t') { p += strlen(p) + 1; continue; }
+        if (isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])
+            && isxdigit((unsigned char)p[3]) && isxdigit((unsigned char)p[4])
+            && p[5] == ' ' && p[6] == ' ') {
+            char hex[5] = { p[1], p[2], p[3], p[4], 0 };
+            if ((int)strtol(hex, NULL, 16) == did)
+                return p + 7;
+        }
+        p += strlen(p) + 1;
+    }
+    return NULL;
+}
+
 char *ctc_hardware_json(void) {
     char model[256] = "", bios[128] = "", board[128] = "", virt[64] = "", machine_id[128] = "";
     int cores = 0, threads = 0;
