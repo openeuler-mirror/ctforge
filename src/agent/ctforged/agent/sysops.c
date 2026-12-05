@@ -164,13 +164,20 @@ char *ctc_sys_user_list_json(void) {
         }
 
         char *e_name = xesc(name), *e_home = xesc(home), *e_shell = xesc(shell), *e_last = xesc(lastlogin);
-        char item[1024];
-        snprintf(item, sizeof(item),
-            "%s{\"username\":\"%s\",\"uid\":%d,\"gid\":%d,\"home\":\"%s\",\"shell\":\"%s\",\"locked\":%s,\"last_login\":\"%s\"}",
-            first ? "" : ",", e_name, uid, gid, e_home, e_shell, locked ? "true" : "false", e_last);
-        xb_put(&b, item);
+        /* 条目长度只受字段上限约束：home 等字段近乎占满提取缓冲时转义后
+         * 远超定长 item，截断的半条目拼进聚合帧会把整帧变成非法 JSON
+         * ——按实际转义长度分配，失败则跳过该条且不推进 first。 */
+        size_t need = strlen(e_name) + strlen(e_home) + strlen(e_shell) + strlen(e_last) + 256;
+        char *item = malloc(need);
+        if (item) {
+            snprintf(item, need,
+                "%s{\"username\":\"%s\",\"uid\":%d,\"gid\":%d,\"home\":\"%s\",\"shell\":\"%s\",\"locked\":%s,\"last_login\":\"%s\"}",
+                first ? "" : ",", e_name, uid, gid, e_home, e_shell, locked ? "true" : "false", e_last);
+            xb_put(&b, item);
+            free(item);
+            first = 0;
+        }
         free(e_name); free(e_home); free(e_shell); free(e_last);
-        first = 0;
     }
     free(out);
     free(lastout);
@@ -366,13 +373,19 @@ char *ctc_sys_log_json(const char *source, const char *priority, const char *uni
             prio = "debug";
 
         char *e_ident = xesc(ident), *e_msg = xesc(msg);
-        char item[2048];
-        snprintf(item, sizeof(item),
-            "%s{\"timestamp\":%lld,\"priority\":\"%s\",\"unit\":\"%s\",\"message\":\"%s\"}",
-            first ? "" : ",", ms, prio, e_ident, e_msg);
-        xb_put(&b, item);
+        /* journal 消息体无长度上限（堆栈、转储行轻松超 KB），定长 item
+         * 截断会把整帧变成非法 JSON——按实际转义长度分配。 */
+        size_t need = strlen(e_ident) + strlen(e_msg) + 128;
+        char *item = malloc(need);
+        if (item) {
+            snprintf(item, need,
+                "%s{\"timestamp\":%lld,\"priority\":\"%s\",\"unit\":\"%s\",\"message\":\"%s\"}",
+                first ? "" : ",", ms, prio, e_ident, e_msg);
+            xb_put(&b, item);
+            free(item);
+            first = 0; total++;
+        }
         free(e_ident); free(e_msg);
-        first = 0; total++;
     }
     free(out);
     char tail[64];
