@@ -217,10 +217,15 @@
     <t-col :span="6">
       <t-card title="最近任务" :bordered="false">
         <template #actions><t-link theme="primary" hover="color" @click="$router.push('/ops/tasks')">全部</t-link></template>
-        <t-table :data="taskRecords" :columns="taskColumns" row-key="started_at" size="small" :max-height="280">
+        <t-table v-if="taskRecords.length" :data="taskRecords" :columns="taskColumns" row-key="started_at" size="small" :max-height="280">
           <template #ok="{ row }"><t-tag :theme="row.ok ? 'success' : 'danger'" variant="light" size="small">{{ row.ok ? '成功' : '失败' }}</t-tag></template>
-          <template #time="{ row }">{{ formatMs(row.finished_at) }}</template>
+          <template #target="{ row }">
+            <span :title="row.agent_id">{{ row.agent_id === '*' ? '全部主机' : String(row.agent_id).slice(0, 8) }}</span>
+          </template>
+          <template #dur="{ row }">{{ fmtDur(row) }}</template>
+          <template #time="{ row }">{{ formatMs(row.finished_at || row.started_at) }}</template>
         </t-table>
+        <t-empty v-else description="暂无任务记录" />
       </t-card>
     </t-col>
   </t-row>
@@ -452,9 +457,11 @@ const ioColumns = [
   { colKey: 'util', title: '利用率', width: 100 },
 ];
 const taskColumns = [
-  { colKey: 'task_name', title: '任务', width: 120, ellipsis: true },
-  { colKey: 'ok', title: '结果', width: 70 },
-  { colKey: 'time', title: '时间', width: 140 },
+  { colKey: 'task_name', title: '任务', ellipsis: true },
+  { colKey: 'target', title: '目标', width: 80 },
+  { colKey: 'ok', title: '结果', width: 60 },
+  { colKey: 'dur', title: '耗时', width: 70 },
+  { colKey: 'time', title: '时间', width: 110 },
 ];
 const alertColumns = [
   { colKey: 'level', title: '级别', width: 70 },
@@ -484,6 +491,16 @@ const failStatus = computed<'active' | 'warning' | 'error'>(() => {
 
 function formatMs(ms?: number) { return ms ? dayjs(ms).format('MM-DD HH:mm:ss') : '-'; }
 function formatTs(ms?: number) { return ms ? dayjs(ms).format('MM-DD HH:mm') : '-'; }
+/** 任务耗时：起止齐全才计算；未完成返回进行中 */
+function fmtDur(row: any): string {
+  if (!row?.started_at) return '-';
+  const end = row.finished_at;
+  if (!end) return '进行中';
+  const sec = Math.max(0, (end - row.started_at) / 1000);
+  if (sec < 60) return `${Math.ceil(sec) || 1} 秒`;
+  if (sec < 3600) return `${Math.floor(sec / 60)} 分 ${Math.round(sec % 60)} 秒`;
+  return `${Math.floor(sec / 3600)} 时 ${Math.round((sec % 3600) / 60)} 分`;
+}
 /** 告警 kind → 对应规则面板视图；无对应（如遗留 high_*）返回空 */
 function alertView(kind: string): string {
   if (kind === 'net_spike' || kind.startsWith('high_')) return 'alert-traffic';
