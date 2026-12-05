@@ -152,9 +152,20 @@ unsigned char *decode_skel_array(const char *hdr, const char *name,
 		case 'x': {
 			int hi, lo;
 
+			/* cur + 1 is always inside the string, but cur + 2
+			 * is only in bounds when the first digit is a real
+			 * hex char: on a literal truncated right after
+			 * "\x" the terminator sits at cur + 1, and peeking
+			 * cur + 2 would read one byte past the load_file()
+			 * allocation. Validate hi first.
+			 */
 			hi = hex_val(*(cur + 1));
+			if (hi < 0) {
+				pr_err("malformed \\x escape in %s", name);
+				goto err_free;
+			}
 			lo = hex_val(*(cur + 2));
-			if (hi < 0 || lo < 0) {
+			if (lo < 0) {
 				pr_err("malformed \\x escape in %s", name);
 				goto err_free;
 			}
