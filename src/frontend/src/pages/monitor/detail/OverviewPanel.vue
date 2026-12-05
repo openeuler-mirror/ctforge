@@ -24,19 +24,13 @@
     </t-col>
   </t-row>
 
-  <!-- 命令执行 -->
-  <t-card title="快速命令" :bordered="false" style="margin-top: 12px">
-    <t-form layout="inline" @submit.prevent="onExec">
-      <t-form-item label="命令" style="flex: 1">
-        <t-input v-model="execCmd" placeholder="如 df -h 或 ps aux | head" style="width: 100%" @enter="onExec" />
-      </t-form-item>
-      <t-form-item>
-        <t-button theme="primary" :loading="executing" :disabled="!agentId || !meta?.online" @click="onExec">执行</t-button>
-        <t-button v-if="aiAvailable" theme="default" style="margin-left: 8px" :disabled="!agentId" @click="aiOpen = true">AI 分析</t-button>
-      </t-form-item>
-    </t-form>
-    <div v-if="execResult" class="exec-result" :class="{ failed: !execResult.ok }">
-      <pre>{{ execResult.stdout }}{{ execResult.stderr ? '\n' + execResult.stderr : '' }}</pre>
+  <!-- AI 健康分析：入口卡，结果仍由对话框承载 -->
+  <t-card v-if="aiAvailable" title="AI 健康分析" :bordered="false" style="margin-top: 12px">
+    <div class="ai-entry">
+      <div class="ai-entry-text">
+        汇总该主机的 CPU、内存、磁盘、网络与负载指标，由 AI 给出健康结论、发现的问题与优化建议。
+      </div>
+      <t-button theme="primary" :loading="aiLoading" :disabled="!agentId" @click="openAI">开始分析</t-button>
     </div>
   </t-card>
 
@@ -83,8 +77,8 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
 import {
-  aiAnalyze, execCommand, getAIStatus, getDiskIO, listTaskRecords,
-  type Agent, type CmdResult, type DiskIODev,
+  aiAnalyze, getAIStatus, getDiskIO, listTaskRecords,
+  type Agent, type DiskIODev,
 } from '@/api/agent';
 
 /**
@@ -100,9 +94,6 @@ const props = defineProps<{
 const loadingIO = ref(false);
 const diskIO = ref<DiskIODev[]>([]);
 const taskRecords = ref<any[]>([]);
-const execCmd = ref('');
-const executing = ref(false);
-const execResult = ref<CmdResult | null>(null);
 const aiOpen = ref(false);
 const aiAvailable = ref(false);
 const aiLoading = ref(false);
@@ -143,17 +134,9 @@ async function fetchAll() {
   }
 }
 
-async function onExec() {
-  if (!execCmd.value.trim()) return;
-  executing.value = true;
-  execResult.value = null;
-  try {
-    execResult.value = await execCommand(props.agentId, execCmd.value, 60);
-  } catch (e: any) {
-    MessagePlugin.error(e.message || '执行失败');
-  } finally {
-    executing.value = false;
-  }
+async function openAI() {
+  aiOpen.value = true;
+  if (!aiResult.value) runAI();
 }
 
 async function runAI() {
@@ -169,7 +152,7 @@ async function runAI() {
 }
 
 watch(() => props.agentId, () => {
-  execResult.value = null;
+  aiResult.value = null;
   fetchAll();
 });
 
@@ -182,20 +165,8 @@ onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
-.exec-result {
-  margin-top: 12px;
-  background: #1e1e1e;
-  color: #d4d4d4;
-  padding: 12px;
-  border-radius: 6px;
-  font-family: monospace;
-  font-size: 12px;
-  max-height: 300px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-.exec-result.failed pre { color: #f48771; }
+.ai-entry { display: flex; align-items: center; gap: 16px; }
+.ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
 .ai-summary { font-size: 14px; line-height: 1.8; padding: 8px 0; }
 .ai-issue { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .issue-title { font-weight: 500; flex: 1; }
