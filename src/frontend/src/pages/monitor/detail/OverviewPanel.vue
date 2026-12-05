@@ -568,7 +568,7 @@ async function fetchAll() {
   try {
     const [io, tr, al, rules] = await Promise.all([
       getDiskIO(props.agentId).catch(() => null),
-      listTaskRecords(20),
+      listTaskRecords(20).catch(() => [] as any[]),
       listAgentAlerts(props.agentId).catch(() => [] as AlertItem[]),
       getAlertRules(props.agentId).catch(() => null),
     ]);
