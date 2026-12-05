@@ -407,6 +407,89 @@ static const char *ids_device_name(IdsDB *db, int vid, int did) {
     return NULL;
 }
 
+/* ---- PCI 设备 ---- */
+
+typedef struct {
+    char addr[24];        /* 0000:01:00.0 */
+    char vendor_id[8];    /* 8086（统一去 0x、小写） */
+    char device_id[8];
+    char class_id[12];    /* 原始类码，如 020000 */
+    char revision[8];
+    char driver[64];
+    char subsys_vid[8];   /* 板卡厂商标识 */
+    char subsys_did[8];
+    char vendor[96];      /* 以下为查名结果，后续填充 */
+    char device[128];
+    char cls[96];
+    char subsystem[128];
+} PCIDev;
+
+#define PCI_MAX 256
+
+/* sysfs 属性 "0x8086" 与裸 "8086" 统一：去前缀、转小写（与 ids 文件口径一致） */
+static void strip_hex(const char *in, char *out, size_t osz) {
+    out[0] = 0;
+    if (!in || !in[0]) return;
+    const char *p = in;
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
+    snprintf(out, osz, "%s", p);
+    for (char *q = out; *q; q++) *q = (char)tolower((unsigned char)*q);
+}
+
+static int pci_addr_cmp(const void *a, const void *b) {
+    return strcmp(((const PCIDev *)a)->addr, ((const PCIDev *)b)->addr);
+}
+
+/* 遍历 /sys/bus/pci/devices：每目录一个功能（domain:bus:dev.func）。
+ * 无 vendor 文件的条目跳过；最多 PCI_MAX 条防失控。 */
+static int scan_pci(PCIDev *out, int max) {
+    DIR *d = opendir("/sys/bus/pci/devices");
+    if (!d) return 0;
+    struct dirent *e;
+    int n = 0;
+    while ((e = readdir(d)) != NULL && n < max) {
+        if (e->d_name[0] == '.') continue;
+        char base[160], path[192];
+        snprintf(base, sizeof(base), "/sys/bus/pci/devices/%s", e->d_name);
+        char tmp[32] = "";
+        snprintf(path, sizeof(path), "%s/vendor", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        if (!tmp[0]) continue;
+        PCIDev *p = &out[n];
+        memset(p, 0, sizeof(*p));
+        snprintf(p->addr, sizeof(p->addr), "%s", e->d_name);
+        strip_hex(tmp, p->vendor_id, sizeof(p->vendor_id));
+        snprintf(path, sizeof(path), "%s/device", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        strip_hex(tmp, p->device_id, sizeof(p->device_id));
+        snprintf(path, sizeof(path), "%s/class", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        strip_hex(tmp, p->class_id, sizeof(p->class_id));
+        snprintf(path, sizeof(path), "%s/revision", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        strip_hex(tmp, p->revision, sizeof(p->revision));
+        snprintf(path, sizeof(path), "%s/subsystem_vendor", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        strip_hex(tmp, p->subsys_vid, sizeof(p->subsys_vid));
+        snprintf(path, sizeof(path), "%s/subsystem_device", base);
+        readFirstLine(path, tmp, sizeof(tmp));
+        strip_hex(tmp, p->subsys_did, sizeof(p->subsys_did));
+        /* driver 是符号链接，取末段 */
+        snprintf(path, sizeof(path), "%s/driver", base);
+        char link[512] = "";
+        ssize_t ln = readlink(path, link, sizeof(link) - 1);
+        if (ln > 0) {
+            link[ln] = 0;
+            char *slash = strrchr(link, '/');
+            snprintf(p->driver, sizeof(p->driver), "%s", slash ? slash + 1 : link);
+        }
+        n++;
+    }
+    closedir(d);
+    qsort(out, (size_t)n, sizeof(PCIDev), pci_addr_cmp);
+    return n;
+}
+
 char *ctc_hardware_json(void) {
     char model[256] = "", bios[128] = "", board[128] = "", virt[64] = "", machine_id[128] = "";
     int cores = 0, threads = 0;
