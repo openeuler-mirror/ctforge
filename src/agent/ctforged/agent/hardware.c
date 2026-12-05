@@ -612,6 +612,34 @@ static void resolve_pci_names(PCIDev *devs, int n) {
     }
 }
 
+/* PCI 数组序列化：malloc 返回（调用方 free）。
+ * 每条最坏 ~900B（转义后各名称字段），逐条 reserve 防越界；条目超限宁可截断。 */
+static char *pci_json_build(const PCIDev *devs, int n) {
+    size_t cap = 1024 + (size_t)n * 1024;
+    char *out = malloc(cap);
+    if (!out) return strdup("[]");
+    size_t k = 0;
+    k += snprintf(out + k, cap - k, "[");
+    for (int i = 0; i < n; i++) {
+        const PCIDev *p = &devs[i];
+        if (k + 900 > cap) break;
+        char *e_addr = hEsc(p->addr), *e_vid = hEsc(p->vendor_id), *e_did = hEsc(p->device_id);
+        char *e_v = hEsc(p->vendor), *e_d = hEsc(p->device), *e_c = hEsc(p->cls);
+        char *e_rev = hEsc(p->revision), *e_sub = hEsc(p->subsystem), *e_dr = hEsc(p->driver);
+        if (i > 0) k += snprintf(out + k, cap - k, ",");
+        k += snprintf(out + k, cap - k,
+            "{\"addr\":\"%s\",\"vendor_id\":\"%s\",\"device_id\":\"%s\","
+            "\"vendor\":\"%s\",\"device\":\"%s\",\"class\":\"%s\","
+            "\"revision\":\"%s\",\"subsystem\":\"%s\",\"driver\":\"%s\"}",
+            e_addr, e_vid, e_did, e_v, e_d, e_c, e_rev, e_sub, e_dr);
+        free(e_addr); free(e_vid); free(e_did);
+        free(e_v); free(e_d); free(e_c);
+        free(e_rev); free(e_sub); free(e_dr);
+    }
+    k += snprintf(out + k, cap - k, "]");
+    return out;
+}
+
 char *ctc_hardware_json(void) {
     char model[256] = "", bios[128] = "", board[128] = "", virt[64] = "", machine_id[128] = "";
     int cores = 0, threads = 0;
@@ -628,19 +656,32 @@ char *ctc_hardware_json(void) {
     char nics[4096];
     collectNetCards(nics, sizeof(nics));
 
+    /* PCI：设备结构 ~600B/条，256 条上限约 150KB，放堆上 */
+    PCIDev *pci_devs = malloc(sizeof(PCIDev) * PCI_MAX);
+    int n_pci = 0;
+    char *pci_arr = NULL;
+    if (pci_devs) {
+        n_pci = scan_pci(pci_devs, PCI_MAX);
+        resolve_pci_names(pci_devs, n_pci);
+        pci_arr = pci_json_build(pci_devs, n_pci);
+        free(pci_devs);
+    }
+    if (!pci_arr) pci_arr = strdup("[]");
+
     char *e_model = hEsc(model), *e_bios = hEsc(bios), *e_board = hEsc(board);
     char *e_virt = hEsc(virt), *e_mid = hEsc(machine_id);
 
-    size_t cap = strlen(disks) + strlen(nics) + 2048;
+    size_t cap = strlen(disks) + strlen(nics) + strlen(pci_arr) + 2048;
     char *out = malloc(cap);
     snprintf(out, cap,
         "{\"cpu_model\":\"%s\",\"cpu_cores\":%d,\"cpu_threads\":%d,\"cpu_mhz\":%.0f,"
         "\"mem_total_kb\":%llu,\"swap_total_kb\":%llu,"
-        "\"disks\":%s,\"net_cards\":%s,"
+        "\"disks\":%s,\"net_cards\":%s,\"pci\":%s,"
         "\"virtualization\":\"%s\",\"bios_vendor\":\"%s\",\"board_name\":\"%s\",\"machine_id\":\"%s\"}",
         e_model, cores, threads, mhz, (unsigned long long)mem, (unsigned long long)swap,
-        disks, nics, e_virt, e_bios, e_board, e_mid);
+        disks, nics, pci_arr, e_virt, e_bios, e_board, e_mid);
 
+    free(pci_arr);
     free(e_model); free(e_bios); free(e_board); free(e_virt); free(e_mid);
     return out;
 }
