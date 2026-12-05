@@ -8,8 +8,10 @@
  * 间隔内的新行 + 首扫基线去重）。
  *
  * 增量语义：last_ts = 已处理到的最新行时刻，只处理 ts > last_ts 的行
- * （同秒多行也逐行处理——爆破场景同一秒多行失败很常见）；首扫只建
- * 基线不上报（避免把日志里已有的历史行当成新事件）。日志轮转/时间
+ * （同秒多行也逐行处理——爆破场景同一秒多行失败很常见）。基线以
+ * boot_ts（进程启动时刻）为界：开机历史行（ts <= boot_ts）只推进水位
+ * 不上报（避免重启风暴），启动后的实时行照常上报——即便落在首扫里
+ * （静默主机首扫后的第一批实时事件不再被整体吞掉）。日志轮转/时间
  * 回跳由 last_ts 单调推进天然规避（旧窗口行 ts <= last_ts 全部跳过）。
  *
  * 历史上的 net_spike / ssh_brute 本地阈值检查已移除：服务端有 1s 指标
@@ -35,6 +37,7 @@
 void ctc_anomaly_init(ctc_anomaly *st) {
     memset(st, 0, sizeof(*st));
     st->has_journal = -1;
+    st->boot_ts = time(NULL); /* 启动锚点：晚于它才是实时事件 */
 }
 
 /* 发一条 anomaly 上报（detail 转义引号/反斜杠/换行） */
@@ -174,12 +177,16 @@ void ctc_anomaly_check(int fd, ctc_anomaly *st) {
                       strstr(msg, "Invalid user") != NULL;
         if (!is_login && !is_fail) continue;
 
+        /* 基线边界（仅首扫判定）：启动前的开机历史行与时钟异常行
+         * （回拨矫正下的未来旧戳）只推进水位不上报；启动后的实时行
+         * 照常上报——静默主机的第一批实时事件不再被首扫整体吞掉。 */
+        int hist = first ? (ts <= st->boot_ts || ts > now + 2) : 0;
         char user[64] = {0}, ip[SSH_IP_MAX] = {0};
         if (parse_login_line(msg, user, sizeof(user), ip, sizeof(ip)) != 0) {
-            if (is_fail && !first) new_fails++; /* 解析不出细节也计数 */
+            if (is_fail && !hist) new_fails++; /* 解析不出细节也计数 */
             continue;
         }
-        if (first) continue; /* 首扫只建基线 */
+        if (hist) continue; /* 开机历史/时钟异常行：建基线不报 */
 
         if (is_login) {
             if (sent_logins < SSH_MAX_LOGINS) {
@@ -204,7 +211,7 @@ void ctc_anomaly_check(int fd, ctc_anomaly *st) {
     st->last_ts = max_ts; /* 单调推进（未识别行也推进，防窗口无限回扫） */
 
     /* 失败聚合上报：count + 来源 IP 样本（逗号拼接，JSON 里 ips 字段） */
-    if (!first && new_fails > 0) {
+    if (new_fails > 0) {
         char ipcsv[256] = {0};
         size_t off = 0;
         for (int i = 0; i < n_ips && off + SSH_IP_MAX < sizeof(ipcsv); i++) {

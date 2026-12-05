@@ -150,10 +150,13 @@ typedef struct {
 
 /* 异常检测状态：SSH 登录事件流（服务端滑动窗口聚合的数据源）。
  * last_ts = 已处理到的最新日志行时刻：增量扫描只处理 ts > last_ts 的
- * 行（同秒多行也逐行处理，爆破场景不漏报）。0 = 首扫（只建基线不报）。 */
+ * 行（同秒多行也逐行处理，爆破场景不漏报）。boot_ts = 进程启动时刻：
+ * 首扫的基线界——开机历史行（ts <= boot_ts）不上报（防重启风暴），
+ * 启动后的实时行（含静默主机首扫后的第一批）照常上报。 */
 typedef struct {
     time_t last_ts;      /* 已处理到的日志行时刻（秒） */
     time_t last_report;  /* 扫描节流（~15s 一轮） */
+    time_t boot_ts;      /* 进程启动时刻：首扫的基线界（秒） */
     int    has_journal;  /* journalctl 可用性缓存（-1 未知） */
 } ctc_anomaly;
 
