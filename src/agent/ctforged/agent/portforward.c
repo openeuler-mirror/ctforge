@@ -327,6 +327,40 @@ char *ctc_upgrade_json(const char *url, const char *want_sha256, const char *ver
         }
     }
 
+    /* version 转义后才能拼进应答帧：version 出自请求载荷，服务端对自定义
+     * 值零校验（仅空值补默认）原样转发，agent 侧 ctc_json_get_string 又会把
+     * \n/\t/\r 还原成裸字节——原样 %s 拼进 JSON 会让帧破损（引号/反斜杠/
+     * 控制字符三族），而服务端解码升级应答时丢弃错误（_ = DecodePayload），
+     * 零值结果被当成 ok:false 上报、审计记失败：升级实际成功，操作员却看到
+     * 假失败。与身份帧同一破帧族（见 agent.c reg_esc / binding.c hs_esc），
+     * 此处按同规则转义。ver 缓冲 64 字节，转义最坏 6 字节/字符，384 足够。 */
+    char ever[384];
+    {
+        const char *v = version ? version : "";
+        size_t en = 0;
+        for (const char *p = v; *p && en + 7 < sizeof(ever); p++) {
+            unsigned char c = (unsigned char)*p;
+            if (c == '"' || c == '\\') {
+                ever[en++] = '\\';
+                ever[en++] = (char)c;
+            } else if (c == '\n') {
+                ever[en++] = '\\';
+                ever[en++] = 'n';
+            } else if (c == '\t') {
+                ever[en++] = '\\';
+                ever[en++] = 't';
+            } else if (c == '\r') {
+                ever[en++] = '\\';
+                ever[en++] = 'r';
+            } else if (c < 0x20) {
+                en += (size_t)snprintf(ever + en, sizeof(ever) - en, "\\u%04x", (unsigned)c);
+            } else {
+                ever[en++] = *p;
+            }
+        }
+        ever[en] = 0;
+    }
+
     char tmp[] = "/tmp/ctforge-agent-upgrade.XXXXXX";
     int fd = mkstemp(tmp);
     if (fd < 0) {
@@ -338,7 +372,7 @@ char *ctc_upgrade_json(const char *url, const char *want_sha256, const char *ver
     if (download_file(url, tmp) < 0) {
         unlink(tmp);
         snprintf(out, sizeof(out), "{\"ok\":false,\"message\":\"download failed\",\"version\":\"%s\"}",
-                 version ? version : "");
+                 ever);
         return strdup(out);
     }
 
@@ -350,7 +384,7 @@ char *ctc_upgrade_json(const char *url, const char *want_sha256, const char *ver
             unlink(tmp);
             snprintf(out, sizeof(out),
                 "{\"ok\":false,\"message\":\"sha256 mismatch\",\"version\":\"%s\"}",
-                version ? version : "");
+                ever);
             return strdup(out);
         }
         free(got);
@@ -366,7 +400,7 @@ char *ctc_upgrade_json(const char *url, const char *want_sha256, const char *ver
             unlink(tmp);
             snprintf(out, sizeof(out),
                 "{\"ok\":false,\"message\":\"downloaded file is not a valid ELF binary\",\"version\":\"%s\"}",
-                version ? version : "");
+                ever);
             return strdup(out);
         }
     }
@@ -397,13 +431,13 @@ char *ctc_upgrade_json(const char *url, const char *want_sha256, const char *ver
     if (rc != 0) {
         unlink(stage);
         snprintf(out, sizeof(out), "{\"ok\":false,\"message\":\"install failed\",\"version\":\"%s\"}",
-                 version ? version : "");
+                 ever);
         return strdup(out);
     }
 
     snprintf(out, sizeof(out),
         "{\"ok\":true,\"message\":\"upgraded, restarting service\",\"version\":\"%s\"}",
-        version ? version : "");
+        ever);
 
     /* 异步重启：先回包再重启，避免连接被立刻切断。
      * 合体形态下本进程即 ctforged，systemd-run 脱离 cgroup 防止自杀 */
