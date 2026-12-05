@@ -37,11 +37,13 @@
     <!-- 功能视图：页内切换，返回不跳转 -->
     <template v-else>
       <div class="view-head">
-        <t-button variant="text" theme="primary" @click="goHome">
+        <t-button class="view-back" variant="text" theme="primary" @click="goHome">
           <template #icon><t-icon name="chevron-left" /></template>
           返回主机详情
         </t-button>
+        <span class="view-divider"></span>
         <span class="view-title">{{ viewTitle }}</span>
+        <!-- 机器上下文（备注名 + 状态）推到最右：不再挤在返回/标题旁边 -->
         <span class="view-agent">{{ agent?.remark || agent?.hostname || query.hostname || shortId(query.agent) }}</span>
         <t-tag v-if="agent" :theme="agent.online ? 'success' : 'default'" variant="light" size="small">
           {{ agent.online ? '在线' : '离线' }}
@@ -352,15 +354,30 @@ useAutoRefresh(fetchAgent, 15);
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
   padding: 6px 0 12px;
   border-bottom: 1px solid var(--td-component-stroke);
+}
+/* 返回链接：去内边距与内容左缘对齐（与首页 back-row 同一视觉语言） */
+.view-back {
+  flex: none;
+  padding-left: 0;
+}
+/* 返回与标题间的显式分隔：导航归导航、内容归内容 */
+.view-divider {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  background: var(--td-component-stroke);
 }
 .view-title {
   font-size: 15px;
   font-weight: 600;
   color: var(--td-text-color-primary);
 }
+/* 机器上下文推到最右（与状态标签自然成组） */
 .view-agent {
+  margin-left: auto;
   font-size: 12px;
   color: var(--td-text-color-secondary);
 }
