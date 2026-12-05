@@ -490,6 +490,128 @@ static int scan_pci(PCIDev *out, int max) {
     return n;
 }
 
+/* subsystem 板卡名：定位 device 块后扫双缩进行（"\t\tVVVV DDDD  Name"），
+ * 前缀 13 字节；子设备块内多条 subsystem 逐条比对。 */
+static const char *ids_subsys_name(IdsDB *db, int vid, int did, int svid, int sdid) {
+    if (!db || db->state != 1) return NULL;
+    int idx = -1;
+    for (int i = 0; i < db->nv; i++)
+        if (db->vid[i] == vid) { idx = i; break; }
+    if (idx < 0) return NULL;
+    const char *end = db->buf + db->len;
+    const char *p = db->buf + db->voff[idx] + strlen(db->buf + db->voff[idx]) + 1;
+    int in_dev = 0;
+    while (p < end && p[0] == '\t') {
+        if (p[1] == '\t') {
+            if (in_dev
+                && isxdigit((unsigned char)p[2]) && isxdigit((unsigned char)p[3])
+                && isxdigit((unsigned char)p[4]) && isxdigit((unsigned char)p[5])
+                && p[6] == ' '
+                && isxdigit((unsigned char)p[7]) && isxdigit((unsigned char)p[8])
+                && isxdigit((unsigned char)p[9]) && isxdigit((unsigned char)p[10])
+                && p[11] == ' ' && p[12] == ' ') {
+                char hv[5] = { p[2], p[3], p[4], p[5], 0 };
+                char hd[5] = { p[7], p[8], p[9], p[10], 0 };
+                if ((int)strtol(hv, NULL, 16) == svid && (int)strtol(hd, NULL, 16) == sdid)
+                    return p + 13;
+            }
+            p += strlen(p) + 1;
+            continue;
+        }
+        in_dev = 0;
+        if (isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])
+            && isxdigit((unsigned char)p[3]) && isxdigit((unsigned char)p[4])
+            && p[5] == ' ' && p[6] == ' ') {
+            char hex[5] = { p[1], p[2], p[3], p[4], 0 };
+            if ((int)strtol(hex, NULL, 16) == did) in_dev = 1;
+        }
+        p += strlen(p) + 1;
+    }
+    return NULL;
+}
+
+/* ---- PCI 类名索引（pci.ids 顶部类区块：类级行 + 缩进子类行） ---- */
+
+typedef struct { int cls, sub; const char *name; } IdsClass;
+static IdsClass g_pci_classes[1024];
+static int g_n_pci_classes;
+static int g_classes_state; /* 0 未尝试 1 可用 -1 不可用 */
+
+static void ids_load_classes(IdsDB *db) {
+    if (g_classes_state) return;
+    g_classes_state = -1;
+    if (!ids_load_once(db, PCI_IDS_PATHS) || db->state != 1) return;
+    const char *end = db->buf + db->len;
+    const char *p = db->buf;
+    int cur_cls = -1;
+    while (p < end) {
+        if (p[0] == 'C' && p[1] == ' ') {
+            cur_cls = -1;
+            if (isxdigit((unsigned char)p[2]) && isxdigit((unsigned char)p[3])
+                && p[4] == ' ' && p[5] == ' '
+                && g_n_pci_classes < (int)(sizeof(g_pci_classes) / sizeof(g_pci_classes[0]))) {
+                char hx[3] = { p[2], p[3], 0 };
+                cur_cls = (int)strtol(hx, NULL, 16);
+                g_pci_classes[g_n_pci_classes].cls = cur_cls;
+                g_pci_classes[g_n_pci_classes].sub = -1; /* 类级回退名 */
+                g_pci_classes[g_n_pci_classes].name = p + 6;
+                g_n_pci_classes++;
+            }
+        } else if (p[0] == '\t' && p[1] != '\t' && cur_cls >= 0
+                   && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])
+                   && p[3] == ' ' && p[4] == ' '
+                   && g_n_pci_classes < (int)(sizeof(g_pci_classes) / sizeof(g_pci_classes[0]))) {
+            char sx[3] = { p[1], p[2], 0 };
+            g_pci_classes[g_n_pci_classes].cls = cur_cls;
+            g_pci_classes[g_n_pci_classes].sub = (int)strtol(sx, NULL, 16);
+            g_pci_classes[g_n_pci_classes].name = p + 5;
+            g_n_pci_classes++;
+        }
+        p += strlen(p) + 1;
+    }
+    g_classes_state = 1;
+}
+
+/* 类名：先精确子类（如 "Ethernet controller"），缺省回退类级名 */
+static const char *ids_class_name(int cls, int sub) {
+    ids_load_classes(&g_pci_ids);
+    if (g_classes_state != 1) return NULL;
+    for (int i = 0; i < g_n_pci_classes; i++)
+        if (g_pci_classes[i].cls == cls && g_pci_classes[i].sub == sub)
+            return g_pci_classes[i].name;
+    for (int i = 0; i < g_n_pci_classes; i++)
+        if (g_pci_classes[i].cls == cls && g_pci_classes[i].sub == -1)
+            return g_pci_classes[i].name;
+    return NULL;
+}
+
+/* 把 ids 查名结果回填到扫描出的设备数组（数据库缺失时字段留空） */
+static void resolve_pci_names(PCIDev *devs, int n) {
+    if (!ids_load_once(&g_pci_ids, PCI_IDS_PATHS)) return;
+    for (int i = 0; i < n; i++) {
+        PCIDev *p = &devs[i];
+        int vid = (int)strtol(p->vendor_id, NULL, 16);
+        int did = (int)strtol(p->device_id, NULL, 16);
+        const char *v = ids_vendor_name(&g_pci_ids, vid);
+        if (v) snprintf(p->vendor, sizeof(p->vendor), "%s", v);
+        const char *d = ids_device_name(&g_pci_ids, vid, did);
+        if (d) snprintf(p->device, sizeof(p->device), "%s", d);
+        /* class_id 形如 "020000"：前 2 位类、中 2 位子类 */
+        if (strlen(p->class_id) >= 4) {
+            char hx[3] = { p->class_id[0], p->class_id[1], 0 };
+            char sx[3] = { p->class_id[2], p->class_id[3], 0 };
+            const char *c = ids_class_name((int)strtol(hx, NULL, 16), (int)strtol(sx, NULL, 16));
+            if (c) snprintf(p->cls, sizeof(p->cls), "%s", c);
+        }
+        if (p->subsys_vid[0] && p->subsys_did[0]) {
+            int sv = (int)strtol(p->subsys_vid, NULL, 16);
+            int sd = (int)strtol(p->subsys_did, NULL, 16);
+            const char *s = ids_subsys_name(&g_pci_ids, vid, did, sv, sd);
+            if (s) snprintf(p->subsystem, sizeof(p->subsystem), "%s", s);
+        }
+    }
+}
+
 char *ctc_hardware_json(void) {
     char model[256] = "", bios[128] = "", board[128] = "", virt[64] = "", machine_id[128] = "";
     int cores = 0, threads = 0;
