@@ -212,8 +212,10 @@ import { getHardware, type Agent, type Hardware, type PCIDevice } from '@/api/ag
 import { useAutoRefresh } from '@/hooks';
 
 /**
- * 单机硬件信息面板：CPU/内存/平台卡片 + 磁盘 + 网卡。
- * 集成于主机详情页「硬件信息」页签；主机选择与头部信息由详情页承担。
+ * 单机硬件信息面板：CPU/内存/平台卡片 + 磁盘 + 网卡 + PCI/USB 总线清单。
+ * 总线数据 agent 在线实时采集（hwdata 解析名称），过旧 agent 上报 null
+ * → 前端明示需升级；集成于主机详情页「硬件信息」页签。
+ * 主机选择与头部信息由详情页承担；数据 60s 低频轮询刷新。
  */
 const props = defineProps<{
   agentId: string;
