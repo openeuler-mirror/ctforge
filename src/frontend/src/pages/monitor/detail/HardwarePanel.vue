@@ -79,6 +79,7 @@
             <t-icon name="server" />
             <span>PCI 设备（{{ pciCountLabel }}）</span>
             <t-tag v-if="pciStats" variant="outline" size="small" theme="primary">{{ pciStats }}</t-tag>
+            <t-tag v-if="pciMissingCount" theme="danger" variant="light" size="small">{{ pciMissingCount }} 未绑定驱动</t-tag>
           </t-space>
         </template>
         <template #actions>
@@ -112,6 +113,7 @@
           </template>
           <template #driver="{ row }">
             <t-tag v-if="row.driver" variant="outline" size="small">{{ row.driver }}</t-tag>
+            <t-tag v-else-if="pciDriverMissing(row)" theme="danger" variant="light" size="small">未绑定</t-tag>
             <span v-else class="dim">无驱动</span>
           </template>
           <template #subsystem="{ row }">
@@ -225,6 +227,14 @@ function pciBareId(row: PCIDevice): string {
   return `${row.vendor_id}:${row.device_id}`;
 }
 
+/** 无驱动且属功能类（非桥/非未分类）→ 视为缺驱动：网络/存储等控制器未绑定驱动多为故障态 */
+const PCI_FUNC_CLASS_PREFIXES = ['Ethernet', 'Network', 'SATA', 'IDE', 'NVMe', 'Serial bus', 'USB controller', 'Display', 'VGA', '3D', 'Audio', 'Multimedia'];
+function pciDriverMissing(row: PCIDevice): boolean {
+  if (row.driver) return false;
+  const c = row.class || '';
+  return PCI_FUNC_CLASS_PREFIXES.some((p) => c.startsWith(p));
+}
+
 /* PCI 实时过滤：地址/厂商/设备/板卡/驱动/裸 ID 全字段匹配（大小写不敏感） */
 const pciKeyword = ref('');
 const pciRows = computed(() => {
@@ -241,6 +251,12 @@ const pciCountLabel = computed(() => {
   const all = hw.value?.pci?.length || 0;
   const shown = pciRows.value.length;
   return all === shown ? `${all}` : `${shown}/${all}`;
+});
+/** 功能类设备缺驱动计数（同 pciDriverMissing 口径） */
+const pciMissingCount = computed(() => {
+  const list = hw.value?.pci;
+  if (!list) return 0;
+  return list.filter((p) => pciDriverMissing(p)).length;
 });
 const usbColumns: PrimaryTableCol[] = [
   { colKey: 'busdev', title: '总线', width: 80 },
