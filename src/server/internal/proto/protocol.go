@@ -699,6 +699,10 @@ type HardwareResult struct {
 	SwapTotalKB    uint64        `json:"swap_total_kb"`
 	Disks          []DiskInfo    `json:"disks"`
 	NetCards       []NetCardInfo `json:"net_cards"`
+	// PCI/USB 不用 omitempty：老 agent 上报里没有这两个字段，解码为 nil，
+	// 服务端原样输出 null——前端以 null=需升级、[]=已采集但无设备 区分。
+	PCIDevs []PCIItem `json:"pci"`
+	USBDevs []USBItem `json:"usb"`
 	Virtualization string        `json:"virtualization,omitempty"`
 	MachineID      string        `json:"machine_id,omitempty"`
 	BIOSVendor     string        `json:"bios_vendor,omitempty"`
@@ -719,6 +723,34 @@ type NetCardInfo struct {
 	MAC    string `json:"mac"`
 	Speed  string `json:"speed,omitempty"`
 	Driver string `json:"driver,omitempty"`
+}
+
+// PCIItem 单个 PCI 功能（domain:bus:dev.func）。
+// 名称字段来自 agent 侧 hwdata 解析，数据库缺失时为空、由前端回显裸 ID。
+type PCIItem struct {
+	Addr      string `json:"addr"`
+	VendorID  string `json:"vendor_id"`
+	DeviceID  string `json:"device_id"`
+	Vendor    string `json:"vendor,omitempty"`
+	Device    string `json:"device,omitempty"`
+	Class     string `json:"class,omitempty"`
+	Revision  string `json:"revision,omitempty"`
+	Subsystem string `json:"subsystem,omitempty"`
+	Driver    string `json:"driver,omitempty"`
+}
+
+// USBItem 单个 USB 物理设备（根 hub 已在 PCI 侧体现，agent 跳过）。
+// Vendor/Product 优先取内核读好的字符串描述符，缺失时由 usb.ids 兜底。
+type USBItem struct {
+	Bus       int    `json:"bus"`
+	Dev       int    `json:"dev"`
+	VendorID  string `json:"vendor_id"`
+	ProductID string `json:"product_id"`
+	Vendor    string `json:"vendor,omitempty"`
+	Product   string `json:"product,omitempty"`
+	Serial    string `json:"serial,omitempty"`
+	Class     string `json:"class,omitempty"`
+	Speed     string `json:"speed,omitempty"`
 }
 
 // ---- 磁盘 IO ----
