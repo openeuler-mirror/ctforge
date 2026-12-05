@@ -930,10 +930,40 @@ func (s *Store) AddAlert(al *Alert) bool {
 		}
 	}
 	a.Alerts = append(a.Alerts, al)
-	if len(a.Alerts) > 50 {
-		a.Alerts = a.Alerts[len(a.Alerts)-50:]
-	}
+	trimAlertsLocked(a)
 	return true
+}
+
+// maxAgentAlerts 每台主机的告警环上限（展示窗口，含已解决历史）。
+const maxAgentAlerts = 50
+
+// trimAlertsLocked 告警环裁剪（调用方须持 agentsMu）。事件型告警逐次
+// 生成（ssh_login 每次登录一条），若按「盲切尾部」裁剪，单 kind 洪泛
+// （脚本化登录的主机开启逐次通知）会逐出其他 kind 的全部条目：面板按
+// kind 前缀过滤（net_* / ssh_*），受挤 kind 的历史假性清空，活动告警
+// 的可见性一并丢失。改为逐出「持有条目最多的 kind」的最旧一条：洪泛
+// kind 只让位自己的槽位，任何 kind 的最新条目都不会被别的 kind 洪泛
+// 挤出；单 kind 时退化为旧的逐条淘汰语义。恢复态可能带出超上限的旧
+// 环（旧版本数据），循环一次收敛到位。
+func trimAlertsLocked(a *Agent) {
+	for len(a.Alerts) > maxAgentAlerts {
+		count := map[string]int{}
+		for _, e := range a.Alerts {
+			count[e.Kind]++
+		}
+		maxKind, maxN := "", -1
+		for k, n := range count {
+			if n > maxN {
+				maxKind, maxN = k, n
+			}
+		}
+		for i, e := range a.Alerts {
+			if e.Kind == maxKind {
+				a.Alerts = append(a.Alerts[:i], a.Alerts[i+1:]...)
+				break
+			}
+		}
+	}
 }
 
 // IsEventAlert 事件型告警：不按 kind 合并（每次触发都是独立条目），
