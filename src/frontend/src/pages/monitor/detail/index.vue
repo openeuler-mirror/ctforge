@@ -51,7 +51,7 @@
       </div>
 
       <div class="view-body">
-        <OverviewPanel v-if="view === 'overview'" :agent-id="query.agent" :meta="agent" />
+        <OverviewPanel v-if="view === 'overview'" :agent-id="query.agent" :meta="agent" @view="switchView" />
         <MonitorPanel v-else-if="view === 'monitor'" :agent-id="query.agent" :meta="agent" />
         <TrafficAlertPanel v-else-if="view === 'alert-traffic'" :agent-id="query.agent" :meta="agent" />
         <SSHAlertPanel v-else-if="view === 'alert-ssh'" :agent-id="query.agent" />
@@ -249,8 +249,13 @@ const viewTitle = computed(() => {
 });
 
 function enterView(f: FuncItem) {
-  view.value = f.value;
-  router.replace({ query: { ...route.query, view: f.value, tab: undefined } });
+  switchView(f.value);
+}
+
+/** 页内视图切换（hub 卡片与总览面板跳转共用） */
+function switchView(v: string) {
+  view.value = v;
+  router.replace({ query: { ...route.query, view: v, tab: undefined } });
 }
 
 function goHome() {
