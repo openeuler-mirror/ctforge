@@ -165,7 +165,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'overview', label: '总览', desc: '资源状态、系统信息、告警动态、SSH 安全、AI 分析', icon: 'dashboard' },
       { value: 'monitor', label: '监控', desc: 'CPU/内存/磁盘/负载曲线与日志', icon: 'chart-bar' },
       { value: 'tsdb', label: '时序图表', desc: 'Grafana 全量指标：30 天回溯、任意区间', icon: 'chart-line' },
-      { value: 'hardware', label: '硬件信息', desc: 'CPU/内存/平台/磁盘/网卡', icon: 'cpu' },
+      { value: 'hardware', label: '硬件信息', desc: 'CPU/内存/磁盘/网卡/PCI/USB', icon: 'cpu' },
       { value: 'disks', label: '磁盘监控', desc: '磁盘清单与 SMART 健康状态', icon: 'hard-drive' },
       { value: 'network', label: '网络监控', desc: '速率、接口、TCP 状态、TOP 远端', icon: 'internet' },
       { value: 'cmdb', label: '资产信息(CMDB)', desc: '所属部门/组织/架构/项目登记', icon: 'server' },
