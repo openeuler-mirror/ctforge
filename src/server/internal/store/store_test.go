@@ -484,3 +484,101 @@ func TestCloneAgentLastMetricConcurrentReads(t *testing.T) {
 	}
 	<-done
 }
+
+// TestAddAlertEventFloodKeepsOtherKinds 事件型告警逐次生成（ssh_login
+// 每次登录一条，不按 kind 合并）。混合环若按「盲切尾部」裁剪，单 kind
+// 洪泛（如脚本化登录的主机开启逐次通知）会逐出其他 kind 的全部条目：
+// 面板按 kind 前缀过滤（net_* / ssh_*），受挤 kind 的历史假性清空，
+// 活动告警的可见性一并丢失。裁剪必须逐出「持有条目最多的 kind」的
+// 最旧一条——洪泛 kind 只让位自己的槽位。
+func TestAddAlertEventFloodKeepsOtherKinds(t *testing.T) {
+	st := New(t.TempDir())
+	st.Register(&Agent{AgentID: "af1", Name: "af1", Hostname: "af1", IP: "127.0.0.1", OS: "linux", Arch: "amd64"})
+
+	// net_spike 告警先在环内：一条已解决历史 + 一条活动
+	st.AddAlert(&Alert{AgentID: "af1", ID: "n-old", Kind: "net_spike", Level: "warning", CreatedAt: 1000, Resolved: true})
+	st.AddAlert(&Alert{AgentID: "af1", ID: "n-new", Kind: "net_spike", Level: "warning", CreatedAt: 1100})
+
+	// ssh_login 事件洪泛：60 次逐条事件
+	for i := 0; i < 60; i++ {
+		st.AddAlert(&Alert{AgentID: "af1", ID: fmt.Sprintf("e%02d", i), Kind: "ssh_login", Level: "info", CreatedAt: int64(2000 + i)})
+	}
+
+	a, _ := st.GetAgent("af1")
+	got := map[string]int{}
+	newestNet := false
+	for _, al := range a.Alerts {
+		got[al.Kind]++
+		if al.ID == "n-new" {
+			newestNet = true
+		}
+	}
+	if got["net_spike"] != 2 {
+		t.Fatalf("洪泛把 net_spike 历史逐出告警环：got %v", got)
+	}
+	if !newestNet {
+		t.Fatal("洪泛把 net_spike 的活动条目逐出：面板可见性丢失")
+	}
+	if len(a.Alerts) != 50 {
+		t.Fatalf("环仍应收敛到上限 50：len=%d", len(a.Alerts))
+	}
+}
+
+// TestAddAlertSingleKindStillTrims 单 kind 洪泛仍裁到上限且保留最新
+// （多数让位裁剪对单 kind 退化为旧的逐条淘汰语义）。
+func TestAddAlertSingleKindStillTrims(t *testing.T) {
+	st := New(t.TempDir())
+	st.Register(&Agent{AgentID: "af2", Name: "af2", Hostname: "af2", IP: "127.0.0.1", OS: "linux", Arch: "amd64"})
+	for i := 0; i < 60; i++ {
+		st.AddAlert(&Alert{AgentID: "af2", ID: fmt.Sprintf("e%02d", i), Kind: "ssh_login", Level: "info", CreatedAt: int64(i)})
+	}
+	a, _ := st.GetAgent("af2")
+	if len(a.Alerts) != 50 {
+		t.Fatalf("单 kind 洪泛应收敛到 50：len=%d", len(a.Alerts))
+	}
+	oldest, newest := true, false
+	for _, al := range a.Alerts {
+		if al.ID == "e00" {
+			oldest = false
+		}
+		if al.ID == "e59" {
+			newest = true
+		}
+	}
+	if !newest {
+		t.Fatal("最新条目必须保留")
+	}
+	if !oldest {
+		t.Fatal("最旧条目应被淘汰")
+	}
+}
+
+// TestAddAlertTrimsOversizedRestoredRing 恢复态可能带出超过上限的旧环
+// （旧版本数据/手工编辑）：下一次 AddAlert 必须一次收敛，且新到的
+// 少数 kind 不得在收敛中丢失。
+func TestAddAlertTrimsOversizedRestoredRing(t *testing.T) {
+	st := New(t.TempDir())
+	st.Register(&Agent{AgentID: "af3", Name: "af3", Hostname: "af3", IP: "127.0.0.1", OS: "linux", Arch: "amd64"})
+	st.agentsMu.Lock()
+	seed := make([]*Alert, 60)
+	for i := range seed {
+		seed[i] = &Alert{AgentID: "af3", ID: fmt.Sprintf("s%02d", i), Kind: "ssh_login", Level: "info", CreatedAt: int64(i)}
+	}
+	st.agents["af3"].Alerts = seed
+	st.agentsMu.Unlock()
+
+	st.AddAlert(&Alert{AgentID: "af3", ID: "cpu1", Kind: "high_cpu", Level: "critical", CreatedAt: 9999})
+	a, _ := st.GetAgent("af3")
+	if len(a.Alerts) > 50 {
+		t.Fatalf("恢复态超长环未收敛：len=%d", len(a.Alerts))
+	}
+	foundCPU := false
+	for _, al := range a.Alerts {
+		if al.ID == "cpu1" {
+			foundCPU = true
+		}
+	}
+	if !foundCPU {
+		t.Fatal("收敛中把新到的少数 kind 逐出")
+	}
+}
