@@ -18,7 +18,7 @@ static int safe_path(const char *path, char *out, size_t outlen) {
     if (!path || !*path) return -1;
     char buf[1024];
     if (path[0] != '/') snprintf(buf, sizeof(buf), "/%s", path);
-    else strncpy(buf, path, sizeof(buf) - 1);
+    else { strncpy(buf, path, sizeof(buf) - 1); buf[sizeof(buf) - 1] = 0; }
     /* 不允许 ".." 段 */
     char tmp[1024];
     strncpy(tmp, buf, sizeof(tmp) - 1); tmp[sizeof(tmp) - 1] = 0;
@@ -38,6 +38,26 @@ static const char *mode_str(mode_t m, char *buf) {
     return buf;
 }
 
+/* JSON 字符串转义：引号/反斜杠/换行/制表/回车用命名转义，其余
+ * <0x20 控制字符输出 \u00xx——Linux 文件名里除 '/' 与 NUL 外什么都
+ * 合法，原样拼进帧会让 JSON 破损（与 binding.c hs_esc 同族同口径）。
+ * outsz 最坏按每字符 6 字节（\u00xx）预留。 */
+static size_t esc_json(const char *in, char *out, size_t outsz) {
+    if (!in) in = "";
+    size_t n = 0;
+    for (const char *p = in; *p && n + 7 < outsz; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '"' || c == '\\') { out[n++] = '\\'; out[n++] = (char)c; }
+        else if (c == '\n') { out[n++] = '\\'; out[n++] = 'n'; }
+        else if (c == '\t') { out[n++] = '\\'; out[n++] = 't'; }
+        else if (c == '\r') { out[n++] = '\\'; out[n++] = 'r'; }
+        else if (c < 0x20) { n += (size_t)sprintf(out + n, "\\u%04x", (unsigned)c); }
+        else out[n++] = *p;
+    }
+    out[n] = 0;
+    return n;
+}
+
 /* file_list -> {"path":"...","files":[{...}]} */
 char *ctc_file_list_json(const char *path) {
     char sp[1024];
@@ -50,31 +70,48 @@ char *ctc_file_list_json(const char *path) {
     }
     size_t cap = 4096, n = 0;
     char *out = malloc(cap);
-    n += snprintf(out + n, cap - n, "{\"path\":\"%s\",\"files\":[", sp);
+    if (!out) { closedir(d); return strdup("{\"error\":\"oom\"}"); }
+    /* 顶层 path 与条目 path 共用转义结果：转义按字符进行，
+     * esc(sp+"/"+name) == esc(sp) + "/" + esc(name)。 */
+    const char *sep = sp[strlen(sp) - 1] == '/' ? "" : "/";
+    char esc_sp[6 * 1024 + 8];
+    size_t elen = esc_json(sp, esc_sp, sizeof(esc_sp));
+    /* 头部就要按转义后长度预留：控制字符密集路径转义后可远超初始
+     * cap，否则 snprintf 截断后 n 按期望长度推进会越过缓冲区。 */
+    while (elen + 192 + 8 > cap) {
+        cap *= 2;
+        char *grown = realloc(out, cap);
+        if (!grown) { free(out); closedir(d); return strdup("{\"error\":\"oom\"}"); }
+        out = grown;
+    }
+    n += (size_t)snprintf(out + n, cap - n, "{\"path\":\"%s\",\"files\":[", esc_sp);
     struct dirent *e;
     int first = 1;
     while ((e = readdir(d)) != NULL) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        char full[1200];
-        snprintf(full, sizeof(full), "%s%s%s", sp, sp[strlen(sp)-1] == '/' ? "" : "/", e->d_name);
+        char full[1300];
+        snprintf(full, sizeof(full), "%s%s%s", sp, sep, e->d_name);
         struct stat st;
         if (lstat(full, &st) < 0) continue;
         char mode[11]; mode_str(st.st_mode, mode);
-        /* 转义文件名中的引号 */
-        char esc[512]; size_t j = 0;
-        for (const char *p = e->d_name; *p && j + 2 < sizeof(esc); p++) {
-            if (*p == '"' || *p == '\\') esc[j++] = '\\';
-            esc[j++] = *p;
+        /* 转义文件名：name 与 path 两个字段都要，缺一即破帧 */
+        char esc_name[1536];
+        size_t nl = esc_json(e->d_name, esc_name, sizeof(esc_name));
+        /* 条目最坏尺寸：path 字段(esc_sp+/+esc_name) + name 字段 + 定长结构 */
+        size_t need = elen + strlen(sep) + nl + nl + 160;
+        while (n + need + 8 > cap) {
+            cap *= 2;
+            char *grown = realloc(out, cap);
+            if (!grown) { free(out); closedir(d); return strdup("{\"error\":\"oom\"}"); }
+            out = grown;
         }
-        esc[j] = 0;
-        char item[1024];
-        int ilen = snprintf(item, sizeof(item),
-            "%s{\"name\":\"%s\",\"path\":\"%s\",\"is_dir\":%s,\"size\":%lld,\"mode\":\"%s\",\"mod_time\":%lld}",
-            first ? "" : ",", esc, full,
+        int w = snprintf(out + n, cap - n,
+            "%s{\"name\":\"%s\",\"path\":\"%s%s%s\",\"is_dir\":%s,\"size\":%lld,\"mode\":\"%s\",\"mod_time\":%lld}",
+            first ? "" : ",", esc_name, esc_sp, sep, esc_name,
             S_ISDIR(st.st_mode) ? "true" : "false",
             (long long)st.st_size, mode, (long long)st.st_mtime);
-        if (n + (size_t)ilen + 8 > cap) { cap *= 2; out = realloc(out, cap); }
-        memcpy(out + n, item, ilen); n += (size_t)ilen;
+        if (w < 0 || (size_t)w >= cap - n) { free(out); closedir(d); return strdup("{\"error\":\"oom\"}"); }
+        n += (size_t)w;
         first = 0;
     }
     closedir(d);
@@ -112,11 +149,14 @@ char *ctc_file_read_json(const char *path) {
     char *b64 = ctc_base64_encode(data, got);
     free(data);
     int truncated = (size_t)st.st_size > got;
-    size_t cap = strlen(b64) + 320;
+    char esc_sp[6 * 1024 + 8];
+    esc_json(sp, esc_sp, sizeof(esc_sp));
+    size_t cap = strlen(b64) + strlen(esc_sp) + 320;
     char *out = malloc(cap);
+    if (!out) { free(b64); return strdup("{\"error\":\"oom\"}"); }
     snprintf(out, cap,
         "{\"path\":\"%s\",\"size\":%lld,\"content_base64\":\"%s\",\"truncated\":%s,\"offset\":0,\"next_offset\":%zu}",
-        sp, (long long)st.st_size, b64, truncated ? "true" : "false", got);
+        esc_sp, (long long)st.st_size, b64, truncated ? "true" : "false", got);
     free(b64);
     return out;
 }
@@ -154,12 +194,15 @@ char *ctc_file_read_range_json(const char *path, long long offset, long long lim
 
     long long next = offset + (long long)got;
     int done = (next >= (long long)st.st_size);
-    size_t cap = strlen(b64) + 384;
+    char esc_sp[6 * 1024 + 8];
+    esc_json(sp, esc_sp, sizeof(esc_sp));
+    size_t cap = strlen(b64) + strlen(esc_sp) + 384;
     char *out = malloc(cap);
+    if (!out) { free(b64); return strdup("{\"error\":\"oom\"}"); }
     snprintf(out, cap,
         "{\"path\":\"%s\",\"size\":%lld,\"offset\":%lld,\"next_offset\":%lld,"
         "\"done\":%s,\"content_base64\":\"%s\"}",
-        sp, (long long)st.st_size, offset, next, done ? "true" : "false", b64);
+        esc_sp, (long long)st.st_size, offset, next, done ? "true" : "false", b64);
     free(b64);
     return out;
 }
