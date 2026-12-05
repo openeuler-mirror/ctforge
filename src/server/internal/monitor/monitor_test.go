@@ -276,6 +276,34 @@ func TestTrafficRuleFastLoop(t *testing.T) {
 	}
 }
 
+// TestTrafficRuleZeroSideThresholdIdleHost 单侧阈值为 0 = 该方向不监控
+// （校验层仅拒绝双侧全 0）。此前引擎在 0 阈值方向上用 >= 比较，
+// 空闲主机（速率 0 >= 阈值 0）恒命中——只配发送阈值的空闲主机
+// 也会在持续窗口到期后必然误报。
+func TestTrafficRuleZeroSideThresholdIdleHost(t *testing.T) {
+	e, st := newTestEngine(t)
+	registerOnlineAgent(t, st, "tz1")
+
+	// 只监控发送方向（接收阈值 0 = 不监控），持续 1s（need=1 轮）
+	st.SetAlertRule("tz1", &store.AlertRule{TrafficEnabled: true, TrafficRxBps: 0, TrafficTxBps: 100 << 20, TrafficSec: 1})
+
+	// 空闲主机：接收/发送都接近 0 → 不应告警
+	st.RecordNet("tz1", 0, 0, 1, nil)
+	for i := 0; i < 3; i++ {
+		e.checkTraffic()
+	}
+	if kinds := activeAlertKinds(st, "tz1"); kinds["net_spike"] {
+		t.Fatal("0 阈值方向不应视为命中：单侧规则下空闲主机误报")
+	}
+
+	// 发送方向真实超阈 → 仍应正常告警（配置了阈值的方向不受影响）
+	st.RecordNet("tz1", 0, 200<<20, 1, nil)
+	e.checkTraffic()
+	if kinds := activeAlertKinds(st, "tz1"); !kinds["net_spike"] {
+		t.Fatal("配置了阈值的方向超阈应告警")
+	}
+}
+
 // TestSSHTripAndCoolDown ssh_fail 聚合上报 → 滑动窗口累计 → 达阈值
 // ssh_brute 告警；窗口冷却（无新事件且超窗口）自动解决。
 func TestSSHTripAndCoolDown(t *testing.T) {
