@@ -147,7 +147,18 @@ async function save() {
   if (!rule.value) return;
   saving.value = true;
   try {
-    const body = { ...rule.value };
+    /* 编辑期间轮询冻结了本地副本（见 fetchAll 的 editing 保护）：若把它
+     * 原样整份提交，另一会话刚保存的 traffic_* 变更会被编辑开始前的
+     * 陈旧值静默回滚。先取服务端当前规则，只覆盖本面板所属的 ssh_*
+     * 字段——丢更新窗口从「轮询周期+编辑时长」缩到取回-提交的间隙。 */
+    const cur = await getAlertRules(props.agentId);
+    const body: AlertRule = {
+      ...cur.rule,
+      ssh_enabled: rule.value.ssh_enabled,
+      ssh_fail_limit: rule.value.ssh_fail_limit,
+      ssh_window_sec: rule.value.ssh_window_sec,
+      ssh_notify_login: rule.value.ssh_notify_login,
+    };
     await setAlertRules(props.agentId, body);
     rule.value = { ...body };
     editing.value = false;
