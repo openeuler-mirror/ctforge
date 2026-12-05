@@ -198,6 +198,12 @@
     <!-- 磁盘 IO -->
     <t-col :span="6">
       <t-card title="磁盘 IO" :bordered="false" :loading="loadingIO">
+        <template #actions>
+          <span class="io-summary">
+            读 <b class="net-rx">{{ fmtKbps(ioReadSum) }}</b>
+            写 <b class="net-tx">{{ fmtKbps(ioWriteSum) }}</b>
+          </span>
+        </template>
         <t-table :data="diskIO" :columns="ioColumns" row-key="name" size="small" :max-height="280">
           <template #read="{ row }">{{ row.read_kbps >= 1024 ? (row.read_kbps/1024).toFixed(1)+'MB/s' : row.read_kbps.toFixed(0)+'KB/s' }}</template>
           <template #write="{ row }">{{ row.write_kbps >= 1024 ? (row.write_kbps/1024).toFixed(1)+'MB/s' : row.write_kbps.toFixed(0)+'KB/s' }}</template>
@@ -383,6 +389,11 @@ const osName = computed(() => {
   if (!os) return ver || '-';
   return ver ? `${os} ${ver}` : os;
 });
+/** 磁盘吞吐汇总（所有物理盘读/写速率之和） */
+const ioReadSum = computed(() => diskIO.value.reduce((s, d) => s + (Number(d.read_kbps) || 0), 0));
+const ioWriteSum = computed(() => diskIO.value.reduce((s, d) => s + (Number(d.write_kbps) || 0), 0));
+function fmtKbps(kbps?: number) { return kbps == null ? '-' : `${fmtKB(kbps)}/s`; }
+
 /** 温度条：0-100°C 归一化；≥75 警告、≥90 异常（hwmon 常见阈值） */
 function tempPct(c: number) { return Math.min(100, Math.max(0, Math.round(c))); }
 function tempStatus(c: number): 'active' | 'warning' | 'error' {
@@ -619,6 +630,9 @@ onUnmounted(() => window.clearInterval(timer));
 .asset-item { display: flex; align-items: baseline; gap: 10px; font-size: 13px; min-width: 0; }
 .asset-label { flex: none; color: var(--td-text-color-secondary); }
 .asset-val { flex: 1; min-width: 0; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 磁盘 IO 汇总行 */
+.io-summary { font-size: 12px; color: var(--td-text-color-secondary); display: inline-flex; gap: 4px; align-items: baseline; }
+.io-summary b { font-weight: 600; }
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
