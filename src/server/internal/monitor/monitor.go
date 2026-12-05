@@ -219,7 +219,12 @@ func (e *Engine) checkTraffic() {
 			e.clear(a.AgentID, "net_spike") // 规则停用：清算遗留告警
 			continue
 		}
-		if a.NetRxRate >= rule.TrafficRxBps || a.NetTxRate >= rule.TrafficTxBps {
+		// 单侧阈值为 0 表示该方向不监控（校验层仅拒绝双侧全 0）：
+		// 若在 0 阈值方向上直接比较，空闲主机（0 >= 0）恒命中，
+		// 只配另一侧阈值的主机在持续窗口到期后必然误报。
+		rxHit := rule.TrafficRxBps > 0 && a.NetRxRate >= rule.TrafficRxBps
+		txHit := rule.TrafficTxBps > 0 && a.NetTxRate >= rule.TrafficTxBps
+		if rxHit || txHit {
 			e.trafficStreak[key]++
 			need := (rule.TrafficSec + 4) / 5 // ceil(持续秒/5s)，至少 1 轮
 			if need < 1 {
