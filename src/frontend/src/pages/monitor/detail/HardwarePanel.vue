@@ -209,6 +209,7 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
 import { getHardware, type Agent, type Hardware, type PCIDevice } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 /**
  * 单机硬件信息面板：CPU/内存/平台卡片 + 磁盘 + 网卡。
@@ -378,18 +379,22 @@ async function fetchHw(): Promise<void> {
     hw.value = null;
     return;
   }
-  loading.value = true;
+  const first = !hw.value && !loading.value;
+  if (first) loading.value = true;
   try {
     hw.value = await getHardware(props.agentId);
   } catch (e: any) {
-    hw.value = null;
-    MessagePlugin.error(e.message || '硬件信息获取失败');
+    /* 单轮失败保留上一份数据，不打断轮询；首轮失败才提示 */
+    if (first) MessagePlugin.error(e.message || '硬件信息获取失败');
   } finally {
-    loading.value = false;
+    if (first) loading.value = false;
   }
 }
 
-watch(() => props.agentId, () => { void fetchHw(); }, { immediate: true });
+watch(() => props.agentId, () => { hw.value = null; void fetchHw(); });
+
+/** 在线期间低频轮询刷新（60s：硬件拓扑变化稀疏，避免频繁打扰 agent） */
+useAutoRefresh(fetchHw, 60);
 </script>
 
 <style scoped>
