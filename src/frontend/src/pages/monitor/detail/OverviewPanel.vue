@@ -130,6 +130,29 @@
     </t-col>
   </t-row>
 
+  <!-- 告警动态：未解决置顶 + 最近历史 -->
+  <t-card title="告警动态" :bordered="false" style="margin-bottom: 12px">
+    <template #actions>
+      <t-tag v-if="activeAlerts.length" theme="danger" variant="light" size="small">{{ activeAlerts.length }} 待处理</t-tag>
+    </template>
+    <t-table
+      v-if="alertFeed.length" :data="alertFeed" :columns="alertColumns" row-key="id" size="small"
+      :max-height="260"
+    >
+      <template #level="{ row }">
+        <t-tag :theme="row.level === 'critical' ? 'danger' : row.level === 'warning' ? 'warning' : 'primary'" variant="light" size="small">
+          {{ levelText(row.level) }}
+        </t-tag>
+      </template>
+      <template #state="{ row }">
+        <t-tag v-if="!row.resolved" theme="danger" variant="outline" size="small">未解决</t-tag>
+        <t-tag v-else theme="success" variant="outline" size="small">已解决</t-tag>
+      </template>
+      <template #time="{ row }">{{ formatTs(row.created_at) }}</template>
+    </t-table>
+    <t-empty v-else description="暂无告警记录" />
+  </t-card>
+
   <t-row :gutter="12">
     <!-- 磁盘 IO -->
     <t-col :span="6">
@@ -208,8 +231,8 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
 import {
-  aiAnalyze, getAIStatus, getDiskIO, listTaskRecords,
-  type Agent, type DiskIODev,
+  aiAnalyze, getAIStatus, getDiskIO, listAgentAlerts, listTaskRecords,
+  type Agent, type AlertItem, type DiskIODev,
 } from '@/api/agent';
 
 /**
@@ -225,6 +248,7 @@ const props = defineProps<{
 const loadingIO = ref(false);
 const diskIO = ref<DiskIODev[]>([]);
 const taskRecords = ref<any[]>([]);
+const alerts = ref<AlertItem[]>([]);
 const aiOpen = ref(false);
 const aiAvailable = ref(false);
 const aiLoading = ref(false);
@@ -329,8 +353,21 @@ const taskColumns = [
   { colKey: 'ok', title: '结果', width: 70 },
   { colKey: 'time', title: '时间', width: 140 },
 ];
+const alertColumns = [
+  { colKey: 'level', title: '级别', width: 70 },
+  { colKey: 'title', title: '告警', ellipsis: true },
+  { colKey: 'state', title: '状态', width: 80 },
+  { colKey: 'time', title: '触发时间', width: 140 },
+];
+
+/** 告警动态：未解决置顶，同组按触发时间倒序 */
+const activeAlerts = computed(() => alerts.value.filter((a) => !a.resolved));
+const alertFeed = computed(() =>
+  [...alerts.value].sort((a, b) => Number(a.resolved) - Number(b.resolved) || b.created_at - a.created_at),
+);
 
 function formatMs(ms?: number) { return ms ? dayjs(ms).format('MM-DD HH:mm:ss') : '-'; }
+function formatTs(ms?: number) { return ms ? dayjs(ms).format('MM-DD HH:mm') : '-'; }
 function levelText(l: string) {
   const m: Record<string, string> = { critical: '严重', warning: '警告', info: '提示' };
   return m[l] || l;
@@ -340,12 +377,14 @@ async function fetchAll() {
   if (!props.agentId) return;
   loadingIO.value = true;
   try {
-    const [io, tr] = await Promise.all([
+    const [io, tr, al] = await Promise.all([
       getDiskIO(props.agentId).catch(() => null),
       listTaskRecords(20),
+      listAgentAlerts(props.agentId).catch(() => [] as AlertItem[]),
     ]);
     if (io) diskIO.value = io.devices;
     taskRecords.value = tr.filter((r: any) => r.agent_id === props.agentId || r.agent_id === '*');
+    alerts.value = al;
   } finally {
     loadingIO.value = false;
   }
