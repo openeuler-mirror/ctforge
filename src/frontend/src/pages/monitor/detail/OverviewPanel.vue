@@ -118,6 +118,16 @@
         <div v-if="(lm?.tcp?.total ?? 0) === 0" class="swap-none">暂无连接数据</div>
       </t-card>
     </t-col>
+    <!-- 温度（hwmon 传感器；虚机通常无传感器则整卡隐藏） -->
+    <t-col v-if="(lm?.temps?.length ?? 0) > 0" :span="8">
+      <t-card title="温度" :bordered="false">
+        <div v-for="t in lm!.temps!" :key="`${t.name}-${t.temp_index}`" class="temp-row">
+          <span class="temp-name" :title="t.name">{{ t.label || t.name }}</span>
+          <t-progress class="temp-bar" :percentage="tempPct(t.celsius)" :status="tempStatus(t.celsius)" :label="false" />
+          <span class="temp-val" :class="tempStatus(t.celsius)">{{ t.celsius.toFixed(0) }}°C</span>
+        </div>
+      </t-card>
+    </t-col>
   </t-row>
 
   <t-row :gutter="12">
@@ -274,6 +284,14 @@ const osName = computed(() => {
   if (!os) return ver || '-';
   return ver ? `${os} ${ver}` : os;
 });
+/** 温度条：0-100°C 归一化；≥75 警告、≥90 异常（hwmon 常见阈值） */
+function tempPct(c: number) { return Math.min(100, Math.max(0, Math.round(c))); }
+function tempStatus(c: number): 'active' | 'warning' | 'error' {
+  if (c >= 90) return 'error';
+  if (c >= 75) return 'warning';
+  return 'active';
+}
+
 /** TCP 连接分布：五个分段（established/listen/time_wait/close_wait/syn 合并），零值段自然折叠 */
 const tcpSegs = computed(() => {
   const t = props.meta?.last_metrics?.tcp;
@@ -408,6 +426,15 @@ onUnmounted(() => window.clearInterval(timer));
 .dot-tw { background: var(--td-warning-color); }
 .dot-cw { background: var(--td-error-color); }
 .dot-syn { background: var(--td-gray-color-6, #909699); }
+/* 温度卡 */
+.temp-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.temp-row + .temp-row { border-top: 1px dashed var(--td-component-stroke); }
+.temp-name { flex: 1; min-width: 0; font-size: 13px; color: var(--td-text-color-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.temp-bar { width: 90px; }
+.temp-val { width: 52px; text-align: right; font-weight: 600; font-size: 13px; }
+.temp-val.active { color: var(--td-success-color); }
+.temp-val.warning { color: var(--td-warning-color); }
+.temp-val.error { color: var(--td-error-color); }
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
