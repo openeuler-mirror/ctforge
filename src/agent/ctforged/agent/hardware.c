@@ -384,7 +384,9 @@ static const char *ids_vendor_name(IdsDB *db, int vid) {
 }
 
 /* device 名称：进入 vendor 块后扫缩进行（"\tXXXX  Name"），
- * 双缩进的 subsystem 行跳过；遇到非缩进行即出块。 */
+ * 双缩进的 subsystem 行跳过；vendor 块中间的 # 注释行跳过不终止扫描
+ * （pci.ids 实际存在块内注释，如 AMD Server device 分段注释）；
+ * 其余非缩进行才是块结束。 */
 static const char *ids_device_name(IdsDB *db, int vid, int did) {
     if (!db || db->state != 1) return NULL;
     int idx = -1;
@@ -393,7 +395,9 @@ static const char *ids_device_name(IdsDB *db, int vid, int did) {
     if (idx < 0) return NULL;
     const char *end = db->buf + db->len;
     const char *p = db->buf + db->voff[idx] + strlen(db->buf + db->voff[idx]) + 1;
-    while (p < end && p[0] == '\t') {
+    while (p < end) {
+        if (p[0] == '#') { p += strlen(p) + 1; continue; } /* 块内注释行 */
+        if (p[0] != '\t') break;                            /* 非缩进行 = 块结束 */
         if (p[1] == '\t') { p += strlen(p) + 1; continue; }
         if (isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])
             && isxdigit((unsigned char)p[3]) && isxdigit((unsigned char)p[4])
@@ -491,7 +495,8 @@ static int scan_pci(PCIDev *out, int max) {
 }
 
 /* subsystem 板卡名：定位 device 块后扫双缩进行（"\t\tVVVV DDDD  Name"），
- * 前缀 13 字节；子设备块内多条 subsystem 逐条比对。 */
+ * 前缀 13 字节；子设备块内多条 subsystem 逐条比对。
+ * 块内 # 注释行跳过（pci.ids 块内注释合法存在）。 */
 static const char *ids_subsys_name(IdsDB *db, int vid, int did, int svid, int sdid) {
     if (!db || db->state != 1) return NULL;
     int idx = -1;
@@ -501,7 +506,9 @@ static const char *ids_subsys_name(IdsDB *db, int vid, int did, int svid, int sd
     const char *end = db->buf + db->len;
     const char *p = db->buf + db->voff[idx] + strlen(db->buf + db->voff[idx]) + 1;
     int in_dev = 0;
-    while (p < end && p[0] == '\t') {
+    while (p < end) {
+        if (p[0] == '#') { p += strlen(p) + 1; continue; } /* 块内注释行 */
+        if (p[0] != '\t') break;                            /* 非缩进行 = 块结束 */
         if (p[1] == '\t') {
             if (in_dev
                 && isxdigit((unsigned char)p[2]) && isxdigit((unsigned char)p[3])
