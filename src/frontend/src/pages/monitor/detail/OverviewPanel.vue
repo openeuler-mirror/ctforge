@@ -78,6 +78,30 @@
     </t-col>
   </t-row>
 
+  <!-- 运行与负载 -->
+  <t-row :gutter="12" style="margin-bottom: 12px">
+    <t-col :span="8">
+      <t-card title="负载与运行" :bordered="false">
+        <div class="load-row">
+          <div class="load-item"><div class="load-num">{{ lm?.load1?.toFixed(2) ?? '-' }}</div><div class="load-label">1 分钟</div></div>
+          <div class="load-item"><div class="load-num">{{ lm?.load5?.toFixed(2) ?? '-' }}</div><div class="load-label">5 分钟</div></div>
+          <div class="load-item"><div class="load-num">{{ lm?.load15?.toFixed(2) ?? '-' }}</div><div class="load-label">15 分钟</div></div>
+        </div>
+        <div v-if="(lm?.swap_total_kb ?? 0) > 0" class="swap-line">
+          <span class="swap-label">Swap</span>
+          <t-progress class="swap-bar" :percentage="pct(lm?.swap_percent)" :status="pctStatus(lm?.swap_percent)" :label="false" />
+          <span class="swap-text">{{ fmtKB(lm?.swap_used_kb) }} / {{ fmtKB(lm?.swap_total_kb) }}</span>
+        </div>
+        <div v-else class="swap-none">无 Swap</div>
+        <div class="res-sub">
+          <span>运行 {{ fmtUptime(lm?.uptime_sec) }}</span>
+          <span>进程 {{ lm?.procs ?? '-' }}</span>
+          <span v-if="meta?.latency_ms != null">延迟 {{ meta.latency_ms.toFixed(1) }} ms</span>
+        </div>
+      </t-card>
+    </t-col>
+  </t-row>
+
   <t-row :gutter="12">
     <!-- 磁盘 IO -->
     <t-col :span="6">
@@ -232,6 +256,16 @@ const osName = computed(() => {
   if (!os) return ver || '-';
   return ver ? `${os} ${ver}` : os;
 });
+/** 运行时长：天 / 时分 */
+function fmtUptime(sec?: number) {
+  if (sec == null || sec < 0) return '-';
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (d > 0) return `${d} 天 ${h} 小时`;
+  if (h > 0) return `${h} 小时 ${m} 分`;
+  return `${m} 分钟`;
+}
 
 let timer: number | undefined;
 
@@ -315,6 +349,14 @@ onUnmounted(() => window.clearInterval(timer));
 .sys-remark { color: var(--td-text-color-secondary); }
 .sys-source { font-size: 12px; color: var(--td-text-color-placeholder); margin-left: 6px; }
 .sys-mid { font-family: monospace; font-size: 12px; }
+/* 负载与运行卡 */
+.load-row { display: flex; gap: 28px; margin-bottom: 10px; }
+.load-num { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--td-text-color-primary); }
+.load-label { font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 2px; }
+.swap-line { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
+.swap-label, .swap-text { font-size: 12px; color: var(--td-text-color-secondary); white-space: nowrap; }
+.swap-bar { flex: 1; }
+.swap-none { font-size: 12px; color: var(--td-text-color-placeholder); margin: 6px 0 2px; }
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
