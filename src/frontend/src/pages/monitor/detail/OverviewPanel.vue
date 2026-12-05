@@ -149,6 +149,10 @@
         <t-tag v-else theme="success" variant="outline" size="small">已解决</t-tag>
       </template>
       <template #time="{ row }">{{ formatTs(row.created_at) }}</template>
+      <template #op="{ row }">
+        <t-link v-if="!row.resolved" theme="primary" hover="color" @click="resolve(row)">确认解决</t-link>
+        <t-link v-if="alertView(row.kind)" theme="default" hover="color" @click="goAlertView(row.kind)">规则</t-link>
+      </template>
     </t-table>
     <t-empty v-else description="暂无告警记录" />
   </t-card>
@@ -231,7 +235,7 @@ import { MessagePlugin } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
 import {
-  aiAnalyze, getAIStatus, getDiskIO, listAgentAlerts, listTaskRecords,
+  aiAnalyze, getAIStatus, getDiskIO, listAgentAlerts, listTaskRecords, resolveAlert,
   type Agent, type AlertItem, type DiskIODev,
 } from '@/api/agent';
 
@@ -243,6 +247,11 @@ const props = defineProps<{
   agentId: string;
   /** 详情页已加载的主机对象（在线状态） */
   meta?: Agent | null;
+}>();
+
+const emit = defineEmits<{
+  /** 请求跳转到某功能视图（告警规则面板等） */
+  (e: 'view', v: string): void;
 }>();
 
 const loadingIO = ref(false);
@@ -357,7 +366,8 @@ const alertColumns = [
   { colKey: 'level', title: '级别', width: 70 },
   { colKey: 'title', title: '告警', ellipsis: true },
   { colKey: 'state', title: '状态', width: 80 },
-  { colKey: 'time', title: '触发时间', width: 140 },
+  { colKey: 'time', title: '触发时间', width: 120 },
+  { colKey: 'op', title: '操作', width: 110 },
 ];
 
 /** 告警动态：未解决置顶，同组按触发时间倒序 */
@@ -368,6 +378,28 @@ const alertFeed = computed(() =>
 
 function formatMs(ms?: number) { return ms ? dayjs(ms).format('MM-DD HH:mm:ss') : '-'; }
 function formatTs(ms?: number) { return ms ? dayjs(ms).format('MM-DD HH:mm') : '-'; }
+/** 告警 kind → 对应规则面板视图；无对应（如遗留 high_*）返回空 */
+function alertView(kind: string): string {
+  if (kind === 'net_spike' || kind.startsWith('high_')) return 'alert-traffic';
+  if (kind.startsWith('ssh_')) return 'alert-ssh';
+  return '';
+}
+function goAlertView(kind: string) {
+  const v = alertView(kind);
+  if (v) emit('view', v);
+}
+
+async function resolve(row: AlertItem) {
+  try {
+    await resolveAlert(props.agentId, row.kind, row.id);
+    row.resolved = true;
+    row.resolved_at = Date.now();
+    MessagePlugin.success('已解决');
+  } catch (e: any) {
+    MessagePlugin.error(e.message || '解决失败');
+  }
+}
+
 function levelText(l: string) {
   const m: Record<string, string> = { critical: '严重', warning: '警告', info: '提示' };
   return m[l] || l;
