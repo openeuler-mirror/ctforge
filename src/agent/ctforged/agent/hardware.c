@@ -613,16 +613,19 @@ static void resolve_pci_names(PCIDev *devs, int n) {
 }
 
 /* PCI 数组序列化：malloc 返回（调用方 free）。
- * 每条最坏 ~900B（转义后各名称字段），逐条 reserve 防越界；条目超限宁可截断。 */
+ * 每条最坏情形 = 各字段 hEsc 转义翻倍上限之和：
+ *   addr 48 + vid 16 + did 16 + vendor 192 + device 256 + cls 192
+ *   + revision 16 + subsystem 256 + driver 128 + JSON 字面量 ~140 ≈ 1460
+ * → 每条预留 1536、写前 reserve 1500；条目超限宁可截断不可越界。 */
 static char *pci_json_build(const PCIDev *devs, int n) {
-    size_t cap = 1024 + (size_t)n * 1024;
+    size_t cap = 1024 + (size_t)n * 1536;
     char *out = malloc(cap);
     if (!out) return strdup("[]");
     size_t k = 0;
     k += snprintf(out + k, cap - k, "[");
     for (int i = 0; i < n; i++) {
         const PCIDev *p = &devs[i];
-        if (k + 900 > cap) break;
+        if (k + 1500 > cap) break;
         char *e_addr = hEsc(p->addr), *e_vid = hEsc(p->vendor_id), *e_did = hEsc(p->device_id);
         char *e_v = hEsc(p->vendor), *e_d = hEsc(p->device), *e_c = hEsc(p->cls);
         char *e_rev = hEsc(p->revision), *e_sub = hEsc(p->subsystem), *e_dr = hEsc(p->driver);
@@ -754,16 +757,19 @@ static void resolve_usb_names(USBDev *devs, int n) {
     }
 }
 
-/* USB 数组序列化：malloc 返回（调用方 free），逐条 reserve 防越界 */
+/* USB 数组序列化：malloc 返回（调用方 free）。
+ * 每条最坏 = vid 16 + pid 16 + vendor 192 + product 256 + serial 128
+ *   + cls 128 + speed 32 + 数值/字面量 ~100 ≈ 970
+ * → 每条预留 1024、写前 reserve 980。 */
 static char *usb_json_build(const USBDev *devs, int n) {
-    size_t cap = 1024 + (size_t)n * 768;
+    size_t cap = 1024 + (size_t)n * 1024;
     char *out = malloc(cap);
     if (!out) return strdup("[]");
     size_t k = 0;
     k += snprintf(out + k, cap - k, "[");
     for (int i = 0; i < n; i++) {
         const USBDev *u = &devs[i];
-        if (k + 640 > cap) break;
+        if (k + 980 > cap) break;
         char *e_vid = hEsc(u->vendor_id), *e_pid = hEsc(u->product_id);
         char *e_v = hEsc(u->vendor), *e_p = hEsc(u->product), *e_s = hEsc(u->serial);
         char *e_c = hEsc(u->cls), *e_sp = hEsc(u->speed);
