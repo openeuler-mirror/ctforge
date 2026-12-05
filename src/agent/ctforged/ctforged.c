@@ -138,7 +138,7 @@ static void on_write_done(uv_write_t *req, int status)
 	struct ctforge_write_req *wr = (struct ctforge_write_req *)req->data;
 
 	if (status < 0)
-		fprintf(stderr, "Write error: %s\n", uv_strerror(status));
+		pr_err("Write error: %s", uv_strerror(status));
 
 	free(wr->buf);
 	free(wr);
