@@ -129,11 +129,19 @@
         <template #title>
           <t-space :size="8" align="center">
             <t-icon name="usb" />
-            <span>USB 设备（{{ hw.usb?.length || 0 }}）</span>
+            <span>USB 设备（{{ usbCountLabel }}）</span>
           </t-space>
         </template>
+        <template #actions>
+          <t-input
+            v-if="hw.usb && hw.usb.length > 4" v-model="usbKeyword" class="hw-search"
+            placeholder="搜索 设备 / 序列号" clearable
+          >
+            <template #prefix-icon><t-icon name="search" /></template>
+          </t-input>
+        </template>
         <t-table
-          v-if="hw.usb && hw.usb.length" :data="hw.usb" :columns="usbColumns"
+          v-if="hw.usb && hw.usb.length" :data="usbRows" :columns="usbColumns"
           size="small" :max-height="320"
         >
           <template #busdev="{ row }"><span class="mono">{{ row.bus }}-{{ row.dev }}</span></template>
@@ -154,6 +162,7 @@
             <span v-else class="dim">-</span>
           </template>
           <template #speed="{ row }">{{ row.speed ? row.speed + ' Mbps' : '-' }}</template>
+          <template #empty><t-empty description="无匹配设备" /></template>
         </t-table>
         <t-empty v-else-if="hw.usb" description="无 USB 设备" />
         <t-alert v-else theme="info">当前 Agent 版本不支持 USB 信息上报，升级后可见。</t-alert>
@@ -241,6 +250,24 @@ const usbColumns: PrimaryTableCol[] = [
   { colKey: 'serial', title: '序列号', width: 150, ellipsis: true },
   { colKey: 'speed', title: '速率', width: 100 },
 ];
+
+/* USB 实时过滤：厂商/设备/类别/序列号/裸 ID 全字段匹配（大小写不敏感） */
+const usbKeyword = ref('');
+const usbRows = computed(() => {
+  const list = hw.value?.usb;
+  if (!list || !list.length) return list || [];
+  const kw = usbKeyword.value.trim().toLowerCase();
+  if (!kw) return list;
+  return list.filter((u) =>
+    [u.vendor, u.product, u.class, u.serial, `${u.vendor_id}:${u.product_id}`]
+      .some((v) => v && v.toLowerCase().includes(kw)),
+  );
+});
+const usbCountLabel = computed(() => {
+  const all = hw.value?.usb?.length || 0;
+  const shown = usbRows.value.length;
+  return all === shown ? `${all}` : `${shown}/${all}`;
+});
 
 /** 类别统计摘要：如「网络 2 · 存储 4」；无类别数据返回空串 */
 const pciStats = computed(() => {
