@@ -1,10 +1,7 @@
 <template>
   <!-- 离线提示：数据保留最后快照，但必须让操作者知道这不是活数据 -->
   <t-alert v-if="meta && !meta.online" theme="warning" class="offline-alert">
-    <template #message>
-      主机当前离线，展示的是最后一次上报的快照数据（最后在线 {{ formatTs(lastOnlineMs) }}）；
-      告警规则修改与任务下发将无法送达。
-    </template>
+    主机当前离线，展示的是最后一次上报的快照数据（最后在线 {{ formatTs(lastOnlineMs) }}）；告警规则修改与任务下发将无法送达。
   </t-alert>
 
   <!-- 资源状态：CPU / 内存 / 磁盘 / 网络 四联卡（数据来自详情页 meta，随其轮询刷新） -->
@@ -342,8 +339,11 @@ import {
 import { useAutoRefresh } from '@/hooks';
 
 /**
- * 主机详情「总览」页签：磁盘 IO、最近任务、快速命令与 AI 健康分析。
- * 指标曲线与主机头部信息由详情页承担，这里只保留总览页独有的板块。
+ * 主机详情「总览」页签：一屏看全这台机器。
+ * 结构分三段：即时状态（资源四联卡 / 系统信息 / 负载 / TCP / 温度）、
+ * 风险与执行（告警动态 / SSH 安全 / 磁盘 IO / 最近任务）、
+ * 画像与结论（资产信息 / AI 健康分析）。
+ * 指标曲线与深度面板由各功能视图承担，这里只做汇总与跳转。
  */
 const props = defineProps<{
   agentId: string;
