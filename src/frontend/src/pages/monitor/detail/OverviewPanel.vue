@@ -40,8 +40,13 @@
           <span class="net-rx">↓{{ fmtBps(meta?.net_rx_rate) }}</span>
           <span class="net-tx">↑{{ fmtBps(meta?.net_tx_rate) }}</span>
         </div>
-        <t-progress :percentage="netLoadPct" :label="false" />
+        <!-- 近 2 分钟速率趋势（服务端环形 120 点 @1s）：rx 品牌色 / tx 绿色 -->
+        <svg class="net-spark" viewBox="0 0 120 28" preserveAspectRatio="none">
+          <polyline v-if="rxSpark" :points="rxSpark" class="spark-rx" />
+          <polyline v-if="txSpark" :points="txSpark" class="spark-tx" />
+        </svg>
         <div class="res-sub">
+          <span>峰值 ↓{{ fmtBps(rxPeak) }} ↑{{ fmtBps(txPeak) }}</span>
           <span>TCP 连接 {{ meta?.net_conns ?? '-' }}</span>
         </div>
       </t-card>
@@ -151,10 +156,26 @@ const aiResult = ref<any>(null);
 /** 详情页 meta 的实时指标（随父级 15s 轮询响应式更新） */
 const lm = computed(() => props.meta?.last_metrics ?? null);
 
-const NET_LOAD_BASE_BPS = 1_000_000_000; // 万兆基准：速率条以 1Gbps 记满
-const netLoadPct = computed(() => {
-  const peak = Math.max(Number(props.meta?.net_rx_rate) || 0, Number(props.meta?.net_tx_rate) || 0);
-  return Math.min(100, Math.round((peak / NET_LOAD_BASE_BPS) * 100));
+/** 迷你趋势线：历史数组 → SVG polyline 坐标（窗口内归一化，至少 2 点才画） */
+const SPARK_W = 120;
+const SPARK_H = 28;
+function sparkPoints(hist?: number[]): string {
+  if (!hist || hist.length < 2) return '';
+  const max = Math.max(...hist, 1);
+  const step = SPARK_W / (hist.length - 1);
+  return hist
+    .map((v, i) => `${(i * step).toFixed(1)},${(SPARK_H - 2 - (v / max) * (SPARK_H - 4)).toFixed(1)}`)
+    .join(' ');
+}
+const rxSpark = computed(() => sparkPoints(props.meta?.net_rx_history));
+const txSpark = computed(() => sparkPoints(props.meta?.net_tx_history));
+const rxPeak = computed(() => {
+  const h = props.meta?.net_rx_history;
+  return h && h.length ? Math.max(...h) : props.meta?.net_rx_rate;
+});
+const txPeak = computed(() => {
+  const h = props.meta?.net_tx_history;
+  return h && h.length ? Math.max(...h) : props.meta?.net_tx_rate;
 });
 
 function pct(v?: number) { return v == null ? 0 : Math.min(100, Math.max(0, Math.round(v))); }
@@ -254,6 +275,9 @@ onUnmounted(() => window.clearInterval(timer));
 .res-value-pair { display: flex; gap: 12px; align-items: baseline; font-size: 16px; }
 .net-rx { color: var(--td-brand-color); }
 .net-tx { color: var(--td-success-color); }
+.net-spark { width: 100%; height: 28px; display: block; margin-bottom: 2px; }
+.spark-rx { fill: none; stroke: var(--td-brand-color); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.spark-tx { fill: none; stroke: var(--td-success-color); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .res-sub { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 8px; }
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
