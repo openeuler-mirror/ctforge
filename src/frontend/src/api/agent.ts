@@ -113,10 +113,14 @@ export interface Agent {
   alerts?: any[];
   net_rx_rate?: number;
   net_tx_rate?: number;
+  /** 速率历史（服务端环形 120 点，fast 1s 节奏 ≈ 2 分钟窗口）：总览趋势条数据源 */
+  net_rx_history?: number[];
+  net_tx_history?: number[];
+  /** TCP 连接数（fast 指标喂活：无 TCP 块报文时保留上一读数） */
+  net_conns?: number;
   ctforge_state?: string;   // running/started/failed/not_installed
   ctforge_message?: string; // ctforged 状态描述
   ctforge_at?: number;      // 上报时间戳
-  net_conns?: number;
   asset?: {
     owner: string;
     org_id?: string; // 归属部门（组织架构 OrgUnit.ID）
@@ -157,7 +161,30 @@ export interface Agent {
     disk_used_kb: number;
     disk_percent: number;
     procs: number;
+    /** TCP 连接状态分布（fast 级喂活；无则为空） */
+    tcp?: TCPStates;
+    /** hwmon 温度传感器读数（temp 级；虚机通常无传感器则空） */
+    temps?: TempItem[];
   };
+}
+
+/** TCP 连接状态分布（fast 指标携带；net_conns 取 total） */
+export interface TCPStates {
+  total: number;
+  established: number;
+  time_wait: number;
+  close_wait: number;
+  listen: number;
+  syn_recv: number;
+  syn_sent: number;
+}
+
+/** hwmon 温度传感器读数 */
+export interface TempItem {
+  name: string;
+  label?: string;
+  temp_index: number;
+  celsius: number;
 }
 
 export interface MetricPoint {
