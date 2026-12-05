@@ -1,6 +1,27 @@
 <template>
   <t-loading :loading="loading">
     <template v-if="hw">
+      <!-- 总线概览：PCI/USB 设备计数 + 关键状态 -->
+      <div v-if="hw.pci || hw.usb" class="bus-strip">
+        <div class="bus-cell">
+          <div class="bus-num">{{ hw.pci?.length ?? '-' }}</div>
+          <div class="bus-label">PCI 设备</div>
+        </div>
+        <div v-if="pciMissingCount" class="bus-cell warn">
+          <div class="bus-num">{{ pciMissingCount }}</div>
+          <div class="bus-label">未绑定驱动</div>
+        </div>
+        <div class="bus-cell">
+          <div class="bus-num">{{ hw.usb?.length ?? '-' }}</div>
+          <div class="bus-label">USB 设备</div>
+        </div>
+        <div class="bus-cell">
+          <div class="bus-num">{{ usbSerialCount }}</div>
+          <div class="bus-label">USB 带序列号</div>
+        </div>
+        <div v-if="!busSupported" class="bus-note">Agent 版本过旧，PCI/USB 信息需升级后上报</div>
+      </div>
+
       <!-- CPU / 内存 / 平台 -->
       <t-row :gutter="12">
         <t-col :span="4">
@@ -258,6 +279,14 @@ const pciMissingCount = computed(() => {
   if (!list) return 0;
   return list.filter((p) => pciDriverMissing(p)).length;
 });
+/** USB 带序列号设备数（可唯一标识的物理设备） */
+const usbSerialCount = computed(() => {
+  const list = hw.value?.usb;
+  if (!list) return '-';
+  return list.filter((u) => u.serial).length;
+});
+/** 任一总线字段为 null → agent 过旧 */
+const busSupported = computed(() => hw.value?.pci != null || hw.value?.usb != null);
 const usbColumns: PrimaryTableCol[] = [
   { colKey: 'busdev', title: '总线', width: 80 },
   { colKey: 'vendor', title: '厂商', width: 170, ellipsis: true },
@@ -364,6 +393,13 @@ watch(() => props.agentId, () => { void fetchHw(); }, { immediate: true });
 .hw-kv b { color: var(--td-text-color-primary); text-align: right; word-break: break-all; }
 .mid { font-size: 11px; }
 .hw-search { width: 220px; }
+/* 总线概览条 */
+.bus-strip { display: flex; align-items: center; gap: 28px; padding: 10px 4px 14px; flex-wrap: wrap; }
+.bus-cell { min-width: 72px; }
+.bus-num { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--td-text-color-primary); }
+.bus-cell.warn .bus-num { color: var(--td-error-color); }
+.bus-label { font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 2px; }
+.bus-note { margin-left: auto; font-size: 12px; color: var(--td-warning-color); }
 .usage { margin-top: 10px; border-top: 1px solid var(--td-component-border); padding-top: 10px; }
 .usage-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 12px; }
 .usage-head b { font-size: 14px; }
