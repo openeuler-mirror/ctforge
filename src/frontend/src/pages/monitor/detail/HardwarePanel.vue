@@ -77,12 +77,20 @@
         <template #title>
           <t-space :size="8" align="center">
             <t-icon name="server" />
-            <span>PCI 设备（{{ hw.pci?.length || 0 }}）</span>
+            <span>PCI 设备（{{ pciCountLabel }}）</span>
             <t-tag v-if="pciStats" variant="outline" size="small" theme="primary">{{ pciStats }}</t-tag>
           </t-space>
         </template>
+        <template #actions>
+          <t-input
+            v-if="hw.pci && hw.pci.length > 4" v-model="pciKeyword" class="hw-search"
+            placeholder="搜索 地址 / 名称 / 驱动" clearable
+          >
+            <template #prefix-icon><t-icon name="search" /></template>
+          </t-input>
+        </template>
         <t-table
-          v-if="hw.pci && hw.pci.length" :data="hw.pci" :columns="pciColumns" row-key="addr"
+          v-if="hw.pci && hw.pci.length" :data="pciRows" :columns="pciColumns" row-key="addr"
           size="small" :max-height="420"
         >
           <template #device="{ row }">
@@ -110,6 +118,7 @@
             <span v-if="row.subsystem">{{ row.subsystem }}</span>
             <span v-else class="dim">-</span>
           </template>
+          <template #empty><t-empty description="无匹配设备" /></template>
         </t-table>
         <t-empty v-else-if="hw.pci" description="无 PCI 设备" />
         <t-alert v-else theme="info">当前 Agent 版本不支持 PCI 信息上报，升级后可见。</t-alert>
@@ -171,6 +180,24 @@ const pciColumns: PrimaryTableCol[] = [
 function pciBareId(row: PCIDevice): string {
   return `${row.vendor_id}:${row.device_id}`;
 }
+
+/* PCI 实时过滤：地址/厂商/设备/板卡/驱动/裸 ID 全字段匹配（大小写不敏感） */
+const pciKeyword = ref('');
+const pciRows = computed(() => {
+  const list = hw.value?.pci;
+  if (!list || !list.length) return list || [];
+  const kw = pciKeyword.value.trim().toLowerCase();
+  if (!kw) return list;
+  return list.filter((p) =>
+    [p.addr, p.vendor, p.device, p.subsystem, p.driver, pciBareId(p)]
+      .some((v) => v && v.toLowerCase().includes(kw)),
+  );
+});
+const pciCountLabel = computed(() => {
+  const all = hw.value?.pci?.length || 0;
+  const shown = pciRows.value.length;
+  return all === shown ? `${all}` : `${shown}/${all}`;
+});
 
 /** 类别统计摘要：如「网络 2 · 存储 4」；无类别数据返回空串 */
 const pciStats = computed(() => {
@@ -250,6 +277,7 @@ watch(() => props.agentId, () => { void fetchHw(); }, { immediate: true });
 .hw-kv span { color: var(--td-text-color-secondary); flex-shrink: 0; }
 .hw-kv b { color: var(--td-text-color-primary); text-align: right; word-break: break-all; }
 .mid { font-size: 11px; }
+.hw-search { width: 220px; }
 .usage { margin-top: 10px; border-top: 1px solid var(--td-component-border); padding-top: 10px; }
 .usage-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 12px; }
 .usage-head b { font-size: 14px; }
