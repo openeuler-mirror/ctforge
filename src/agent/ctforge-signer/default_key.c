@@ -70,6 +70,7 @@ static char default_pub_path[64];
 static int default_priv_fd = -1;
 static int default_pub_fd = -1;
 static int default_checked;
+static int default_ok;
 
 /* kmod-domain counterparts */
 static char default_kmod_priv_path[64];
@@ -77,6 +78,7 @@ static char default_kmod_pub_path[64];
 static int default_kmod_priv_fd = -1;
 static int default_kmod_pub_fd = -1;
 static int default_kmod_checked;
+static int default_kmod_ok;
 
 /*
  * Writes @pem into a memfd and keeps the fd open for the lifetime of
@@ -176,14 +178,18 @@ static int default_keys_ready(void)
 		return -1;
 	if (!default_checked) {
 		default_checked = 1;
-		if (check_default_pair()) {
+		default_ok = !check_default_pair();
+		if (!default_ok) {
 			pr_err("default key self-check failed:");
 			pr_err("embedded pair and built-in trust anchor disagree");
 			pr_err("rotate with 'ctforge-signer keygen' and rebuild");
-			return -1;
 		}
 	}
-	return 0;
+	/* A failed self-check stays failed: the pair must never be
+	 * handed out again in this process, only the error path is
+	 * remembered
+	 */
+	return default_ok ? 0 : -1;
 }
 
 /* Materializes the kmod-domain halves and self-checks once. */
@@ -201,14 +207,15 @@ static int default_kmod_keys_ready(void)
 		return -1;
 	if (!default_kmod_checked) {
 		default_kmod_checked = 1;
-		if (check_kmod_pair()) {
+		default_kmod_ok = !check_kmod_pair();
+		if (!default_kmod_ok) {
 			pr_err("kmod key self-check failed:");
 			pr_err("embedded kmod pair and kmod anchor disagree");
 			pr_err("rotate with 'ctforge-signer keygen -t kmod' and rebuild");
-			return -1;
 		}
 	}
-	return 0;
+	/* the kmod domain keeps the same sticky-failure contract */
+	return default_kmod_ok ? 0 : -1;
 }
 
 /*
