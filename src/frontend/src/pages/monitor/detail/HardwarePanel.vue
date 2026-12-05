@@ -71,6 +71,42 @@
           <template #speed="{ row }">{{ row.speed ? row.speed + ' Mb/s' : '-' }}</template>
         </t-table>
       </t-card>
+
+      <!-- PCI 设备 -->
+      <t-card :bordered="false" style="margin-top: 12px">
+        <template #title>
+          <t-space :size="8" align="center">
+            <t-icon name="server" />
+            <span>PCI 设备（{{ hw.pci?.length || 0 }}）</span>
+            <t-tag v-if="pciStats" variant="outline" size="small" theme="primary">{{ pciStats }}</t-tag>
+          </t-space>
+        </template>
+        <t-table
+          v-if="hw.pci && hw.pci.length" :data="hw.pci" :columns="pciColumns" row-key="addr"
+          size="small" :max-height="420"
+        >
+          <template #device="{ row }">
+            <span v-if="row.device">{{ row.device }}</span>
+            <span v-else class="dim">{{ pciBareId(row) }}</span>
+          </template>
+          <template #addr="{ row }"><span class="mono">{{ row.addr }}</span></template>
+          <template #vendor="{ row }">
+            <span v-if="row.vendor">{{ row.vendor }}</span>
+            <span v-else class="dim mono">{{ row.vendor_id }}</span>
+          </template>
+          <template #driver="{ row }">
+            <t-tag v-if="row.driver" variant="outline" size="small">{{ row.driver }}</t-tag>
+            <span v-else class="dim">无驱动</span>
+          </template>
+          <template #subsystem="{ row }">
+            <span v-if="row.subsystem">{{ row.subsystem }}</span>
+            <span v-else class="dim">-</span>
+          </template>
+        </t-table>
+        <t-empty v-else-if="hw.pci" description="无 PCI 设备" />
+        <t-alert v-else theme="info">当前 Agent 版本不支持 PCI 信息上报，升级后可见。</t-alert>
+      </t-card>
+
     </template>
     <t-empty v-else-if="!loading" :description="offline ? '主机离线，硬件信息需在线实时采集' : '暂无硬件信息'" />
   </t-loading>
@@ -81,7 +117,7 @@ import { computed, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
-import { getHardware, type Agent, type Hardware } from '@/api/agent';
+import { getHardware, type Agent, type Hardware, type PCIDevice } from '@/api/agent';
 
 /**
  * 单机硬件信息面板：CPU/内存/平台卡片 + 磁盘 + 网卡。
@@ -113,6 +149,34 @@ const nicColumns: PrimaryTableCol[] = [
   { colKey: 'speed', title: '速率', width: 120 },
   { colKey: 'driver', title: '驱动', width: 160 },
 ];
+const pciColumns: PrimaryTableCol[] = [
+  { colKey: 'addr', title: '地址', width: 130 },
+  { colKey: 'vendor', title: '厂商', width: 170, ellipsis: true },
+  { colKey: 'device', title: '设备', ellipsis: true },
+  { colKey: 'subsystem', title: '板卡', width: 180, ellipsis: true },
+  { colKey: 'driver', title: '驱动', width: 120 },
+];
+
+/** 未见解析名时回显裸 ID（hex 小写） */
+function pciBareId(row: PCIDevice): string {
+  return `${row.vendor_id}:${row.device_id}`;
+}
+
+/** 类别统计摘要：如「网络 2 · 存储 4」；无类别数据返回空串 */
+const pciStats = computed(() => {
+  const list = hw.value?.pci;
+  if (!list || !list.length) return '';
+  const byClass = new Map<string, number>();
+  for (const p of list) {
+    if (!p.class) continue;
+    byClass.set(p.class, (byClass.get(p.class) || 0) + 1);
+  }
+  const parts = [...byClass.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([c, n]) => `${c} ${n}`);
+  return parts.join(' · ');
+});
 
 function pctColor(v?: number): string {
   if (v == null) return 'var(--td-brand-color)';
