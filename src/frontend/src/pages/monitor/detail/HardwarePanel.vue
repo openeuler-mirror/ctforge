@@ -88,7 +88,11 @@
       <t-card :bordered="false" style="margin-top: 12px">
         <template #title><t-icon name="internet" style="margin-right:4px" /> 网卡（{{ hw.net_cards?.length || 0 }}）</template>
         <t-table :data="hw.net_cards" :columns="nicColumns" row-key="name" size="small">
-          <template #mac="{ row }"><span class="mono">{{ row.mac }}</span></template>
+          <template #mac="{ row }">
+            <span class="mono serial-cell">{{ row.mac }}
+              <t-link theme="primary" hover="color" size="small" style="margin-left: 6px" @click="copyText(row.mac, 'MAC')">复制</t-link>
+            </span>
+          </template>
           <template #speed="{ row }">{{ row.speed ? row.speed + ' Mb/s' : '-' }}</template>
         </t-table>
       </t-card>
@@ -177,7 +181,10 @@
             <span v-else class="dim mono">{{ row.product_id }}</span>
           </template>
           <template #serial="{ row }">
-            <span v-if="row.serial" class="mono">{{ row.serial }}</span>
+            <span v-if="row.serial" class="mono serial-cell">
+              {{ row.serial }}
+              <t-link theme="primary" hover="color" size="small" style="margin-left: 6px" @click="copyText(row.serial, '序列号')">复制</t-link>
+            </span>
             <span v-else class="dim">-</span>
           </template>
           <template #class="{ row }">
@@ -400,6 +407,8 @@ watch(() => props.agentId, () => { void fetchHw(); }, { immediate: true });
 .bus-cell.warn .bus-num { color: var(--td-error-color); }
 .bus-label { font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 2px; }
 .bus-note { margin-left: auto; font-size: 12px; color: var(--td-warning-color); }
+/* 序列号/MAC 复制单元格：值 + 复制链接同行 */
+.serial-cell { display: inline-flex; align-items: center; }
 .usage { margin-top: 10px; border-top: 1px solid var(--td-component-border); padding-top: 10px; }
 .usage-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 12px; }
 .usage-head b { font-size: 14px; }
