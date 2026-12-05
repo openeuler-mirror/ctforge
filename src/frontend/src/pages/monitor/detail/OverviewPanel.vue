@@ -1,7 +1,7 @@
 <template>
   <!-- 资源状态：CPU / 内存 / 磁盘 / 网络 四联卡（数据来自详情页 meta，随其轮询刷新） -->
   <t-row :gutter="12" class="res-strip">
-    <t-col :span="6">
+    <t-col :span="6" :xs="24" :sm="12">
       <t-card :bordered="false" class="res-card">
         <div class="res-title">CPU</div>
         <div class="res-value">{{ fmtPct(lm?.cpu_percent) }}</div>
@@ -12,7 +12,7 @@
         </div>
       </t-card>
     </t-col>
-    <t-col :span="6">
+    <t-col :span="6" :xs="24" :sm="12">
       <t-card :bordered="false" class="res-card">
         <div class="res-title">内存</div>
         <div class="res-value">{{ fmtPct(lm?.mem_percent) }}</div>
@@ -23,7 +23,7 @@
         </div>
       </t-card>
     </t-col>
-    <t-col :span="6">
+    <t-col :span="6" :xs="24" :sm="12">
       <t-card :bordered="false" class="res-card">
         <div class="res-title">磁盘</div>
         <div class="res-value">{{ fmtPct(lm?.disk_percent) }}</div>
@@ -33,7 +33,7 @@
         </div>
       </t-card>
     </t-col>
-    <t-col :span="6">
+    <t-col :span="6" :xs="24" :sm="12">
       <t-card :bordered="false" class="res-card">
         <div class="res-title">网络</div>
         <div class="res-value res-value-pair">
@@ -80,7 +80,7 @@
 
   <!-- 运行与负载 -->
   <t-row :gutter="12" style="margin-bottom: 12px">
-    <t-col :span="8">
+    <t-col :span="8" :xs="24">
       <t-card title="负载与运行" :bordered="false">
         <div class="load-row">
           <div class="load-item"><div class="load-num">{{ lm?.load1?.toFixed(2) ?? '-' }}</div><div class="load-label">1 分钟</div></div>
@@ -101,7 +101,7 @@
       </t-card>
     </t-col>
     <!-- TCP 连接分布 -->
-    <t-col :span="8">
+    <t-col :span="8" :xs="24">
       <t-card title="TCP 连接" :bordered="false">
         <div class="tcp-total"><span class="tcp-num">{{ lm?.tcp?.total ?? 0 }}</span><span class="tcp-unit">条连接</span></div>
         <div v-if="(lm?.tcp?.total ?? 0) > 0" class="tcp-bar">
@@ -119,7 +119,7 @@
       </t-card>
     </t-col>
     <!-- 温度（hwmon 传感器；虚机通常无传感器则整卡隐藏） -->
-    <t-col v-if="(lm?.temps?.length ?? 0) > 0" :span="8">
+    <t-col v-if="(lm?.temps?.length ?? 0) > 0" :span="8" :xs="24">
       <t-card title="温度" :bordered="false">
         <div v-for="t in lm!.temps!" :key="`${t.name}-${t.temp_index}`" class="temp-row">
           <span class="temp-name" :title="t.name">{{ t.label || t.name }}</span>
@@ -132,7 +132,7 @@
 
   <!-- 告警动态 + SSH 安全摘要 -->
   <t-row :gutter="12" style="margin-bottom: 12px">
-    <t-col :span="12">
+    <t-col :span="12" :xs="24">
       <t-card title="告警动态" :bordered="false">
         <template #actions>
           <t-tag v-if="activeAlerts.length" theme="danger" variant="light" size="small">{{ activeAlerts.length }} 待处理</t-tag>
@@ -159,7 +159,7 @@
         <t-empty v-else description="暂无告警记录" />
       </t-card>
     </t-col>
-    <t-col :span="12">
+    <t-col :span="12" :xs="24">
       <t-card title="SSH 安全" :bordered="false">
         <template #actions>
           <t-tag v-if="sshRule?.ssh_enabled" theme="success" variant="light" size="small">防护开启</t-tag>
@@ -194,9 +194,10 @@
     </t-col>
   </t-row>
 
-  <t-row :gutter="12">
+  <!-- 磁盘 IO + 最近任务 -->
+  <t-row :gutter="12" style="margin-bottom: 12px">
     <!-- 磁盘 IO -->
-    <t-col :span="6">
+    <t-col :span="12" :xs="24">
       <t-card title="磁盘 IO" :bordered="false" :loading="loadingIO">
         <template #actions>
           <span class="io-summary">
@@ -214,7 +215,7 @@
       </t-card>
     </t-col>
     <!-- 任务执行记录 -->
-    <t-col :span="6">
+    <t-col :span="12" :xs="24">
       <t-card title="最近任务" :bordered="false">
         <template #actions><t-link theme="primary" hover="color" @click="$router.push('/ops/tasks')">全部</t-link></template>
         <t-table v-if="taskRecords.length" :data="taskRecords" :columns="taskColumns" row-key="started_at" size="small" :max-height="280">
@@ -232,7 +233,7 @@
 
   <!-- 资产信息 + AI 健康 -->
   <t-row :gutter="12">
-    <t-col :span="12">
+    <t-col :span="12" :xs="24">
       <t-card title="资产信息" :bordered="false">
         <template #actions>
           <t-link theme="primary" hover="color" @click="emit('view', 'cmdb')">维护</t-link>
@@ -254,7 +255,7 @@
         </div>
       </t-card>
     </t-col>
-    <t-col :span="12">
+    <t-col :span="12" :xs="24">
       <!-- AI 健康分析：结论内联展示，完整报告进对话框 -->
       <t-card v-if="aiAvailable" title="AI 健康分析" :bordered="false">
         <template #actions>
