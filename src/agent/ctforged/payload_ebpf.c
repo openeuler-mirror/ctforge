@@ -29,22 +29,6 @@ static so_func_t module_find_symbol(struct module_info *mi,
 	return sym_func;
 }
 
-static void *mod_find_sym(struct module_info *mi, char *module_name,
-			  char *sym_name)
-{
-	char symbol_full_name[PATH_MAX];
-	void *sym_func;
-
-	snprintf(symbol_full_name, PATH_MAX, "ctforge_%s_%s", module_name,
-		 sym_name);
-	sym_func = dlsym(mi->dl_handle, symbol_full_name);
-	if (sym_func == NULL) {
-		pr_err("dlsym module_init failed: %s\n", dlerror());
-		return NULL;
-	}
-	return sym_func;
-}
-
 /*
  * ebpf_load - finish loading a verified .so payload: resolve
  * init/exit, run init (with no arguments: the insmod params do
@@ -130,7 +114,8 @@ static int ebpf_load(struct ctforged_params *s, const char *params)
 	 * without a ringbuf (e.g. hardbase) are silently skipped.
 	 */
 	{
-		so_func_t log_fn = mod_find_sym(mi, mi->module_name, "log");
+		so_func_t log_fn = module_find_symbol(mi, mi->module_name,
+						      "log");
 		int logmap_fd = -1;
 
 		if (log_fn) {
