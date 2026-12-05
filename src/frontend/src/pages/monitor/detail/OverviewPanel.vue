@@ -53,6 +53,31 @@
     </t-col>
   </t-row>
 
+  <!-- 系统信息：身份 + 环境画像（全部来自 meta，无额外请求） -->
+  <t-row :gutter="12" style="margin-bottom: 12px">
+    <t-col :span="24">
+      <t-card title="系统信息" :bordered="false">
+        <t-descriptions :column="4" size="small">
+          <t-descriptions-item label="主机名">
+            {{ meta?.hostname || '-' }}<span v-if="meta?.remark" class="sys-remark">（{{ meta.remark }}）</span>
+          </t-descriptions-item>
+          <t-descriptions-item label="IP 地址">
+            {{ meta?.ip || '-' }}
+            <span v-if="meta?.source_ip && meta.source_ip !== meta.ip" class="sys-source">源 {{ meta.source_ip }}</span>
+          </t-descriptions-item>
+          <t-descriptions-item label="操作系统">{{ osName }}</t-descriptions-item>
+          <t-descriptions-item label="内核">{{ meta?.kernel || '-' }}</t-descriptions-item>
+          <t-descriptions-item label="架构">{{ meta?.arch || '-' }}</t-descriptions-item>
+          <t-descriptions-item label="Agent 版本">{{ meta?.version ? 'v' + meta.version : '-' }}</t-descriptions-item>
+          <t-descriptions-item label="累计离线">{{ meta?.offline_count ?? 0 }} 次</t-descriptions-item>
+          <t-descriptions-item label="机器标识">
+            <span class="sys-mid">{{ meta?.machineid ? meta.machineid.slice(0, 16) : '-' }}</span>
+          </t-descriptions-item>
+        </t-descriptions>
+      </t-card>
+    </t-col>
+  </t-row>
+
   <t-row :gutter="12">
     <!-- 磁盘 IO -->
     <t-col :span="6">
@@ -200,6 +225,13 @@ function fmtBps(b?: number) {
   if (b < 1024 * 1024 * 1024) return `${(b / 1024 / 1024).toFixed(1)} MB/s`;
   return `${(b / 1024 / 1024 / 1024).toFixed(2)} GB/s`;
 }
+/** 系统信息卡：os 字段是裸内核名（如 linux），拼接发行版版本展示 */
+const osName = computed(() => {
+  const os = props.meta?.os;
+  const ver = props.meta?.os_version;
+  if (!os) return ver || '-';
+  return ver ? `${os} ${ver}` : os;
+});
 
 let timer: number | undefined;
 
@@ -279,6 +311,10 @@ onUnmounted(() => window.clearInterval(timer));
 .spark-rx { fill: none; stroke: var(--td-brand-color); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .spark-tx { fill: none; stroke: var(--td-success-color); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .res-sub { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 8px; }
+/* 系统信息卡 */
+.sys-remark { color: var(--td-text-color-secondary); }
+.sys-source { font-size: 12px; color: var(--td-text-color-placeholder); margin-left: 6px; }
+.sys-mid { font-family: monospace; font-size: 12px; }
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
