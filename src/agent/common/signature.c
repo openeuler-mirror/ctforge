@@ -1157,7 +1157,7 @@ int do_verify_ebpf_section_sign_from_mem(const char *key_path, const void *buf,
 			result = -1;
 			goto cleanup;
 		} else {
-			pr_err("SM2 verify succeeded for section '%s'", name);
+			pr_info("SM2 verify succeeded for section '%s'", name);
 			verified_count++;
 		}
 	}
