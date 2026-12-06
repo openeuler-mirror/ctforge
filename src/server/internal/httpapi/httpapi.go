@@ -25,6 +25,7 @@ import (
 	"ctforge/server/internal/agentconn"
 	"ctforge/server/internal/ai"
 	"ctforge/server/internal/auth"
+	"ctforge/server/internal/captcha"
 	"ctforge/server/internal/deploy"
 	"ctforge/server/internal/history"
 	"ctforge/server/internal/identity"
@@ -42,6 +43,7 @@ type Server struct {
 	st        *store.Store
 	agent     *agentconn.Server
 	auth      *auth.Manager
+	captcha   *captcha.Manager
 	mux       *http.ServeMux
 	ident     *identity.Manager
 	tasks     *tasks.Manager
@@ -81,7 +83,8 @@ type Deps struct {
 func New(d Deps) *Server {
 	s := &Server{
 		st: d.Store, agent: d.Agent, auth: d.Auth,
-		mux:   http.NewServeMux(),
+		captcha: captcha.NewManager(),
+		mux:     http.NewServeMux(),
 		ident: d.Ident, tasks: d.Tasks, rules: d.Rules,
 		engine: d.Engine, deploy: d.Deploy,
 		perms: d.Perms, hist: d.Hist, pf: d.PF,
@@ -152,6 +155,7 @@ func requireRole(sess *auth.Session, min auth.Role) bool {
 func (s *Server) routes() {
 	// 认证
 	s.mux.HandleFunc("/api/auth/login", s.handleLogin)
+	s.mux.HandleFunc("/api/auth/captcha", s.handleCaptcha)
 	s.mux.HandleFunc("/api/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("/api/auth/me", s.handleMe)
 	s.mux.HandleFunc("/api/auth/password", s.handleChangePassword)
@@ -861,17 +865,40 @@ func (s *Server) handleSecurity(w http.ResponseWriter, r *http.Request, id strin
 
 // ---- 认证 ----
 
+// handleCaptcha GET /api/auth/captcha：签发登录校验码（公开端点）。
+// 返回一次性 id 与 PNG data URI；验证发生在 handleLogin，用后即焚。
+func (s *Server) handleCaptcha(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	id, uri, err := s.captcha.New()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, 50000, "captcha render failed")
+		return
+	}
+	ok(w, map[string]any{"captcha_id": id, "image": uri})
+}
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 		return
 	}
 	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
+		Username    string `json:"username"`
+		Password    string `json:"password"`
+		CaptchaID   string `json:"captcha_id"`
+		CaptchaCode string `json:"captcha_code"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Username == "" || req.Password == "" {
 		fail(w, http.StatusBadRequest, 40001, "invalid body")
+		return
+	}
+	// 校验码一次性验证（对错即焚）：放在密码比对之前——
+	// 无码请求连 bcrypt 的门都摸不到，杜绝脚本爆破与已解码重放
+	if !s.captcha.Verify(req.CaptchaID, req.CaptchaCode) {
+		fail(w, http.StatusBadRequest, 40103, "验证码错误或已过期")
 		return
 	}
 	sess, err := s.auth.Login(req.Username, req.Password, clientIP(r), r.UserAgent())
