@@ -956,7 +956,9 @@ function makePane(agentId: string): Pane {
 
 async function connectPane(pane: Pane) {
   if (!pane.agentId) return;
-  if (pane.ws && pane.ws.readyState === WebSocket.OPEN) return;
+  // OPEN 与 CONNECTING 都视为已连接：ensureXterm 的动态 import 窗口内
+  // 重复触发会另建一个 socket，两个会话的输出交错写进同一个终端
+  if (pane.ws && (pane.ws.readyState === WebSocket.OPEN || pane.ws.readyState === WebSocket.CONNECTING)) return;
   await ensureXterm(pane);
   pane.state = 'connecting';
   const ws = new WebSocket(terminalUrl(pane.agentId, pane.sessionId || undefined, pane.suspend));
@@ -1287,9 +1289,10 @@ function fullscreenPane(pane: Pane) {
   }
 }
 
-/** 把历史命令插入终端（不自动回车，便于编辑） */
+/** 把历史命令插入终端（不自动回车，便于编辑）——目标为当前聚焦窗格 */
 function insertCmd(cmd: string) {
-  const pane = panesForRender.value[0];
+  const panes = panesForRender.value;
+  const pane = panes.find((p) => p.id === focusedPaneId.value) || panes[0];
   if (!pane || !pane.ws || pane.ws.readyState !== WebSocket.OPEN) {
     MessagePlugin.warning('终端未连接');
     return;
@@ -1492,13 +1495,13 @@ function attachCopyMenu(pane: Pane) {
 async function loadCmdHistory() {
   loadingHistory.value = true;
   try {
-    const agentId = panesForRender.value[0]?.agentId || activeTab.value?.panes[0];
-    const { execCommand } = await import('@/api/agent');
-    const agent = panesForRender.value[0]?.agentId;
+    // 历史命令跟随聚焦窗格的主机（多窗格时不该固定读第一个）
+    const agent = currentPaneAgent.value;
     if (!agent) {
       MessagePlugin.warning('请先选择主机');
       return;
     }
+    const { execCommand } = await import('@/api/agent');
     // 读取 root 或其他用户的 history，按路径探测
     const r = await execCommand(
       agent,
@@ -1830,6 +1833,8 @@ async function tSaveFile() {
     MessagePlugin.success('已保存');
     tShowEditor.value = false;
     tDestroyEditor();
+    // 保存会更新文件的 size / mod 列，刷新传输列表避免旧快照
+    tLoad();
   } catch (e: any) {
     MessagePlugin.error(e.message || '保存失败');
   } finally {
