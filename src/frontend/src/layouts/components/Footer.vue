@@ -1,8 +1,6 @@
 <template>
   <div :class="`${prefix}-footer`">
-    Copyright © 2019-{{ new Date().getFullYear() }} CTForge. All Rights Reserved · CTyunOS 安全团队开源项目 · v{{
-      buildDate
-    }}
+    © 2019-{{ new Date().getFullYear() }} CTForge · CTyunOS 安全团队开源项目 · v{{ buildDate }}
   </div>
 </template>
 <script setup lang="ts">
