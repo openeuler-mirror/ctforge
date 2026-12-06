@@ -183,7 +183,7 @@
             <t-link v-if="alertView(row.kind)" theme="default" hover="color" @click="goAlertView(row.kind)">规则</t-link>
           </template>
         </t-table>
-        <t-empty v-else description="暂无告警记录" />
+        <t-empty v-else size="small" description="暂无告警记录" />
       </t-card>
     </t-col>
     <t-col :span="12" :xs="24">
@@ -228,8 +228,8 @@
       <t-card title="磁盘 IO" :bordered="false" :loading="loadingIO">
         <template #actions>
           <span class="io-summary">
-            读 <b class="net-rx">{{ fmtKbps(ioReadSum) }}</b>
-            写 <b class="net-tx">{{ fmtKbps(ioWriteSum) }}</b>
+            <span class="io-pill rx">读 {{ fmtKbps(ioReadSum) }}</span>
+            <span class="io-pill tx">写 {{ fmtKbps(ioWriteSum) }}</span>
           </span>
         </template>
         <t-table :data="diskIO" :columns="ioColumns" row-key="name" size="small" :max-height="280">
@@ -239,6 +239,7 @@
             <t-progress :percentage="Math.min(100, Math.round(row.util_pct))" size="small" :label="true" style="width: 80px" />
           </template>
         </t-table>
+        <t-empty v-if="!diskIO.length" size="small" description="暂无 IO 采样" />
       </t-card>
     </t-col>
     <!-- 任务执行记录 -->
@@ -253,7 +254,7 @@
           <template #dur="{ row }">{{ fmtDur(row) }}</template>
           <template #time="{ row }">{{ formatMs(row.finished_at || row.started_at) }}</template>
         </t-table>
-        <t-empty v-else description="暂无任务记录" />
+        <t-empty v-else size="small" description="暂无任务记录" />
       </t-card>
     </t-col>
   </t-row>
@@ -743,9 +744,11 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
 .ssh-row + .ssh-row { border-top: 1px dashed var(--td-component-stroke); }
 .ssh-val { flex: 1; min-width: 0; font-size: 13px; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: monospace; }
 .ssh-time { font-size: 12px; color: var(--td-text-color-placeholder); white-space: nowrap; }
-/* 磁盘 IO 汇总行 */
-.io-summary { font-size: 12px; color: var(--td-text-color-secondary); display: inline-flex; gap: 4px; align-items: baseline; }
-.io-summary b { font-weight: 600; }
+/* 磁盘 IO 汇总行：读写双色胶囊 */
+.io-summary { display: inline-flex; gap: 6px; align-items: center; }
+.io-pill { font-size: 12px; padding: 1px 10px; border-radius: 10px; font-variant-numeric: tabular-nums; }
+.io-pill.rx { color: var(--td-brand-color); background: var(--td-brand-color-1, rgba(0,82,217,.08)); }
+.io-pill.tx { color: var(--td-success-color); background: var(--td-success-color-1, rgba(43,164,113,.1)); }
 /* AI 入口卡 */
 .ai-entry { display: flex; align-items: center; gap: 16px; }
 .ai-entry-text { flex: 1; font-size: 13px; color: var(--td-text-color-secondary); line-height: 1.8; }
