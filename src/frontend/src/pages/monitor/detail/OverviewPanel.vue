@@ -116,37 +116,51 @@
       </div>
     </t-card>
 
-    <!-- 负载与运行 -->
+    <!-- 负载与运行：横向 stat 带（满宽一行读全，窄屏自动换行） -->
     <t-card title="负载与运行" :bordered="false">
-      <div class="load-row">
-        <div class="load-item">
+      <div class="load-band">
+        <div class="load-stat">
           <div class="load-num">{{ lm?.load1?.toFixed(2) ?? '-' }}</div>
-          <div class="load-label">1 分钟</div>
+          <div class="load-label">负载 1 分钟</div>
         </div>
-        <div class="load-item">
+        <div class="load-stat">
           <div class="load-num">{{ lm?.load5?.toFixed(2) ?? '-' }}</div>
           <div class="load-label">5 分钟</div>
         </div>
-        <div class="load-item">
+        <div class="load-stat">
           <div class="load-num">{{ lm?.load15?.toFixed(2) ?? '-' }}</div>
           <div class="load-label">15 分钟</div>
         </div>
-      </div>
-      <div v-if="(lm?.swap_total_kb ?? 0) > 0" class="swap-line">
-        <span class="swap-label">Swap</span>
-        <t-progress
-          class="swap-bar"
-          :percentage="pct(lm?.swap_percent)"
-          :status="pctStatus(lm?.swap_percent)"
-          :label="false"
-        />
-        <span class="swap-text">{{ fmtKB(lm?.swap_used_kb) }} / {{ fmtKB(lm?.swap_total_kb) }}</span>
-      </div>
-      <div v-else class="swap-none">无 Swap</div>
-      <div class="res-sub">
-        <span>运行 {{ fmtUptime(lm?.uptime_sec) }}</span>
-        <span>进程 {{ lm?.procs ?? '-' }}</span>
-        <span v-if="meta?.latency_ms != null">延迟 {{ meta.latency_ms.toFixed(1) }} ms</span>
+        <div class="band-sep" />
+        <div class="band-kv">
+          <span class="band-kv-label">运行</span>
+          <span class="band-kv-val">{{ fmtUptime(lm?.uptime_sec) }}</span>
+        </div>
+        <div class="band-kv">
+          <span class="band-kv-label">进程</span>
+          <span class="band-kv-val">{{ lm?.procs ?? '-' }}</span>
+        </div>
+        <div v-if="meta?.latency_ms != null" class="band-kv">
+          <span class="band-kv-label">延迟</span>
+          <span class="band-kv-val">{{ meta.latency_ms.toFixed(1) }} ms</span>
+        </div>
+        <template v-if="(lm?.swap_total_kb ?? 0) > 0">
+          <div class="band-sep" />
+          <div class="swap-line">
+            <span class="swap-label">Swap</span>
+            <t-progress
+              class="swap-bar"
+              :percentage="pct(lm?.swap_percent)"
+              :status="pctStatus(lm?.swap_percent)"
+              :label="false"
+            />
+            <span class="swap-text">{{ fmtKB(lm?.swap_used_kb) }} / {{ fmtKB(lm?.swap_total_kb) }}</span>
+          </div>
+        </template>
+        <div v-else class="band-kv">
+          <span class="band-kv-label">Swap</span>
+          <span class="band-kv-val swap-none">无</span>
+        </div>
       </div>
     </t-card>
 
@@ -947,28 +961,54 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
   font-family: 'SF Mono', Consolas, monospace;
   font-size: 12px;
 }
-/* 负载与运行卡 */
-.load-row {
+/* 负载与运行卡：横向 stat 带 */
+.load-band {
   display: flex;
-  gap: 28px;
-  margin-bottom: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+.load-stat {
+  min-width: 64px;
 }
 .load-num {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 700;
   line-height: 1.2;
   color: var(--td-text-color-primary);
+  font-variant-numeric: tabular-nums;
 }
 .load-label {
   font-size: 12px;
   color: var(--td-text-color-placeholder);
   margin-top: 2px;
 }
+.band-sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--td-component-stroke);
+}
+.band-kv {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.band-kv-label {
+  color: var(--td-text-color-placeholder);
+}
+.band-kv-val {
+  color: var(--td-text-color-primary);
+  font-variant-numeric: tabular-nums;
+}
 .swap-line {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 6px 0 2px;
+  min-width: 220px;
+  flex: 1;
+  max-width: 320px;
 }
 .swap-label,
 .swap-text {
@@ -982,7 +1022,6 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
 .swap-none {
   font-size: 12px;
   color: var(--td-text-color-placeholder);
-  margin: 6px 0 2px;
 }
 /* TCP 连接分布卡 */
 .tcp-total {
