@@ -1,11 +1,12 @@
 <template>
   <div>
     <t-alert theme="info" style="margin-bottom: 16px">
-      例：将客户端 <b>192.168.1.10:3306</b> 映射到服务端 <b>127.0.0.1:13306</b>，然后在服务端用 <code>mysql -h 127.0.0.1 -P 13306</code> 即可访问客户端的 MySQL。
+      例：将客户端 <b>192.168.1.10:3306</b> 映射到服务端 <b>127.0.0.1:13306</b>，然后在服务端用
+      <code>mysql -h 127.0.0.1 -P 13306</code> 即可访问客户端的 MySQL。
     </t-alert>
 
     <t-space align="center" style="margin-bottom: 12px">
-      <t-button size="small" theme="default" :loading="loading" @click="fetchAll">刷新</t-button>
+      <t-button size="small" theme="default" :loading="loading" @click="() => fetchAll()">刷新</t-button>
       <t-button size="small" theme="primary" @click="openCreate">新建转发</t-button>
     </t-space>
 
@@ -28,7 +29,13 @@
     </t-table>
 
     <!-- 新建转发 -->
-    <t-dialog v-model:visible="showCreate" header="新建端口转发" width="560px" :on-confirm="doCreate" :confirm-btn="{ loading: saving }">
+    <t-dialog
+      v-model:visible="showCreate"
+      header="新建端口转发"
+      width="560px"
+      :on-confirm="doCreate"
+      :confirm-btn="{ loading: saving }"
+    >
       <t-form :data="form" label-width="110px">
         <!-- 嵌入详情页时主机已绑定（form 预选），不再显示目标主机下拉 -->
         <t-form-item v-if="!props.agentId" label="目标主机">
@@ -55,16 +62,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
 import { createPortForward, deletePortForward, listAgents, listPortForwards, type PortForward } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 /**
  * 端口转发面板（转发列表/新建/关闭）。
  * agentId 为空时展示全局转发；非空时过滤到该主机，新建预选并锁定。
- * 壳页面（/ops/portfwd）与主机详情「运维」页签共用。
+ * 壳页面（/ops/portfwd）与主机详情「运维」页签共用；10s 静默轮询
+ * （遮罩仅首轮与手动刷新，共享 hook 管理节拍与后台暂停）。
  */
 const props = defineProps<{ agentId?: string }>();
 
@@ -73,12 +82,18 @@ const agents = ref<{ label: string; value: string }[]>([]);
 const loading = ref(false);
 const saving = ref(false);
 const showCreate = ref(false);
-const form = ref({ agent_id: '', local_port: 3306, local_host: '127.0.0.1', target_port: 13306, target_host: '127.0.0.1' });
+const form = ref({
+  agent_id: '',
+  local_port: 3306,
+  local_host: '127.0.0.1',
+  target_port: 13306,
+  target_host: '127.0.0.1',
+});
 
-let timer: number | undefined;
+let fetched = false; // 首轮标记：遮罩只盖第一次加载，此后轮询静默换数据
 
 const visibleForwards = computed(() =>
-  props.agentId ? forwards.value.filter((f) => f.agent_id === props.agentId) : forwards.value
+  props.agentId ? forwards.value.filter((f) => f.agent_id === props.agentId) : forwards.value,
 );
 const agentOptions = computed(() => agents.value);
 
@@ -100,17 +115,29 @@ async function loadAgents() {
     .map((a) => ({ label: `${a.hostname} (${a.ip})`, value: a.agent_id }));
 }
 
-async function fetchAll() {
-  loading.value = true;
+/**
+ * 拉取转发列表。silent=true（轮询通道）：不转 loading、原位静默更新，
+ * 表格/按钮不再每 10s 闪一次；手动刷新与操作后回刷走非静默通道，保留反馈。
+ */
+async function fetchAll(silent = false) {
+  const first = !fetched;
+  if (first || !silent) loading.value = true;
   try {
     forwards.value = await listPortForwards();
   } finally {
-    loading.value = false;
+    fetched = true; // 首次尝试即计（含失败）：持续失败时不每拍闪遮罩，静默重试
+    if (first || !silent) loading.value = false;
   }
 }
 
 function openCreate() {
-  form.value = { agent_id: props.agentId || '', local_port: 3306, local_host: '127.0.0.1', target_port: 13306, target_host: '127.0.0.1' };
+  form.value = {
+    agent_id: props.agentId || '',
+    local_port: 3306,
+    local_host: '127.0.0.1',
+    target_port: 13306,
+    target_host: '127.0.0.1',
+  };
   showCreate.value = true;
 }
 
@@ -152,14 +179,21 @@ function onClose(row: PortForward) {
 
 onMounted(async () => {
   await loadAgents();
-  fetchAll();
-  timer = window.setInterval(fetchAll, 10000);
 });
-onUnmounted(() => window.clearInterval(timer));
+
+/** 轮询通道：静默；共享 hook 管节拍（在飞跳拍/后台标签页暂停/失败保留旧数据） */
+useAutoRefresh(() => fetchAll(true), 10);
 defineExpose({ refresh: fetchAll, openCreate });
 </script>
 
 <style scoped>
-.mono { font-family: monospace; font-size: 12px; }
-code { background: var(--td-bg-color-container-hover); padding: 2px 6px; border-radius: 3px; }
+.mono {
+  font-family: monospace;
+  font-size: 12px;
+}
+code {
+  background: var(--td-bg-color-container-hover);
+  padding: 2px 6px;
+  border-radius: 3px;
+}
 </style>
