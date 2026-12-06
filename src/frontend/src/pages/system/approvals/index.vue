@@ -211,7 +211,7 @@ async function saveDeployConfig() {
   try {
     await http.put('/deploy/config', { server_host: deployForm.serverHost });
     MessagePlugin.success('服务端地址已保存');
-    await fetchAll();
+    await fetchLatest();
   } catch (e: unknown) {
     MessagePlugin.error(`保存失败: ${(e as Error).message}`);
   } finally {
@@ -261,21 +261,40 @@ function formatTime(t?: string | number) {
 }
 
 async function fetchAll() {
+  if (loading.value) return; // 单飞：timer 侧调用防重入（操作触发的刷新见 fetchLatest）
+  await doFetch();
+}
+
+/* 操作成功/保存后立即刷新：必须「新替旧」——在飞的旧响应（批准动作前发出）
+ * 后到会把刚批准的行放回待审批列表，token 丢弃过期响应 */
+let fetchToken = 0;
+async function fetchLatest() {
+  const myToken = ++fetchToken;
+  await doFetch(myToken);
+}
+
+async function doFetch(myToken = ++fetchToken) {
   loading.value = true;
   try {
+    // 三个数据源各自隔离失败：单一接口故障不冻结其余列表（保留旧快照，
+    // 下一拍重试），传输层失败也不再产生 unhandled rejection
     const [appr, agents, unins, settings] = await Promise.all([
-      listApprovals(),
-      listAgents(),
-      listUninstallRequests(),
+      listApprovals().catch(() => null),
+      listAgents().catch(() => null),
+      listUninstallRequests().catch(() => null),
       getSettings().catch(() => null),
     ]);
-    pendings.value = appr.pending || [];
-    serverId.value = appr.server_id || '';
-    approved.value = agents.filter((a) => a.approval === 'approved');
-    uninstalls.value = unins || [];
-    if (settings) autoApprove.value = !!settings.auto_approve;
+    if (myToken !== fetchToken) return;
+    if (appr) {
+      pendings.value = appr.pending || [];
+      serverId.value = appr.server_id || '';
+    }
+    if (agents) approved.value = agents.filter((a) => a.approval === 'approved');
+    if (unins) uninstalls.value = unins;
+    // 保存中的开关不回写：避免 tick 读回旧值与 setAutoApprove 竞态导致开关回弹
+    if (settings && !savingSettings.value) autoApprove.value = !!settings.auto_approve;
   } finally {
-    loading.value = false;
+    if (myToken === fetchToken) loading.value = false;
   }
 }
 
@@ -295,7 +314,7 @@ function onApprove(row: PendingAgent) {
       try {
         await approveAgent(row.agent_id);
         MessagePlugin.success('已批准');
-        fetchAll();
+        fetchLatest();
       } catch (e: any) {
         MessagePlugin.error(e.message || '操作失败');
       }
@@ -313,7 +332,7 @@ function onReject(row: PendingAgent) {
       try {
         await rejectAgent(row.agent_id);
         MessagePlugin.success('已拒绝');
-        fetchAll();
+        fetchLatest();
       } catch (e: any) {
         MessagePlugin.error(e.message || '操作失败');
       }
@@ -333,7 +352,7 @@ function onUninstall(row: UninstallReq, approved: boolean) {
       try {
         await decideUninstall(row.agent_id, approved);
         MessagePlugin.success(approved ? '已批准卸载' : '已拒绝');
-        fetchAll();
+        fetchLatest();
       } catch (e: any) {
         MessagePlugin.error(e.message || '操作失败');
       }
