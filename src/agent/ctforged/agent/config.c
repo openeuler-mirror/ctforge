@@ -405,11 +405,53 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
     return rename(tmp, path);
 }
 
-/* 将扁平配置序列化为 JSON（用于 config_get 应答） */
+/* 将扁平配置序列化为 JSON（用于 config_get 应答）。
+ * 身份字段转义（与握手帧 hs_esc 同族）：name/server_host 可经 config_set
+ * 远程设成任意字节，含引号时帧非法——服务端 DecodePayload 失败，该 agent
+ * 的配置页从此 500，且无法从 UI 改回；machineid/agent_id 虽为本地生成，
+ * 身份帧家族统一转义。转义后最坏 ~3KB（各字段 6 倍膨胀），4096 放足。 */
+static char *cfg_esc(const char *s) {
+    if (!s) s = "";
+    char *out = malloc(strlen(s) * 6 + 1);
+    if (!out) return NULL;
+    size_t n = 0;
+    for (const char *p = s; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '"' || c == '\\') {
+            out[n++] = '\\';
+            out[n++] = (char)c;
+        } else if (c == '\n') {
+            out[n++] = '\\';
+            out[n++] = 'n';
+        } else if (c == '\t') {
+            out[n++] = '\\';
+            out[n++] = 't';
+        } else if (c == '\r') {
+            out[n++] = '\\';
+            out[n++] = 'r';
+        } else if (c < 0x20) {
+            n += (size_t)sprintf(out + n, "\\u%04x", (unsigned)c);
+        } else {
+            out[n++] = *p;
+        }
+    }
+    out[n] = 0;
+    return out;
+}
+
 char *ctc_config_to_json(const ctc_config *cfg) {
-    char *buf = malloc(2048);
+    char *buf = malloc(4096);
     if (!buf) return NULL;
-    snprintf(buf, 2048,
+    char *e_mid = cfg_esc(cfg->machineid);
+    char *e_host = cfg_esc(cfg->server_host);
+    char *e_aid = cfg_esc(cfg->agent_id);
+    char *e_name = cfg_esc(cfg->name);
+    if (!e_mid || !e_host || !e_aid || !e_name) {
+        free(e_mid); free(e_host); free(e_aid); free(e_name);
+        free(buf);
+        return NULL;
+    }
+    int n = snprintf(buf, 4096,
         "{\"config\":{"
         "\"machineid\":\"%s\","
         "\"server_host\":\"%s\","
@@ -427,11 +469,16 @@ char *ctc_config_to_json(const ctc_config *cfg) {
         "\"discover_enable\":\"%d\","
         "\"discover_port\":\"%d\""
         "}}",
-        cfg->machineid, cfg->server_host, cfg->server_port, cfg->agent_id, cfg->name,
+        e_mid, e_host, cfg->server_port, e_aid, e_name,
         cfg->metrics_interval,
         cfg->fast_interval, cfg->temp_interval, cfg->disk_interval, cfg->host_interval,
         cfg->heartbeat_interval, cfg->log_level,
         cfg->use_tls, cfg->discover_enable, cfg->discover_port);
+    free(e_mid); free(e_host); free(e_aid); free(e_name);
+    if (n < 0 || (size_t)n >= 4096) {
+        free(buf);
+        return NULL; /* 超容不应发生（字段有界），防御性放弃而非发截断帧 */
+    }
     return buf;
 }
 
