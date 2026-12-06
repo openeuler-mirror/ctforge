@@ -259,10 +259,10 @@
     </t-col>
   </t-row>
 
-  <!-- 资产信息 + AI 健康 -->
+  <!-- 资产信息 + AI 健康（AI 不可用时资产占满整行，不留半行空白） -->
   <t-row :gutter="12">
-    <t-col :span="12" :xs="24">
-      <t-card title="资产信息" :bordered="false">
+    <t-col :span="aiAvailable ? 12 : 24" :xs="24">
+      <t-card title="资产信息" :bordered="false" :class="{ 'asset-full': !aiAvailable }">
         <template #actions>
           <t-link theme="primary" hover="color" @click="emit('view', 'cmdb')">维护</t-link>
         </template>
@@ -692,6 +692,8 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
 /* 系统信息卡：kv 紧凑双列（资产摘要同款网格） */
 .sys-source { font-size: 12px; color: var(--td-text-color-placeholder); margin-left: 6px; }
 .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; }
+/* AI 不可用时资产卡占满整行 → 键值网格放宽到 4 列 */
+.asset-full .kv-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 24px; }
 .kv-item { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; min-width: 0; }
 .kv-label { flex: none; color: var(--td-text-color-placeholder); }
 .kv-val { flex: 1; min-width: 0; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
