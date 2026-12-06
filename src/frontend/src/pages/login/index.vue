@@ -53,10 +53,7 @@
       </t-form>
     </div>
 
-    <footer class="copyright">
-      <div class="copyright-project">CTForge 是 CTyunOS 安全团队的开源项目</div>
-      <div class="copyright-line">© 2019-{{ new Date().getFullYear() }} CTForge. All rights reserved.</div>
-    </footer>
+    <footer class="copyright">© 2019-{{ new Date().getFullYear() }} CTForge · CTyunOS 安全团队开源项目</footer>
   </div>
 </template>
 
