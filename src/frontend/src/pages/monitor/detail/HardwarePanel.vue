@@ -19,7 +19,6 @@
           <div class="bus-num">{{ usbSerialCount }}</div>
           <div class="bus-label">USB 带序列号</div>
         </div>
-        <div v-if="!busSupported" class="bus-note">Agent 版本过旧，PCI/USB 信息需升级后上报</div>
       </div>
 
       <!-- CPU / 内存 / 平台 -->
@@ -295,8 +294,6 @@ const usbSerialCount = computed(() => {
   if (!list) return '-';
   return list.filter((u) => u.serial).length;
 });
-/** 任一总线字段为 null → agent 过旧 */
-const busSupported = computed(() => hw.value?.pci != null || hw.value?.usb != null);
 const usbColumns: PrimaryTableCol[] = [
   { colKey: 'busdev', title: '总线', width: 80 },
   { colKey: 'vendor', title: '厂商', width: 170, ellipsis: true },
@@ -413,7 +410,6 @@ useAutoRefresh(fetchHw, 60);
 .bus-num { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--td-text-color-primary); }
 .bus-cell.warn .bus-num { color: var(--td-error-color); }
 .bus-label { font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 2px; }
-.bus-note { margin-left: auto; font-size: 12px; color: var(--td-warning-color); }
 /* 序列号/MAC 复制单元格：值 + 复制链接同行 */
 .serial-cell { display: inline-flex; align-items: center; }
 .usage { margin-top: 10px; border-top: 1px solid var(--td-component-border); padding-top: 10px; }
