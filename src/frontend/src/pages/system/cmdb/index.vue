@@ -145,7 +145,7 @@ import { listCMDB, updateCMDB } from '@/api/cmdb';
 import type { CmdbRow } from '@/api/cmdb';
 import { listAccounts, listOrgs, type OrgUnit } from '@/api/agent';
 import type { Account } from '@/api/agent';
-import { getRole, hasPerm } from '@/utils/auth';
+import { hasPerm } from '@/utils/auth';
 
 const rows = ref<CmdbRow[]>([]);
 const accounts = ref<Account[]>([]);
@@ -155,8 +155,8 @@ const showEdit = ref(false);
 const editing = ref<CmdbRow | null>(null);
 const editForm = reactive({ owner: '', org_id: '', env: '', department: '', location: '', description: '' });
 
-const isAdmin = computed(() => getRole() === 'admin');
-// 资产信息维护需 system.cmdb（页面 perm 仅 agent.view，viewer 默认只读）
+// 资产信息维护需 system.cmdb（页面 perm 仅 agent.view，viewer 默认只读；
+// admin 经 system.all 恒真，持有该权限点的高级运维同样可维护）
 const canEditAsset = hasPerm('system.cmdb');
 
 const ownerFilter = ref('');
@@ -222,7 +222,7 @@ const columns = computed<PrimaryTableCol[]>(() => {
     { colKey: 'description', title: '描述', ellipsis: true, cell: (_, { row }: any) => row.description || '-' },
     { colKey: 'updated', title: '维护', width: 170 },
   ];
-  if (isAdmin.value) base.push({ colKey: 'op', title: '操作', width: 80, fixed: 'right' });
+  if (canEditAsset) base.push({ colKey: 'op', title: '操作', width: 80, fixed: 'right' });
   return base;
 });
 
@@ -254,8 +254,8 @@ const fetchAll = async () => {
 };
 
 const openEdit = (row: CmdbRow) => {
-  if (!isAdmin.value) {
-    MessagePlugin.warning('仅管理员可维护资产信息');
+  if (!canEditAsset) {
+    MessagePlugin.warning('无资产维护权限（system.cmdb）');
     return;
   }
   editing.value = row;
