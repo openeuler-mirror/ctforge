@@ -21,47 +21,56 @@
         </div>
       </div>
 
-      <!-- CPU / 内存 / 平台 -->
-      <t-row :gutter="12">
-        <t-col :span="4">
-          <t-card :bordered="false" class="hw-card"><template #title><t-icon name="cpu" style="margin-right:4px" /> CPU</template>
-            <div class="hw-model">{{ hw.cpu_model || '-' }}</div>
-            <div class="hw-kv"><span>物理核</span><b>{{ hw.cpu_cores }}</b></div>
-            <div class="hw-kv"><span>线程</span><b>{{ hw.cpu_threads }}</b></div>
-            <div class="hw-kv" v-if="hw.cpu_mhz"><span>频率</span><b>{{ hw.cpu_mhz.toFixed(0) }} MHz</b></div>
-            <div class="usage" v-if="metrics">
-              <div class="usage-head"><span class="dim">当前使用率</span><b :style="{ color: pctColor(metrics.cpu_percent) }">{{ metrics.cpu_percent.toFixed(1) }}%</b></div>
-              <t-progress :percentage="Math.min(100, Math.round(metrics.cpu_percent))" :color="pctColor(metrics.cpu_percent)" :label="false" :stroke-width="6" />
-            </div>
-          </t-card>
-        </t-col>
-        <t-col :span="4">
-          <t-card :bordered="false" class="hw-card"><template #title><t-icon name="laptop" style="margin-right:4px" /> 内存</template>
-            <div class="hw-model">{{ formatKB(hw.mem_total_kb) }}</div>
-            <div class="hw-kv"><span>Swap</span><b>{{ formatKB(hw.swap_total_kb) }}</b></div>
-            <div class="usage" v-if="metrics">
-              <div class="usage-head">
-                <span class="dim">当前使用</span>
-                <b :style="{ color: pctColor(metrics.mem_percent) }">{{ metrics.mem_percent.toFixed(1) }}%</b>
-              </div>
-              <t-progress :percentage="Math.min(100, Math.round(metrics.mem_percent))" :color="pctColor(metrics.mem_percent)" :label="false" :stroke-width="6" />
-              <div class="dim" style="margin-top: 4px">已用 {{ formatKB(metrics.mem_used_kb) }} / {{ formatKB(metrics.mem_total_kb) }}</div>
-            </div>
-          </t-card>
-        </t-col>
-        <t-col :span="4">
-          <t-card :bordered="false" class="hw-card"><template #title><t-icon name="desktop" style="margin-right:4px" /> 平台</template>
-            <div class="hw-kv"><span>虚拟化</span><b>{{ hw.virtualization || '物理机' }}</b></div>
-            <div class="hw-kv" v-if="hw.bios_vendor"><span>BIOS</span><b>{{ hw.bios_vendor }}</b></div>
-            <div class="hw-kv" v-if="hw.board_name"><span>主板</span><b>{{ hw.board_name }}</b></div>
-            <div class="hw-kv" v-if="hw.machine_id">
-              <span>MachineID</span>
-              <b class="mono mid" :title="hw.machine_id">{{ hw.machine_id }}</b>
-              <t-link theme="primary" hover="color" size="small" style="margin-left: 6px" @click="copyText(hw.machine_id, 'MachineID')">复制</t-link>
-            </div>
-          </t-card>
-        </t-col>
-      </t-row>
+      <!-- CPU：满宽单卡，型号领跑 + 参数内联 + 使用率仪表靠右 -->
+      <t-card :bordered="false" class="hw-card">
+        <template #title><t-icon name="cpu" style="margin-right: 4px" /> CPU</template>
+        <div class="hw-band">
+          <div class="hw-model">{{ hw.cpu_model || '-' }}</div>
+          <div class="hw-kvs">
+            <div class="band-kv"><span class="band-kv-label">物理核</span><span class="band-kv-val">{{ hw.cpu_cores }}</span></div>
+            <div class="band-kv"><span class="band-kv-label">线程</span><span class="band-kv-val">{{ hw.cpu_threads }}</span></div>
+            <div class="band-kv" v-if="hw.cpu_mhz"><span class="band-kv-label">频率</span><span class="band-kv-val">{{ hw.cpu_mhz.toFixed(0) }} MHz</span></div>
+          </div>
+          <div class="hw-usage" v-if="metrics">
+            <div class="usage-head"><span class="dim">当前使用率</span><b :style="{ color: pctColor(metrics.cpu_percent) }">{{ metrics.cpu_percent.toFixed(1) }}%</b></div>
+            <t-progress :percentage="Math.min(100, Math.round(metrics.cpu_percent))" :color="pctColor(metrics.cpu_percent)" :label="false" :stroke-width="6" />
+          </div>
+        </div>
+      </t-card>
+
+      <!-- 内存：满宽单卡，容量领跑 + Swap 内联 + 使用率仪表靠右 -->
+      <t-card :bordered="false" class="hw-card">
+        <template #title><t-icon name="laptop" style="margin-right: 4px" /> 内存</template>
+        <div class="hw-band">
+          <div class="hw-model">{{ formatKB(hw.mem_total_kb) }}</div>
+          <div class="hw-kvs">
+            <div class="band-kv"><span class="band-kv-label">Swap</span><span class="band-kv-val">{{ formatKB(hw.swap_total_kb) }}</span></div>
+          </div>
+          <div class="hw-usage" v-if="metrics">
+            <div class="usage-head"><span class="dim">当前使用</span><b :style="{ color: pctColor(metrics.mem_percent) }">{{ metrics.mem_percent.toFixed(1) }}%</b></div>
+            <t-progress :percentage="Math.min(100, Math.round(metrics.mem_percent))" :color="pctColor(metrics.mem_percent)" :label="false" :stroke-width="6" />
+            <div class="dim" style="margin-top: 4px">已用 {{ formatKB(metrics.mem_used_kb) }} / {{ formatKB(metrics.mem_total_kb) }}</div>
+          </div>
+        </div>
+      </t-card>
+
+      <!-- 平台：满宽单卡，kv 横带（分隔线分组） -->
+      <t-card :bordered="false" class="hw-card">
+        <template #title><t-icon name="desktop" style="margin-right: 4px" /> 平台</template>
+        <div class="hw-band">
+          <div class="band-kv"><span class="band-kv-label">虚拟化</span><span class="band-kv-val">{{ hw.virtualization || '物理机' }}</span></div>
+          <div class="band-sep" />
+          <div class="band-kv" v-if="hw.bios_vendor"><span class="band-kv-label">BIOS</span><span class="band-kv-val">{{ hw.bios_vendor }}</span></div>
+          <div class="band-sep" v-if="hw.bios_vendor && (hw.board_name || hw.machine_id)" />
+          <div class="band-kv" v-if="hw.board_name"><span class="band-kv-label">主板</span><span class="band-kv-val">{{ hw.board_name }}</span></div>
+          <div class="band-sep" v-if="hw.board_name && hw.machine_id" />
+          <div class="band-kv" v-if="hw.machine_id">
+            <span class="band-kv-label">MachineID</span>
+            <span class="band-kv-val mono" :title="hw.machine_id">{{ hw.machine_id }}</span>
+            <t-link theme="primary" hover="color" size="small" style="margin-left: 6px" @click="copyText(hw.machine_id, 'MachineID')">复制</t-link>
+          </div>
+        </div>
+      </t-card>
 
       <!-- 磁盘 -->
       <t-card :bordered="false" style="margin-top: 12px">
@@ -397,12 +406,57 @@ useAutoRefresh(fetchHw, 60);
 </script>
 
 <style scoped>
-.hw-card { min-height: 170px; }
-.hw-model { font-size: 13px; font-weight: 600; margin-bottom: 12px; line-height: 1.4; }
-.hw-kv { display: flex; justify-content: space-between; padding: 4px 0; font-size: 12px; align-items: center; gap: 8px; }
-.hw-kv span { color: var(--td-text-color-secondary); flex-shrink: 0; }
-.hw-kv b { color: var(--td-text-color-primary); text-align: right; word-break: break-all; }
-.mid { font-size: 11px; }
+/* 满宽卡：上下罗列间距（与后续表格卡 12px 边距相遇时折叠） */
+.hw-card { margin-bottom: 12px; }
+/* 满宽卡横带布局：型号/参数/仪表 一行排开 */
+.hw-band {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+.hw-model {
+  flex: 1;
+  min-width: 200px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--td-text-color-primary);
+}
+.hw-kvs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+.band-kv {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.band-kv-label {
+  color: var(--td-text-color-placeholder);
+}
+.band-kv-val {
+  color: var(--td-text-color-primary);
+  font-variant-numeric: tabular-nums;
+}
+.band-kv-val.mono {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 12px;
+}
+.band-sep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--td-component-stroke);
+}
+/* 使用率仪表：靠右固定宽度，读数 + 进度条 */
+.hw-usage {
+  width: 240px;
+  flex: none;
+}
 .hw-search { width: 220px; }
 /* 总线概览条 */
 .bus-strip { display: flex; align-items: center; gap: 28px; padding: 10px 4px 14px; flex-wrap: wrap; }
@@ -412,7 +466,6 @@ useAutoRefresh(fetchHw, 60);
 .bus-label { font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 2px; }
 /* 序列号/MAC 复制单元格：值 + 复制链接同行 */
 .serial-cell { display: inline-flex; align-items: center; }
-.usage { margin-top: 10px; border-top: 1px solid var(--td-component-border); padding-top: 10px; }
 .usage-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 12px; }
 .usage-head b { font-size: 14px; }
 .dim { color: var(--td-text-color-placeholder); font-size: 12px; }
