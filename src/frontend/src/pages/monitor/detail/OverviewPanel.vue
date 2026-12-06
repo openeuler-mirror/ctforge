@@ -4,43 +4,52 @@
     主机当前离线，展示的是最后一次上报的快照数据（最后在线 {{ formatTs(lastOnlineMs) }}）；告警规则修改与任务下发将无法送达。
   </t-alert>
 
-  <!-- 资源状态：CPU / 内存 / 磁盘 / 网络 四联卡（数据来自详情页 meta，随其轮询刷新） -->
-  <t-row :gutter="12" class="res-strip">
-    <t-col :span="6" :xs="24" :sm="12">
-      <t-card :bordered="false" class="res-card">
-        <div class="res-title">CPU</div>
+  <!-- 资源状态：单面板四列 stat（数据来自详情页 meta，随其轮询刷新） -->
+  <t-card :bordered="false" class="res-panel">
+    <template #title>
+      <t-space :size="8" align="center">
+        <t-icon name="dashboard" />
+        <span>资源状态</span>
+      </t-space>
+    </template>
+    <template #actions>
+      <span class="res-fresh">更新于 {{ freshAt }}</span>
+    </template>
+    <div class="res-grid">
+      <div class="res-cell">
+        <div class="res-head">
+          <t-icon name="cpu" size="18px" class="res-icon" />
+          <span class="res-title">CPU</span>
+          <span v-if="lm?.cpu_steal_percent != null && lm.cpu_steal_percent >= 0.5" class="res-flag">偷取 {{ lm.cpu_steal_percent.toFixed(1) }}%</span>
+        </div>
         <div class="res-value">{{ fmtPct(lm?.cpu_percent) }}</div>
-        <t-progress :percentage="pct(lm?.cpu_percent)" :status="pctStatus(lm?.cpu_percent)" :label="false" />
-        <div class="res-sub">
-          <span>负载 {{ lm?.load1 != null ? lm.load1.toFixed(2) : '-' }}</span>
-          <span v-if="lm?.cpu_steal_percent != null && lm.cpu_steal_percent >= 0.5">偷取 {{ lm.cpu_steal_percent.toFixed(1) }}%</span>
+        <div class="res-track"><div class="res-bar" :style="barStyle(lm?.cpu_percent)" /></div>
+        <div class="res-sub">负载 {{ lm?.load1 != null ? lm.load1.toFixed(2) : '-' }}</div>
+      </div>
+      <div class="res-cell">
+        <div class="res-head">
+          <t-icon name="server" size="18px" class="res-icon" />
+          <span class="res-title">内存</span>
         </div>
-      </t-card>
-    </t-col>
-    <t-col :span="6" :xs="24" :sm="12">
-      <t-card :bordered="false" class="res-card">
-        <div class="res-title">内存</div>
         <div class="res-value">{{ fmtPct(lm?.mem_percent) }}</div>
-        <t-progress :percentage="pct(lm?.mem_percent)" :status="pctStatus(lm?.mem_percent)" :label="false" />
-        <div class="res-sub">
-          <span>已用 {{ fmtKB(lm?.mem_used_kb) }} / {{ fmtKB(lm?.mem_total_kb) }}</span>
-          <span v-if="lm?.mem_available_kb">可用 {{ fmtKB(lm.mem_available_kb) }}</span>
+        <div class="res-track"><div class="res-bar" :style="barStyle(lm?.mem_percent)" /></div>
+        <div class="res-sub">已用 {{ fmtKB(lm?.mem_used_kb) }} / {{ fmtKB(lm?.mem_total_kb) }}<template v-if="lm?.mem_available_kb"> · 可用 {{ fmtKB(lm.mem_available_kb) }}</template></div>
+      </div>
+      <div class="res-cell">
+        <div class="res-head">
+          <t-icon name="hard-drive" size="18px" class="res-icon" />
+          <span class="res-title">磁盘</span>
         </div>
-      </t-card>
-    </t-col>
-    <t-col :span="6" :xs="24" :sm="12">
-      <t-card :bordered="false" class="res-card">
-        <div class="res-title">磁盘</div>
         <div class="res-value">{{ fmtPct(lm?.disk_percent) }}</div>
-        <t-progress :percentage="pct(lm?.disk_percent)" :status="pctStatus(lm?.disk_percent)" :label="false" />
-        <div class="res-sub">
-          <span>已用 {{ fmtKB(lm?.disk_used_kb) }} / {{ fmtKB(lm?.disk_total_kb) }}</span>
+        <div class="res-track"><div class="res-bar" :style="barStyle(lm?.disk_percent)" /></div>
+        <div class="res-sub">已用 {{ fmtKB(lm?.disk_used_kb) }} / {{ fmtKB(lm?.disk_total_kb) }}</div>
+      </div>
+      <div class="res-cell">
+        <div class="res-head">
+          <t-icon name="internet" size="18px" class="res-icon" />
+          <span class="res-title">网络</span>
+          <span class="res-flag">TCP {{ meta?.net_conns ?? '-' }}</span>
         </div>
-      </t-card>
-    </t-col>
-    <t-col :span="6" :xs="24" :sm="12">
-      <t-card :bordered="false" class="res-card">
-        <div class="res-title">网络</div>
         <div class="res-value res-value-pair">
           <span class="net-rx">↓{{ fmtBps(meta?.net_rx_rate) }}</span>
           <span class="net-tx">↑{{ fmtBps(meta?.net_tx_rate) }}</span>
@@ -50,13 +59,10 @@
           <polyline v-if="rxSpark" :points="rxSpark" class="spark-rx" />
           <polyline v-if="txSpark" :points="txSpark" class="spark-tx" />
         </svg>
-        <div class="res-sub">
-          <span>峰值 ↓{{ fmtBps(rxPeak) }} ↑{{ fmtBps(txPeak) }}</span>
-          <span>TCP 连接 {{ meta?.net_conns ?? '-' }}</span>
-        </div>
-      </t-card>
-    </t-col>
-  </t-row>
+        <div class="res-sub">峰值 ↓{{ fmtBps(rxPeak) }} ↑{{ fmtBps(txPeak) }}</div>
+      </div>
+    </div>
+  </t-card>
 
   <!-- 系统信息：身份 + 环境画像（全部来自 meta，无额外请求） -->
   <t-row :gutter="12" style="margin-bottom: 12px">
@@ -400,6 +406,13 @@ function pctStatus(v?: number): 'active' | 'warning' | 'error' {
   if (v >= 75) return 'warning';
   return 'active';
 }
+/** 资源条内联样式：语义色（常态品牌蓝，75% 警告橙，90% 异常红）+ 定宽 */
+function barStyle(v?: number) {
+  const s = pctStatus(v);
+  const color = s === 'error' ? 'var(--td-error-color)'
+    : s === 'warning' ? 'var(--td-warning-color)' : 'var(--td-brand-color)';
+  return { width: `${pct(v)}%`, background: color };
+}
 function fmtKB(kb?: number) {
   if (kb == null) return '-';
   const units = ['KB', 'MB', 'GB', 'TB'];
@@ -605,24 +618,52 @@ onMounted(() => {
 });
 
 /** 数据轮询：共享 hook —— 挂载即拉取、上一轮未结束自动跳过、后台标签页暂停、单次失败不断流 */
-useAutoRefresh(fetchAll, 10);
+const { lastRefreshAt } = useAutoRefresh(fetchAll, 10);
+/** 面板头「更新于」指示：取最近一轮完成时刻（秒级节流显示） */
+const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('HH:mm:ss') : '--:--:--'));
 </script>
 
 <style scoped>
 /* 离线横幅 */
 .offline-alert { margin-bottom: 12px; }
-/* 资源状态四联卡 */
-.res-strip { margin-bottom: 12px; }
-.res-card :deep(.t-card__body) { padding: 16px; }
-.res-title { font-size: 13px; color: var(--td-text-color-secondary); margin-bottom: 8px; }
-.res-value { font-size: 22px; font-weight: 600; line-height: 1.2; margin-bottom: 10px; color: var(--td-text-color-primary); }
-.res-value-pair { display: flex; gap: 12px; align-items: baseline; font-size: 16px; }
+/* 资源状态面板：单卡四列 stat，列间细分隔线 */
+.res-panel { margin-bottom: 12px; }
+.res-panel :deep(.t-card__body) { padding: 20px 24px; }
+.res-fresh { font-size: 12px; color: var(--td-text-color-placeholder); font-variant-numeric: tabular-nums; }
+.res-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.res-cell { min-width: 0; padding: 2px 20px; }
+.res-cell:first-child { padding-left: 0; }
+.res-cell:last-child { padding-right: 0; }
+.res-cell + .res-cell { border-left: 1px solid var(--td-component-stroke); }
+.res-head { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+.res-icon { color: var(--td-text-color-placeholder); }
+.res-title { font-size: 13px; font-weight: 600; color: var(--td-text-color-secondary); }
+.res-flag { margin-left: auto; font-size: 11px; color: var(--td-text-color-placeholder); white-space: nowrap; }
+.res-value { font-size: 26px; font-weight: 700; line-height: 1.15; margin-bottom: 10px; color: var(--td-text-color-primary); font-variant-numeric: tabular-nums; }
+.res-value-pair { display: flex; gap: 14px; align-items: baseline; font-size: 18px; font-weight: 600; }
 .net-rx { color: var(--td-brand-color); }
 .net-tx { color: var(--td-success-color); }
-.net-spark { width: 100%; height: 28px; display: block; margin-bottom: 2px; }
+/* 粗圆角进度条（自绘：语义色由 barStyle 控制） */
+.res-track { height: 8px; border-radius: 4px; background: var(--td-bg-color-component); overflow: hidden; }
+.res-bar { height: 100%; border-radius: 4px; transition: width 0.6s ease, background 0.3s ease; }
+.net-spark { width: 100%; height: 28px; display: block; margin-bottom: 4px; }
 .spark-rx { fill: none; stroke: var(--td-brand-color); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .spark-tx { fill: none; stroke: var(--td-success-color); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.res-sub { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 8px; }
+.res-sub { font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 991px) {
+  .res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 20px; }
+  .res-cell { padding: 0 20px; }
+  .res-cell:nth-child(odd) { padding-left: 0; border-left: none; }
+  .res-cell:nth-child(even) { padding-right: 0; }
+  .res-cell:nth-child(n+3) { border-top: 1px solid var(--td-component-stroke); padding-top: 20px; margin-top: -20px; }
+}
+@media (max-width: 639px) {
+  .res-grid { grid-template-columns: 1fr; row-gap: 0; }
+  .res-cell { padding: 16px 0; border-left: none; }
+  .res-cell + .res-cell { border-top: 1px solid var(--td-component-stroke); border-left: none; }
+  .res-cell:nth-child(n+3) { margin-top: 0; padding-top: 16px; }
+  .res-cell:first-child { padding-top: 0; }
+}
 /* 系统信息卡 */
 .sys-remark { color: var(--td-text-color-secondary); }
 .sys-source { font-size: 12px; color: var(--td-text-color-placeholder); margin-left: 6px; }
