@@ -18,6 +18,38 @@
 static int g_discover_run = 0;
 static pthread_t g_tid;
 
+/* 身份字段 JSON 转义（引号/反斜杠/控制字符）——与握手帧 hs_esc 同族：
+ * name 管理员可设、hostname 内核接受任意字节，含特殊字符时帧必须仍是
+ * 合法 JSON，否则服务端 json.Unmarshal 失败静默丢弃，主机永不上发现列表 */
+static char *disc_esc(const char *s) {
+    if (!s) s = "";
+    char *out = malloc(strlen(s) * 6 + 1);
+    if (!out) return NULL;
+    size_t n = 0;
+    for (const char *p = s; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '"' || c == '\\') {
+            out[n++] = '\\';
+            out[n++] = (char)c;
+        } else if (c == '\n') {
+            out[n++] = '\\';
+            out[n++] = 'n';
+        } else if (c == '\t') {
+            out[n++] = '\\';
+            out[n++] = 't';
+        } else if (c == '\r') {
+            out[n++] = '\\';
+            out[n++] = 'r';
+        } else if (c < 0x20) {
+            n += (size_t)sprintf(out + n, "\\u%04x", (unsigned)c);
+        } else {
+            out[n++] = *p;
+        }
+    }
+    out[n] = 0;
+    return out;
+}
+
 static void *discover_loop(void *arg) {
     ctc_config cfg = *(ctc_config *)arg;
     free(arg);
@@ -47,13 +79,31 @@ static void *discover_loop(void *arg) {
     char my_ip[64] = "";
     ctc_detect_local_ip(-1, "255.255.255.255", my_ip, sizeof(my_ip));
 
-    char body[1200];
+    /* body 与报文缓冲对齐（pkt[1152] = 6 头 + 1146 体）：合法字段
+     * 上限约 821B，留足余量；would-be 检查保证 blen 同时是实际写入长度 */
+    char body[1146];
+    /* 转义后拼帧（would-be 长度校验）：任一字段转义失败或超出帧容量
+     * 则放弃本轮广播——snprintf 返回值是期望长度而非写入上限，
+     * 截断帧是非法 JSON，广播出去同样会被服务端丢弃 */
+    char *e_id = disc_esc(cfg.agent_id);
+    char *e_name = disc_esc(cfg.name);
+    char *e_host = disc_esc(un.nodename);
+    if (!e_id || !e_name || !e_host) {
+        free(e_id); free(e_name); free(e_host);
+        close(fd);
+        return NULL;
+    }
     int blen = snprintf(body, sizeof(body),
         "{\"agent_id\":\"%s\",\"name\":\"%s\",\"hostname\":\"%s\",\"os\":\"%s\","
         "\"os_version\":\"%s\",\"kernel\":\"%s\",\"arch\":\"%s\",\"version\":\"%s\","
         "\"ip\":\"%s\",\"disk_percent\":%.2f,\"port\":%d}",
-        cfg.agent_id, cfg.name, un.nodename, un.sysname,
+        e_id, e_name, e_host, un.sysname,
         os_ver, kernel, un.machine, CTC_VERSION, my_ip, m.disk_percent, cfg.server_port);
+    free(e_id); free(e_name); free(e_host);
+    if (blen < 0 || (size_t)blen >= sizeof(body)) {
+        close(fd);
+        return NULL;
+    }
 
     unsigned char pkt[1152];
     memcpy(pkt, "CTC1", 4);
