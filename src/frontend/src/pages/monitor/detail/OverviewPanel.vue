@@ -64,34 +64,47 @@
     </div>
   </t-card>
 
-  <!-- 系统信息：身份 + 环境画像（全部来自 meta，无额外请求） -->
+  <!-- 系统信息 + 负载 + TCP（+温度）：一行看全机器画像 -->
   <t-row :gutter="12" style="margin-bottom: 12px">
-    <t-col :span="24">
-      <t-card title="系统信息" :bordered="false">
-        <t-descriptions :column="4" size="small">
-          <t-descriptions-item label="主机名">
-            {{ meta?.hostname || '-' }}<span v-if="meta?.remark" class="sys-remark">（{{ meta.remark }}）</span>
-          </t-descriptions-item>
-          <t-descriptions-item label="IP 地址">
-            {{ meta?.ip || '-' }}
-            <span v-if="meta?.source_ip && meta.source_ip !== meta.ip" class="sys-source">源 {{ meta.source_ip }}</span>
-          </t-descriptions-item>
-          <t-descriptions-item label="操作系统">{{ osName }}</t-descriptions-item>
-          <t-descriptions-item label="内核">{{ meta?.kernel || '-' }}</t-descriptions-item>
-          <t-descriptions-item label="架构">{{ meta?.arch || '-' }}</t-descriptions-item>
-          <t-descriptions-item label="Agent 版本">{{ meta?.version ? 'v' + meta.version : '-' }}</t-descriptions-item>
-          <t-descriptions-item label="累计离线">{{ meta?.offline_count ?? 0 }} 次</t-descriptions-item>
-          <t-descriptions-item label="机器标识">
-            <span class="sys-mid">{{ meta?.machineid ? meta.machineid.slice(0, 16) : '-' }}</span>
-          </t-descriptions-item>
-        </t-descriptions>
+    <t-col :span="rowSpan" :xs="24">
+      <t-card title="系统信息" :bordered="false" class="sys-card">
+        <div class="kv-grid">
+          <div class="kv-item">
+            <span class="kv-label">主机名</span>
+            <span class="kv-val" :title="meta?.hostname">{{ meta?.hostname || '-' }}<template v-if="meta?.remark">（{{ meta.remark }}）</template></span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">IP 地址</span>
+            <span class="kv-val" :title="meta?.ip">{{ meta?.ip || '-' }}<template v-if="meta?.source_ip && meta.source_ip !== meta.ip"> <span class="sys-source">源 {{ meta.source_ip }}</span></template></span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">操作系统</span>
+            <span class="kv-val" :title="osName">{{ osName }}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">架构</span>
+            <span class="kv-val">{{ meta?.arch || '-' }}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">内核</span>
+            <span class="kv-val mono" :title="meta?.kernel">{{ meta?.kernel || '-' }}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">Agent 版本</span>
+            <span class="kv-val">{{ meta?.version ? 'v' + meta.version : '-' }}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">累计离线</span>
+            <span class="kv-val">{{ meta?.offline_count ?? 0 }} 次</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-label">机器标识</span>
+            <span class="kv-val mono" :title="meta?.machineid">{{ meta?.machineid || '-' }}</span>
+          </div>
+        </div>
       </t-card>
     </t-col>
-  </t-row>
-
-  <!-- 运行与负载 -->
-  <t-row :gutter="12" style="margin-bottom: 12px">
-    <t-col :span="8" :xs="24">
+    <t-col :span="rowSpan" :xs="24">
       <t-card title="负载与运行" :bordered="false">
         <div class="load-row">
           <div class="load-item"><div class="load-num">{{ lm?.load1?.toFixed(2) ?? '-' }}</div><div class="load-label">1 分钟</div></div>
@@ -112,7 +125,7 @@
       </t-card>
     </t-col>
     <!-- TCP 连接分布 -->
-    <t-col :span="8" :xs="24">
+    <t-col :span="rowSpan" :xs="24">
       <t-card title="TCP 连接" :bordered="false">
         <div class="tcp-total"><span class="tcp-num">{{ lm?.tcp?.total ?? 0 }}</span><span class="tcp-unit">条连接</span></div>
         <div v-if="(lm?.tcp?.total ?? 0) > 0" class="tcp-bar">
@@ -130,7 +143,7 @@
       </t-card>
     </t-col>
     <!-- 温度（hwmon 传感器；虚机通常无传感器则整卡隐藏） -->
-    <t-col v-if="(lm?.temps?.length ?? 0) > 0" :span="8" :xs="24">
+    <t-col v-if="hasTemps" :span="rowSpan" :xs="24">
       <t-card title="温度" :bordered="false">
         <div v-for="t in lm!.temps!" :key="`${t.name}-${t.temp_index}`" class="temp-row">
           <span class="temp-name" :title="t.name">{{ t.label || t.name }}</span>
@@ -250,10 +263,10 @@
           <t-link theme="primary" hover="color" @click="emit('view', 'cmdb')">维护</t-link>
         </template>
         <template v-if="assetRows.length">
-          <div class="asset-grid">
-            <div v-for="r in assetRows" :key="r.label" class="asset-item">
-              <span class="asset-label">{{ r.label }}</span>
-              <span class="asset-val" :title="r.value">{{ r.value }}</span>
+          <div class="kv-grid">
+            <div v-for="r in assetRows" :key="r.label" class="kv-item">
+              <span class="kv-label">{{ r.label }}</span>
+              <span class="kv-val" :title="r.value">{{ r.value }}</span>
             </div>
           </div>
           <div v-if="meta?.asset?.updated_at" class="res-sub">
@@ -375,6 +388,9 @@ const aiResult = ref<any>(null);
 
 /** 详情页 meta 的实时指标（随父级 15s 轮询响应式更新） */
 const lm = computed(() => props.meta?.last_metrics ?? null);
+/** 传感器（虚机无 → 隐藏温度卡，第二行 3 卡放宽到 span 8） */
+const hasTemps = computed(() => (props.meta?.last_metrics?.temps?.length ?? 0) > 0);
+const rowSpan = computed(() => (hasTemps.value ? 6 : 8));
 
 /** 迷你趋势线：历史数组 → SVG polyline 坐标（窗口内归一化，至少 2 点才画） */
 const SPARK_W = 120;
@@ -664,10 +680,13 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
   .res-cell:nth-child(n+3) { margin-top: 0; padding-top: 16px; }
   .res-cell:first-child { padding-top: 0; }
 }
-/* 系统信息卡 */
-.sys-remark { color: var(--td-text-color-secondary); }
+/* 系统信息卡：kv 紧凑双列（资产摘要同款网格） */
 .sys-source { font-size: 12px; color: var(--td-text-color-placeholder); margin-left: 6px; }
-.sys-mid { font-family: monospace; font-size: 12px; }
+.kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; }
+.kv-item { display: flex; align-items: baseline; gap: 8px; font-size: 12.5px; min-width: 0; }
+.kv-label { flex: none; color: var(--td-text-color-placeholder); }
+.kv-val { flex: 1; min-width: 0; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kv-val.mono { font-family: 'SF Mono', Consolas, monospace; font-size: 12px; }
 /* 负载与运行卡 */
 .load-row { display: flex; gap: 28px; margin-bottom: 10px; }
 .load-num { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--td-text-color-primary); }
@@ -715,11 +734,6 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
 .ssh-row + .ssh-row { border-top: 1px dashed var(--td-component-stroke); }
 .ssh-val { flex: 1; min-width: 0; font-size: 13px; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: monospace; }
 .ssh-time { font-size: 12px; color: var(--td-text-color-placeholder); white-space: nowrap; }
-/* 资产信息卡 */
-.asset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; }
-.asset-item { display: flex; align-items: baseline; gap: 10px; font-size: 13px; min-width: 0; }
-.asset-label { flex: none; color: var(--td-text-color-secondary); }
-.asset-val { flex: 1; min-width: 0; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 磁盘 IO 汇总行 */
 .io-summary { font-size: 12px; color: var(--td-text-color-secondary); display: inline-flex; gap: 4px; align-items: baseline; }
 .io-summary b { font-weight: 600; }
