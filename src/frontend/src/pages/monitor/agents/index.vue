@@ -415,7 +415,8 @@ function netSummary(row: any): string {
 function osDisplay(row: any): string {  const full = row.os_version;
   if (full) {
     // 从 "Fedora Linux 44 (Server Edition)" 提取 "Fedora 44 Server"
-    const m = full.match(/^(Fedora|Ubuntu|CTyunOS|CentOS|Rocky|AlmaLinux|Debian|openSUSE|SLES|Alpine|Kylin|UOS|EulerOS|Anolis|OpenCloudOS)(?:\s+Linux)?\s*([\d.]+)?/i);
+    // openEuler（本项目主打系统）此前漏收，走短格式失败只能粗暴截断
+    const m = full.match(/^(Fedora|Ubuntu|CTyunOS|CentOS|Rocky|AlmaLinux|Debian|openSUSE|SLES|Alpine|Kylin|UOS|openEuler|EulerOS|Anolis|OpenCloudOS)(?:\s+Linux)?\s*([\d.]+)?/i);
     if (m) {
       const distro = m[1];
       const ver = m[2] || '';
@@ -437,9 +438,14 @@ function formatTime(t: string) {
 }
 
 async function fetchData() {
+  // 单飞守卫：10s 轮询在上一拉取在飞时不再叠加（慢后端下先发后到的
+  // 旧响应会把列表数据回退一个周期，请求也会越积越多）
+  if (loading.value) return;
   loading.value = true;
   try {
     agents.value = await listAgents();
+  } catch {
+    // 拉取失败保留旧快照：下次轮询自动重试；不吞成 unhandled rejection
   } finally {
     loading.value = false;
   }
