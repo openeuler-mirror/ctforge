@@ -193,6 +193,9 @@ watch(
   (m) => {
     formValues.value = {};
     activeForm.value = {};
+    // 切模块清空上一模块的结果区（在途响应由 runSub 过期丢弃兜底）
+    resultText.value = null;
+    policyRows.value = [];
     for (const cmd of m.cmds) {
       (cmd.forms || []).forEach((_, fi) => initForm(cmd, fi));
       if ((cmd.forms || []).length > 1) activeForm.value[cmd.name] = 0;
@@ -235,23 +238,28 @@ function buildSubcmd(f: MetaForm, vals: Record<string, string>): string | null {
   return parts.length ? parts.join(' ') : '';
 }
 
-async function runSub(subcmd: string, title: string): Promise<Record<string, unknown> | null> {
+async function runSub(subcmd: string, title: string): Promise<boolean> {
+  /* 调用时捕获目标：切模块后迟到响应不写结果区、不弹提示 */
+  const aid = props.agentId;
+  const mod = props.module;
   running.value = true;
   try {
-    const res = await ctforgeModCmd(props.agentId, props.module, subcmd);
+    const res = await ctforgeModCmd(aid, mod, subcmd);
+    if (props.agentId !== aid || props.module !== mod) return false;
     resultText.value = typeof res === 'string' ? res : JSON.stringify(res, null, 2);
     resultTitle.value = title;
     const code = (res as { code?: number })?.code;
     const msg = (res as { msg?: string })?.msg || '';
     if (typeof code === 'number' && code !== 0) {
       MessagePlugin.error(msg || 'CTForge 返回错误');
-    } else {
-      MessagePlugin.success(msg || '执行成功');
+      return false;
     }
-    return res as Record<string, unknown>;
+    MessagePlugin.success(msg || '执行成功');
+    return true;
   } catch (e: unknown) {
+    if (props.agentId !== aid || props.module !== mod) return false;
     MessagePlugin.error(`执行失败: ${(e as Error).message}`);
-    return null;
+    return false;
   } finally {
     running.value = false;
   }
@@ -263,20 +271,30 @@ async function submitForm(cmd: MetaCmd, fi: number) {
   const args = buildSubcmd(f, vals);
   if (args === null) return;
   const sub = args ? `${cmd.name} ${args}` : cmd.name;
-  await runSub(sub, `${props.module} ${sub}`);
-  emit('changed');
-  refreshPolicy();
+  if (await runSub(sub, `${props.module} ${sub}`)) {
+    emit('changed');
+    refreshPolicy();
+  }
 }
 
 // 策略表：dump → meta.policy.list 字段
 async function refreshPolicy() {
   if (!policyCmd.value || !props.agentId) return;
   const pol = policyCmd.value.policy!;
-  const cmdName = props.meta.cmds.find((c) => c.report && c.forms === undefined)?.name || 'dump';
-  // policy 数据源固定走 dump
+  /* 调用时捕获目标：切模块后旧策略行不得写进新模块上下文；
+   * meta watch 的立即拉取会被 loadingPolicy 护栏吞掉——过期响应
+   * 丢弃后须为新目标补拉一次，否则要等下个 10s tick */
+  const aid = props.agentId;
+  const mod = props.module;
+  let stale = false;
   loadingPolicy.value = true;
   try {
-    const res = await ctforgeModCmd(props.agentId, props.module, 'dump');
+    // policy 数据源固定走 dump
+    const res = await ctforgeModCmd(aid, mod, 'dump');
+    if (props.agentId !== aid || props.module !== mod) {
+      stale = true;
+      return;
+    }
     const code = (res as { code?: number })?.code;
     if (typeof code === 'number' && code !== 0) return;
     const list = (res as Record<string, unknown>)?.[pol.list];
@@ -286,7 +304,7 @@ async function refreshPolicy() {
   } finally {
     loadingPolicy.value = false;
   }
-  void cmdName;
+  if (stale) refreshPolicy(); // 为新目标补拉
 }
 
 // 行级删除：row → vars 回填 + fix 注入 → 对应表单 tokens
@@ -305,17 +323,19 @@ async function removeRow(row: Record<string, unknown>) {
   const args = buildSubcmd(f, vals);
   if (args === null) return;
   const sub = `${cmd.name} ${args}`;
-  await runSub(sub, `${props.module} ${sub}`);
-  emit('changed');
-  refreshPolicy();
+  if (await runSub(sub, `${props.module} ${sub}`)) {
+    emit('changed');
+    refreshPolicy();
+  }
 }
 
 async function runReport(cmd: MetaCmd) {
   runningCmd.value = cmd.name;
   try {
-    await runSub(cmd.name, `${props.module} ${cmd.name}`);
-    emit('changed');
-    if (policyCmd.value) refreshPolicy();
+    if (await runSub(cmd.name, `${props.module} ${cmd.name}`)) {
+      emit('changed');
+      if (policyCmd.value) refreshPolicy();
+    }
   } finally {
     runningCmd.value = '';
   }
