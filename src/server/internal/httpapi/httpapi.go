@@ -756,8 +756,14 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request, id strin
 			return
 		}
 		var ack proto.AckPayload
-		_ = proto.DecodePayload(resp, &ack)
-		s.auth.AddAudit(sess.Username, "service_"+p.Action, id+":"+p.Name, clientIP(r), true, "")
+		if err := proto.DecodePayload(resp, &ack); err != nil {
+			fail(w, http.StatusInternalServerError, 50001, err.Error())
+			return
+		}
+		/* 审计记真实结果：agent 侧 systemctl 失败回 {"ok":false}
+		 * （MsgAck 形态而非 MsgError），与 GET 分支及 docker/upgrade
+		 * 等动作端点一致；此前硬编码 true——面板失败、审计成功 */
+		s.auth.AddAudit(sess.Username, "service_"+p.Action, id+":"+p.Name, clientIP(r), ack.OK, "")
 		ok(w, ack)
 	default:
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
