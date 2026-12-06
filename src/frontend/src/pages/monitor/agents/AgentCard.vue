@@ -102,7 +102,9 @@ const osShort = computed(() => {
 const seenText = computed(() => {
   const t = props.agent.last_seen;
   if (!t) return '—';
-  return dayjs(Number(t) * 1000 || Number(t)).format('MM-DD HH:mm');
+  // last_seen 是服务端 time.Time（RFC3339 字符串）：Number() 算术会得 NaN，
+  // 直接 dayjs 解析（与 agents 表格/HostHeader/OverviewPanel 同法）
+  return dayjs(t).format('MM-DD HH:mm');
 });
 
 /* ================= CPU 迷你走势（2h 历史） ================= */
