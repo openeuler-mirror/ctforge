@@ -117,6 +117,8 @@ function renderStateChart() {
   }
   const data = Object.entries(conn.value.tcp_states || {}).map(([name, value]) => ({ name, value }));
   chart.setOption({
+    /* 每秒整包更新：关动画防扇区反复重放“呼吸”，数值原位跳变 */
+    animation: false,
     tooltip: { trigger: 'item' },
     series: [{
       type: 'pie',
