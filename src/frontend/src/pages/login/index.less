@@ -5,12 +5,14 @@
   --login-text-secondary: rgba(222, 238, 255, 0.82);
   --login-text-dim: rgba(205, 228, 255, 0.72);
 
-  height: 100vh;
+  min-height: 100vh;
+  min-height: 100dvh; /* 移动端地址栏收放不跳动；PC 与 100vh 等值 */
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto; /* 手机横屏等矮视口内容超高时可滚动，不再裁掉表单 */
   background-color: #1050e2;
   background-image:
     radial-gradient(120% 90% at 50% 38%, rgba(96, 168, 255, 0.38), transparent 68%),
@@ -35,7 +37,8 @@
 // ============ 居中容器（无面板） ============
 
 .login-container {
-  width: 400px;
+  /* 手机视口（<448px）留 24px 边距自适应，PC 视口还原 400px 不变 */
+  width: min(400px, calc(100vw - 48px));
   position: relative;
   z-index: 1;
 }
@@ -64,7 +67,8 @@
     white-space: nowrap;
 
     .title {
-      font-size: 36px;
+      /* 窄视口随宽度收缩（8vw），PC 上限 36px 还原原值 */
+      font-size: clamp(24px, 8vw, 36px);
       line-height: 1.2;
       font-weight: 600;
       letter-spacing: 0.5px;
@@ -74,7 +78,7 @@
     }
 
     .subtitle {
-      font-size: 36px;
+      font-size: clamp(24px, 8vw, 36px);
       line-height: 1.2;
       font-weight: 600;
       letter-spacing: 2px;
@@ -105,7 +109,8 @@
 }
 
 .item-container {
-  width: 400px;
+  /* 与 login-container 同口径：手机自适应，PC 还原 400px */
+  width: min(400px, calc(100vw - 48px));
   margin-top: var(--td-comp-margin-xxxxl);
 
   &.login-qrcode {
