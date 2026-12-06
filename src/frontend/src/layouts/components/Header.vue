@@ -6,8 +6,7 @@
           <img class="header-brand-logo" :src="logoUrl" alt="CTForge" />
           <span class="header-brand-name">CTForge</span>
         </span>
-        <div v-else class="header-operate-left">
-                </div>
+        <div v-else class="header-operate-left"></div>
       </template>
       <template v-if="layout !== 'side'" #default>
         <menu-content class="header-menu" :nav-data="menu" />
@@ -15,10 +14,9 @@
       <template #operations>
         <div class="operations-container">
           <!-- 搜索框 -->
-        
+
           <!-- 全局通知 -->
           <notice />
-
 
           <t-dropdown :min-column-width="120" trigger="click">
             <template #dropdown>
@@ -40,29 +38,52 @@
               <template #suffix><chevron-down-icon /></template>
             </t-button>
           </t-dropdown>
-
         </div>
       </template>
     </t-head-menu>
 
     <!-- 修改密码 -->
-    <t-dialog v-model:visible="showPwd" header="修改密码" :on-confirm="doChangePwd" :confirm-btn="{ loading: pwdSaving }">
+    <t-dialog
+      v-model:visible="showPwd"
+      header="修改密码"
+      :on-confirm="doChangePwd"
+      :confirm-btn="{ loading: pwdSaving }"
+    >
       <t-form :data="pwdForm" label-width="90px">
         <t-form-item label="当前密码"><t-input v-model="pwdForm.old" type="password" /></t-form-item>
-        <t-form-item label="新密码"><t-input v-model="pwdForm.new1" type="password" placeholder="至少 6 位" /></t-form-item>
+        <t-form-item label="新密码"
+          ><t-input v-model="pwdForm.new1" type="password" placeholder="至少 6 位"
+        /></t-form-item>
         <t-form-item label="确认新密码"><t-input v-model="pwdForm.new2" type="password" /></t-form-item>
       </t-form>
     </t-dialog>
-    <!-- 关于 -->
-    <t-dialog v-model:visible="showAbout" header="关于 CTForge" width="440px" :cancel-btn="null" :confirm-btn="{ content: '关闭' }" :on-confirm="() => (showAbout = false)">
+    <!-- 关于：logo 主视觉 + 版本徽标 + 归属页脚 -->
+    <t-dialog
+      v-model:visible="showAbout"
+      :header="false"
+      width="480px"
+      :cancel-btn="null"
+      :confirm-btn="{ content: '关 闭' }"
+      :on-confirm="() => (showAbout = false)"
+    >
       <div class="about-panel">
-        <div class="about-version">v{{ buildDate }}</div>
-        <p>CTForge 是<strong>天翼云操作系统研发中心 · 安全组</strong>发起的开源项目。</p>
-        <p class="about-muted">
-          核心目标：面向大规模主机场景，把可观测监控、日常运维与安全检测统一到一套控制台——轻量 Agent 常驻主机，
-          负责指标采集、告警上报与运维指令执行；eBPF 内核级模块提供入侵检测能力；结合大模型做威胁研判与值班运营。
+        <div class="about-hero">
+          <img class="about-logo" :src="logoUrl" alt="CTForge" />
+          <div class="about-name">CTForge</div>
+          <div class="about-tagline">主机运维与安全一体化控制台</div>
+          <div class="about-version">v{{ buildDate }}</div>
+        </div>
+        <p class="about-desc">
+          面向大规模主机场景，将可观测监控、日常运维与安全检测统一到一套控制台：轻量 Agent
+          常驻主机，负责指标采集、告警上报与运维指令执行；eBPF
+          内核级模块提供入侵检测能力；结合大模型做威胁研判与值班运营，
           让主机的运维与安全在同一套数据、权限与告警体系下闭环，降低大规模主机场景的运营成本。
         </p>
+        <div class="about-owner">
+          <t-icon name="secured" size="15px" />
+          <span>归属</span>
+          <b>CTyunOS 安全团队</b>
+        </div>
       </div>
     </t-dialog>
   </div>
@@ -118,7 +139,6 @@ const { theme, layout, showLogo, menu, isFixed, isCompact } = defineProps({
 
 const router = useRouter();
 const user = useUserStore();
-
 
 const active = computed(() => getActive());
 
@@ -198,8 +218,6 @@ const handleLogout = (silent = false) => {
     query: { redirect: router.currentRoute.value.fullPath },
   });
 };
-
-
 </script>
 <style lang="less" scoped>
 .@{starter-prefix}-header {
@@ -347,19 +365,70 @@ const handleLogout = (silent = false) => {
   }
 }
 
+/* 关于弹窗：logo 主视觉高端版式（径向光晕 / 发光徽标 / 版本胶囊 / 归属页脚） */
 .about-panel {
-  font-size: 14px;
-  line-height: 1.8;
-
-  .about-version {
-    color: var(--td-text-color-placeholder);
-    font-size: 12px;
-    margin-bottom: 4px;
+  .about-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 0 18px;
+    background: radial-gradient(circle at 50% 32%, rgba(14, 124, 230, 0.09), transparent 68%);
   }
 
-  .about-muted {
+  .about-logo {
+    width: 76px;
+    height: 76px;
+    filter: drop-shadow(0 10px 24px rgba(14, 124, 230, 0.35));
+  }
+
+  .about-name {
+    margin-top: 12px;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--td-text-color-primary);
+  }
+
+  .about-tagline {
+    margin-top: 4px;
+    font-size: 13px;
     color: var(--td-text-color-secondary);
-    margin-top: 8px;
+    letter-spacing: 2px;
+  }
+
+  .about-version {
+    margin-top: 12px;
+    padding: 2px 12px;
+    border: 1px solid var(--td-component-stroke);
+    border-radius: 999px;
+    font-family: 'SF Mono', Consolas, monospace;
+    font-size: 12px;
+    color: var(--td-text-color-placeholder);
+  }
+
+  .about-desc {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.9;
+    color: var(--td-text-color-secondary);
+    text-align: justify;
+  }
+
+  .about-owner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--td-component-stroke);
+    font-size: 13px;
+    color: var(--td-text-color-placeholder);
+
+    b {
+      color: var(--td-brand-color);
+      font-weight: 600;
+    }
   }
 }
 </style>
