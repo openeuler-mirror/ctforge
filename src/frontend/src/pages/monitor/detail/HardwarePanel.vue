@@ -1,211 +1,284 @@
 <template>
   <t-loading :loading="loading">
     <template v-if="hw">
-      <!-- 总线概览：PCI/USB 设备计数 + 关键状态 -->
-      <div v-if="hw.pci || hw.usb" class="bus-strip">
-        <div class="bus-cell">
-          <div class="bus-num">{{ hw.pci?.length ?? '-' }}</div>
-          <div class="bus-label">PCI 设备</div>
+      <div class="hw">
+        <!-- 总线概览：PCI/USB 设备计数 + 关键状态 -->
+        <div v-if="hw.pci || hw.usb" class="bus-strip">
+          <div class="bus-cell">
+            <div class="bus-num">{{ hw.pci?.length ?? '-' }}</div>
+            <div class="bus-label">PCI 设备</div>
+          </div>
+          <div v-if="pciMissingCount" class="bus-cell warn">
+            <div class="bus-num">{{ pciMissingCount }}</div>
+            <div class="bus-label">未绑定驱动</div>
+          </div>
+          <div class="bus-cell">
+            <div class="bus-num">{{ hw.usb?.length ?? '-' }}</div>
+            <div class="bus-label">USB 设备</div>
+          </div>
+          <div class="bus-cell">
+            <div class="bus-num">{{ usbSerialCount }}</div>
+            <div class="bus-label">USB 带序列号</div>
+          </div>
         </div>
-        <div v-if="pciMissingCount" class="bus-cell warn">
-          <div class="bus-num">{{ pciMissingCount }}</div>
-          <div class="bus-label">未绑定驱动</div>
-        </div>
-        <div class="bus-cell">
-          <div class="bus-num">{{ hw.usb?.length ?? '-' }}</div>
-          <div class="bus-label">USB 设备</div>
-        </div>
-        <div class="bus-cell">
-          <div class="bus-num">{{ usbSerialCount }}</div>
-          <div class="bus-label">USB 带序列号</div>
-        </div>
+
+        <!-- CPU：满宽单卡，型号领跑 + 参数内联 + 使用率仪表靠右 -->
+        <t-card :bordered="false" class="hw-card">
+          <template #title><t-icon name="cpu" style="margin-right: 4px" /> CPU</template>
+          <div class="hw-band">
+            <div class="hw-model">{{ hw.cpu_model || '-' }}</div>
+            <div class="hw-kvs">
+              <div class="band-kv">
+                <span class="band-kv-label">物理核</span><span class="band-kv-val">{{ hw.cpu_cores }}</span>
+              </div>
+              <div class="band-kv">
+                <span class="band-kv-label">线程</span><span class="band-kv-val">{{ hw.cpu_threads }}</span>
+              </div>
+              <div class="band-kv" v-if="hw.cpu_mhz">
+                <span class="band-kv-label">频率</span><span class="band-kv-val">{{ hw.cpu_mhz.toFixed(0) }} MHz</span>
+              </div>
+            </div>
+            <div class="hw-usage" v-if="metrics">
+              <div class="usage-head">
+                <span class="dim">当前使用率</span
+                ><b :style="{ color: pctColor(metrics.cpu_percent) }">{{ metrics.cpu_percent.toFixed(1) }}%</b>
+              </div>
+              <t-progress
+                :percentage="Math.min(100, Math.round(metrics.cpu_percent))"
+                :color="pctColor(metrics.cpu_percent)"
+                :label="false"
+                :stroke-width="6"
+              />
+            </div>
+          </div>
+        </t-card>
+
+        <!-- 内存：满宽单卡，容量领跑 + Swap 内联 + 使用率仪表靠右 -->
+        <t-card :bordered="false" class="hw-card">
+          <template #title><t-icon name="laptop" style="margin-right: 4px" /> 内存</template>
+          <div class="hw-band">
+            <div class="hw-model">{{ formatKB(hw.mem_total_kb) }}</div>
+            <div class="hw-kvs">
+              <div class="band-kv">
+                <span class="band-kv-label">Swap</span><span class="band-kv-val">{{ formatKB(hw.swap_total_kb) }}</span>
+              </div>
+            </div>
+            <div class="hw-usage" v-if="metrics">
+              <div class="usage-head">
+                <span class="dim">当前使用</span
+                ><b :style="{ color: pctColor(metrics.mem_percent) }">{{ metrics.mem_percent.toFixed(1) }}%</b>
+              </div>
+              <t-progress
+                :percentage="Math.min(100, Math.round(metrics.mem_percent))"
+                :color="pctColor(metrics.mem_percent)"
+                :label="false"
+                :stroke-width="6"
+              />
+              <div class="dim" style="margin-top: 4px">
+                已用 {{ formatKB(metrics.mem_used_kb) }} / {{ formatKB(metrics.mem_total_kb) }}
+              </div>
+            </div>
+          </div>
+        </t-card>
+
+        <!-- 平台：满宽单卡，kv 横带（分隔线分组） -->
+        <t-card :bordered="false" class="hw-card">
+          <template #title><t-icon name="desktop" style="margin-right: 4px" /> 平台</template>
+          <div class="hw-band">
+            <div class="band-kv">
+              <span class="band-kv-label">虚拟化</span
+              ><span class="band-kv-val">{{ hw.virtualization || '物理机' }}</span>
+            </div>
+            <div class="band-sep" />
+            <div class="band-kv" v-if="hw.bios_vendor">
+              <span class="band-kv-label">BIOS</span><span class="band-kv-val">{{ hw.bios_vendor }}</span>
+            </div>
+            <div class="band-sep" v-if="hw.bios_vendor && (hw.board_name || hw.machine_id)" />
+            <div class="band-kv" v-if="hw.board_name">
+              <span class="band-kv-label">主板</span><span class="band-kv-val">{{ hw.board_name }}</span>
+            </div>
+            <div class="band-sep" v-if="hw.board_name && hw.machine_id" />
+            <div class="band-kv" v-if="hw.machine_id">
+              <span class="band-kv-label">MachineID</span>
+              <span class="band-kv-val mono" :title="hw.machine_id">{{ hw.machine_id }}</span>
+              <t-link
+                theme="primary"
+                hover="color"
+                size="small"
+                style="margin-left: 6px"
+                @click="copyText(hw.machine_id, 'MachineID')"
+                >复制</t-link
+              >
+            </div>
+          </div>
+        </t-card>
+
+        <!-- 磁盘 -->
+        <t-card :bordered="false">
+          <template #title>
+            <t-space :size="8" align="center">
+              <t-icon name="folder-open" />
+              <span>磁盘（{{ hw.disks?.length || 0 }}）</span>
+              <t-tag v-if="metrics" variant="outline" size="small"
+                >总体使用 {{ metrics.disk_percent.toFixed(1) }}%</t-tag
+              >
+            </t-space>
+          </template>
+          <t-table :data="hw.disks" :columns="diskColumns" row-key="name" size="small">
+            <template #type="{ row }">
+              <t-tag :theme="row.type === 'ssd' ? 'primary' : 'warning'" variant="outline" size="small">
+                {{ row.type.toUpperCase() }}
+              </t-tag>
+            </template>
+            <template #size="{ row }">{{ row.size_gb.toFixed(0) }} GB</template>
+            <template #mount="{ row }">{{ row.mount_on || '-' }}</template>
+          </t-table>
+        </t-card>
+
+        <!-- 网卡 -->
+        <t-card :bordered="false">
+          <template #title
+            ><t-icon name="internet" style="margin-right: 4px" /> 网卡（{{ hw.net_cards?.length || 0 }}）</template
+          >
+          <t-table :data="hw.net_cards" :columns="nicColumns" row-key="name" size="small">
+            <template #mac="{ row }">
+              <span class="mono serial-cell"
+                >{{ row.mac }}
+                <t-link
+                  theme="primary"
+                  hover="color"
+                  size="small"
+                  style="margin-left: 6px"
+                  @click="copyText(row.mac, 'MAC')"
+                  >复制</t-link
+                >
+              </span>
+            </template>
+            <template #speed="{ row }">{{ row.speed ? row.speed + ' Mb/s' : '-' }}</template>
+          </t-table>
+        </t-card>
+
+        <!-- PCI 设备 -->
+        <t-card :bordered="false">
+          <template #title>
+            <t-space :size="8" align="center">
+              <t-icon name="server" />
+              <span>PCI 设备（{{ pciCountLabel }}）</span>
+              <t-tag v-if="pciStats" variant="outline" size="small" theme="primary">{{ pciStats }}</t-tag>
+              <t-tag v-if="pciMissingCount" theme="danger" variant="light" size="small"
+                >{{ pciMissingCount }} 未绑定驱动</t-tag
+              >
+            </t-space>
+          </template>
+          <template #actions>
+            <t-input
+              v-if="hw.pci && hw.pci.length > 4"
+              v-model="pciKeyword"
+              class="hw-search"
+              placeholder="搜索 地址 / 名称 / 驱动"
+              clearable
+            >
+              <template #prefix-icon><t-icon name="search" /></template>
+            </t-input>
+          </template>
+          <t-table
+            v-if="hw.pci && hw.pci.length"
+            :data="pciRows"
+            :columns="pciColumns"
+            row-key="addr"
+            size="small"
+            :max-height="420"
+          >
+            <template #device="{ row }">
+              <span v-if="row.device">{{ row.device }}</span>
+              <span v-else class="dim">{{ pciBareId(row) }}</span>
+            </template>
+            <template #addr="{ row }"
+              ><span class="mono">{{ row.addr }}</span></template
+            >
+            <template #class="{ row }">
+              <span v-if="row.class" :title="row.class">{{ row.class }}</span>
+              <span v-else class="dim mono">{{ row.vendor_id ? 'cls ?' : '-' }}</span>
+            </template>
+            <template #revision="{ row }">
+              <span v-if="row.revision" class="mono">{{ row.revision }}</span>
+              <span v-else class="dim">-</span>
+            </template>
+            <template #vendor="{ row }">
+              <span v-if="row.vendor">{{ row.vendor }}</span>
+              <span v-else class="dim mono">{{ row.vendor_id }}</span>
+            </template>
+            <template #driver="{ row }">
+              <t-tag v-if="row.driver" variant="outline" size="small">{{ row.driver }}</t-tag>
+              <t-tag v-else-if="pciDriverMissing(row)" theme="danger" variant="light" size="small">未绑定</t-tag>
+              <span v-else class="dim">无驱动</span>
+            </template>
+            <template #subsystem="{ row }">
+              <span v-if="row.subsystem">{{ row.subsystem }}</span>
+              <span v-else class="dim">-</span>
+            </template>
+            <template #empty><t-empty description="无匹配设备" /></template>
+          </t-table>
+          <t-empty v-else-if="hw.pci" description="无 PCI 设备" />
+          <t-alert v-else theme="info">当前 Agent 版本不支持 PCI 信息上报，升级后可见。</t-alert>
+        </t-card>
+
+        <!-- USB 设备 -->
+        <t-card :bordered="false">
+          <template #title>
+            <t-space :size="8" align="center">
+              <t-icon name="usb" />
+              <span>USB 设备（{{ usbCountLabel }}）</span>
+            </t-space>
+          </template>
+          <template #actions>
+            <t-input
+              v-if="hw.usb && hw.usb.length > 4"
+              v-model="usbKeyword"
+              class="hw-search"
+              placeholder="搜索 设备 / 序列号"
+              clearable
+            >
+              <template #prefix-icon><t-icon name="search" /></template>
+            </t-input>
+          </template>
+          <t-table v-if="hw.usb && hw.usb.length" :data="usbRows" :columns="usbColumns" size="small" :max-height="320">
+            <template #busdev="{ row }"
+              ><span class="mono">{{ row.bus }}-{{ row.dev }}</span></template
+            >
+            <template #vendor="{ row }">
+              <span v-if="row.vendor">{{ row.vendor }}</span>
+              <span v-else class="dim mono">{{ row.vendor_id }}</span>
+            </template>
+            <template #product="{ row }">
+              <span v-if="row.product">{{ row.product }}</span>
+              <span v-else class="dim mono">{{ row.product_id }}</span>
+            </template>
+            <template #serial="{ row }">
+              <span v-if="row.serial" class="mono serial-cell">
+                {{ row.serial }}
+                <t-link
+                  theme="primary"
+                  hover="color"
+                  size="small"
+                  style="margin-left: 6px"
+                  @click="copyText(row.serial, '序列号')"
+                  >复制</t-link
+                >
+              </span>
+              <span v-else class="dim">-</span>
+            </template>
+            <template #class="{ row }">
+              <span v-if="row.class">{{ row.class }}</span>
+              <span v-else class="dim">-</span>
+            </template>
+            <template #speed="{ row }">{{ row.speed ? row.speed + ' Mbps' : '-' }}</template>
+            <template #empty><t-empty description="无匹配设备" /></template>
+          </t-table>
+          <t-empty v-else-if="hw.usb" description="无 USB 设备" />
+          <t-alert v-else theme="info">当前 Agent 版本不支持 USB 信息上报，升级后可见。</t-alert>
+        </t-card>
       </div>
-
-      <!-- CPU：满宽单卡，型号领跑 + 参数内联 + 使用率仪表靠右 -->
-      <t-card :bordered="false" class="hw-card">
-        <template #title><t-icon name="cpu" style="margin-right: 4px" /> CPU</template>
-        <div class="hw-band">
-          <div class="hw-model">{{ hw.cpu_model || '-' }}</div>
-          <div class="hw-kvs">
-            <div class="band-kv"><span class="band-kv-label">物理核</span><span class="band-kv-val">{{ hw.cpu_cores }}</span></div>
-            <div class="band-kv"><span class="band-kv-label">线程</span><span class="band-kv-val">{{ hw.cpu_threads }}</span></div>
-            <div class="band-kv" v-if="hw.cpu_mhz"><span class="band-kv-label">频率</span><span class="band-kv-val">{{ hw.cpu_mhz.toFixed(0) }} MHz</span></div>
-          </div>
-          <div class="hw-usage" v-if="metrics">
-            <div class="usage-head"><span class="dim">当前使用率</span><b :style="{ color: pctColor(metrics.cpu_percent) }">{{ metrics.cpu_percent.toFixed(1) }}%</b></div>
-            <t-progress :percentage="Math.min(100, Math.round(metrics.cpu_percent))" :color="pctColor(metrics.cpu_percent)" :label="false" :stroke-width="6" />
-          </div>
-        </div>
-      </t-card>
-
-      <!-- 内存：满宽单卡，容量领跑 + Swap 内联 + 使用率仪表靠右 -->
-      <t-card :bordered="false" class="hw-card">
-        <template #title><t-icon name="laptop" style="margin-right: 4px" /> 内存</template>
-        <div class="hw-band">
-          <div class="hw-model">{{ formatKB(hw.mem_total_kb) }}</div>
-          <div class="hw-kvs">
-            <div class="band-kv"><span class="band-kv-label">Swap</span><span class="band-kv-val">{{ formatKB(hw.swap_total_kb) }}</span></div>
-          </div>
-          <div class="hw-usage" v-if="metrics">
-            <div class="usage-head"><span class="dim">当前使用</span><b :style="{ color: pctColor(metrics.mem_percent) }">{{ metrics.mem_percent.toFixed(1) }}%</b></div>
-            <t-progress :percentage="Math.min(100, Math.round(metrics.mem_percent))" :color="pctColor(metrics.mem_percent)" :label="false" :stroke-width="6" />
-            <div class="dim" style="margin-top: 4px">已用 {{ formatKB(metrics.mem_used_kb) }} / {{ formatKB(metrics.mem_total_kb) }}</div>
-          </div>
-        </div>
-      </t-card>
-
-      <!-- 平台：满宽单卡，kv 横带（分隔线分组） -->
-      <t-card :bordered="false" class="hw-card">
-        <template #title><t-icon name="desktop" style="margin-right: 4px" /> 平台</template>
-        <div class="hw-band">
-          <div class="band-kv"><span class="band-kv-label">虚拟化</span><span class="band-kv-val">{{ hw.virtualization || '物理机' }}</span></div>
-          <div class="band-sep" />
-          <div class="band-kv" v-if="hw.bios_vendor"><span class="band-kv-label">BIOS</span><span class="band-kv-val">{{ hw.bios_vendor }}</span></div>
-          <div class="band-sep" v-if="hw.bios_vendor && (hw.board_name || hw.machine_id)" />
-          <div class="band-kv" v-if="hw.board_name"><span class="band-kv-label">主板</span><span class="band-kv-val">{{ hw.board_name }}</span></div>
-          <div class="band-sep" v-if="hw.board_name && hw.machine_id" />
-          <div class="band-kv" v-if="hw.machine_id">
-            <span class="band-kv-label">MachineID</span>
-            <span class="band-kv-val mono" :title="hw.machine_id">{{ hw.machine_id }}</span>
-            <t-link theme="primary" hover="color" size="small" style="margin-left: 6px" @click="copyText(hw.machine_id, 'MachineID')">复制</t-link>
-          </div>
-        </div>
-      </t-card>
-
-      <!-- 磁盘 -->
-      <t-card :bordered="false" style="margin-top: 12px">
-        <template #title>
-          <t-space :size="8" align="center">
-            <t-icon name="folder-open" />
-            <span>磁盘（{{ hw.disks?.length || 0 }}）</span>
-            <t-tag v-if="metrics" variant="outline" size="small">总体使用 {{ metrics.disk_percent.toFixed(1) }}%</t-tag>
-          </t-space>
-        </template>
-        <t-table :data="hw.disks" :columns="diskColumns" row-key="name" size="small">
-          <template #type="{ row }">
-            <t-tag :theme="row.type === 'ssd' ? 'primary' : 'warning'" variant="outline" size="small">
-              {{ row.type.toUpperCase() }}
-            </t-tag>
-          </template>
-          <template #size="{ row }">{{ row.size_gb.toFixed(0) }} GB</template>
-          <template #mount="{ row }">{{ row.mount_on || '-' }}</template>
-        </t-table>
-      </t-card>
-
-      <!-- 网卡 -->
-      <t-card :bordered="false" style="margin-top: 12px">
-        <template #title><t-icon name="internet" style="margin-right:4px" /> 网卡（{{ hw.net_cards?.length || 0 }}）</template>
-        <t-table :data="hw.net_cards" :columns="nicColumns" row-key="name" size="small">
-          <template #mac="{ row }">
-            <span class="mono serial-cell">{{ row.mac }}
-              <t-link theme="primary" hover="color" size="small" style="margin-left: 6px" @click="copyText(row.mac, 'MAC')">复制</t-link>
-            </span>
-          </template>
-          <template #speed="{ row }">{{ row.speed ? row.speed + ' Mb/s' : '-' }}</template>
-        </t-table>
-      </t-card>
-
-      <!-- PCI 设备 -->
-      <t-card :bordered="false" style="margin-top: 12px">
-        <template #title>
-          <t-space :size="8" align="center">
-            <t-icon name="server" />
-            <span>PCI 设备（{{ pciCountLabel }}）</span>
-            <t-tag v-if="pciStats" variant="outline" size="small" theme="primary">{{ pciStats }}</t-tag>
-            <t-tag v-if="pciMissingCount" theme="danger" variant="light" size="small">{{ pciMissingCount }} 未绑定驱动</t-tag>
-          </t-space>
-        </template>
-        <template #actions>
-          <t-input
-            v-if="hw.pci && hw.pci.length > 4" v-model="pciKeyword" class="hw-search"
-            placeholder="搜索 地址 / 名称 / 驱动" clearable
-          >
-            <template #prefix-icon><t-icon name="search" /></template>
-          </t-input>
-        </template>
-        <t-table
-          v-if="hw.pci && hw.pci.length" :data="pciRows" :columns="pciColumns" row-key="addr"
-          size="small" :max-height="420"
-        >
-          <template #device="{ row }">
-            <span v-if="row.device">{{ row.device }}</span>
-            <span v-else class="dim">{{ pciBareId(row) }}</span>
-          </template>
-          <template #addr="{ row }"><span class="mono">{{ row.addr }}</span></template>
-          <template #class="{ row }">
-            <span v-if="row.class" :title="row.class">{{ row.class }}</span>
-            <span v-else class="dim mono">{{ row.vendor_id ? 'cls ?' : '-' }}</span>
-          </template>
-          <template #revision="{ row }">
-            <span v-if="row.revision" class="mono">{{ row.revision }}</span>
-            <span v-else class="dim">-</span>
-          </template>
-          <template #vendor="{ row }">
-            <span v-if="row.vendor">{{ row.vendor }}</span>
-            <span v-else class="dim mono">{{ row.vendor_id }}</span>
-          </template>
-          <template #driver="{ row }">
-            <t-tag v-if="row.driver" variant="outline" size="small">{{ row.driver }}</t-tag>
-            <t-tag v-else-if="pciDriverMissing(row)" theme="danger" variant="light" size="small">未绑定</t-tag>
-            <span v-else class="dim">无驱动</span>
-          </template>
-          <template #subsystem="{ row }">
-            <span v-if="row.subsystem">{{ row.subsystem }}</span>
-            <span v-else class="dim">-</span>
-          </template>
-          <template #empty><t-empty description="无匹配设备" /></template>
-        </t-table>
-        <t-empty v-else-if="hw.pci" description="无 PCI 设备" />
-        <t-alert v-else theme="info">当前 Agent 版本不支持 PCI 信息上报，升级后可见。</t-alert>
-      </t-card>
-
-      <!-- USB 设备 -->
-      <t-card :bordered="false" style="margin-top: 12px">
-        <template #title>
-          <t-space :size="8" align="center">
-            <t-icon name="usb" />
-            <span>USB 设备（{{ usbCountLabel }}）</span>
-          </t-space>
-        </template>
-        <template #actions>
-          <t-input
-            v-if="hw.usb && hw.usb.length > 4" v-model="usbKeyword" class="hw-search"
-            placeholder="搜索 设备 / 序列号" clearable
-          >
-            <template #prefix-icon><t-icon name="search" /></template>
-          </t-input>
-        </template>
-        <t-table
-          v-if="hw.usb && hw.usb.length" :data="usbRows" :columns="usbColumns"
-          size="small" :max-height="320"
-        >
-          <template #busdev="{ row }"><span class="mono">{{ row.bus }}-{{ row.dev }}</span></template>
-          <template #vendor="{ row }">
-            <span v-if="row.vendor">{{ row.vendor }}</span>
-            <span v-else class="dim mono">{{ row.vendor_id }}</span>
-          </template>
-          <template #product="{ row }">
-            <span v-if="row.product">{{ row.product }}</span>
-            <span v-else class="dim mono">{{ row.product_id }}</span>
-          </template>
-          <template #serial="{ row }">
-            <span v-if="row.serial" class="mono serial-cell">
-              {{ row.serial }}
-              <t-link theme="primary" hover="color" size="small" style="margin-left: 6px" @click="copyText(row.serial, '序列号')">复制</t-link>
-            </span>
-            <span v-else class="dim">-</span>
-          </template>
-          <template #class="{ row }">
-            <span v-if="row.class">{{ row.class }}</span>
-            <span v-else class="dim">-</span>
-          </template>
-          <template #speed="{ row }">{{ row.speed ? row.speed + ' Mbps' : '-' }}</template>
-          <template #empty><t-empty description="无匹配设备" /></template>
-        </t-table>
-        <t-empty v-else-if="hw.usb" description="无 USB 设备" />
-        <t-alert v-else theme="info">当前 Agent 版本不支持 USB 信息上报，升级后可见。</t-alert>
-      </t-card>
-
     </template>
     <t-empty v-else-if="!loading" :description="offline ? '主机离线，硬件信息需在线实时采集' : '暂无硬件信息'" />
   </t-loading>
@@ -220,7 +293,9 @@ import { getHardware, type Agent, type Hardware, type PCIDevice } from '@/api/ag
 import { useAutoRefresh } from '@/hooks';
 
 /**
- * 单机硬件信息面板：CPU/内存/平台卡片 + 磁盘 + 网卡 + PCI/USB 总线清单。
+ * 单机硬件信息面板：全部功能卡满宽上下罗列（无左右并排）。
+ * 总线概览条 → CPU / 内存 / 平台（满宽横带：型号/参数/使用率仪表一行排开）
+ * → 磁盘 → 网卡 → PCI → USB 表格卡。
  * 总线数据 agent 在线实时采集（hwdata 解析名称），过旧 agent 上报 null
  * → 前端明示需升级；集成于主机详情页「硬件信息」页签。
  * 主机选择与头部信息由详情页承担；数据 60s 低频轮询刷新。
@@ -235,7 +310,7 @@ const loading = ref(false);
 const hw = ref<Hardware | null>(null);
 
 const metrics = computed(() => props.meta?.last_metrics);
-const offline = computed(() => props.meta ? !props.meta.online : false);
+const offline = computed(() => (props.meta ? !props.meta.online : false));
 
 const diskColumns: PrimaryTableCol[] = [
   { colKey: 'name', title: '设备', width: 100 },
@@ -267,7 +342,20 @@ function pciBareId(row: PCIDevice): string {
 }
 
 /** 无驱动且属功能类（非桥/非未分类）→ 视为缺驱动：网络/存储等控制器未绑定驱动多为故障态 */
-const PCI_FUNC_CLASS_PREFIXES = ['Ethernet', 'Network', 'SATA', 'IDE', 'NVMe', 'Serial bus', 'USB controller', 'Display', 'VGA', '3D', 'Audio', 'Multimedia'];
+const PCI_FUNC_CLASS_PREFIXES = [
+  'Ethernet',
+  'Network',
+  'SATA',
+  'IDE',
+  'NVMe',
+  'Serial bus',
+  'USB controller',
+  'Display',
+  'VGA',
+  '3D',
+  'Audio',
+  'Multimedia',
+];
 function pciDriverMissing(row: PCIDevice): boolean {
   if (row.driver) return false;
   const c = row.class || '';
@@ -282,8 +370,7 @@ const pciRows = computed(() => {
   const kw = pciKeyword.value.trim().toLowerCase();
   if (!kw) return list;
   return list.filter((p) =>
-    [p.addr, p.vendor, p.device, p.subsystem, p.driver, pciBareId(p)]
-      .some((v) => v && v.toLowerCase().includes(kw)),
+    [p.addr, p.vendor, p.device, p.subsystem, p.driver, pciBareId(p)].some((v) => v && v.toLowerCase().includes(kw)),
   );
 });
 const pciCountLabel = computed(() => {
@@ -320,8 +407,9 @@ const usbRows = computed(() => {
   const kw = usbKeyword.value.trim().toLowerCase();
   if (!kw) return list;
   return list.filter((u) =>
-    [u.vendor, u.product, u.class, u.serial, `${u.vendor_id}:${u.product_id}`]
-      .some((v) => v && v.toLowerCase().includes(kw)),
+    [u.vendor, u.product, u.class, u.serial, `${u.vendor_id}:${u.product_id}`].some(
+      (v) => v && v.toLowerCase().includes(kw),
+    ),
   );
 });
 const usbCountLabel = computed(() => {
@@ -399,15 +487,26 @@ async function fetchHw(): Promise<void> {
   }
 }
 
-watch(() => props.agentId, () => { hw.value = null; void fetchHw(); });
+watch(
+  () => props.agentId,
+  () => {
+    hw.value = null;
+    void fetchHw();
+  },
+);
 
 /** 在线期间低频轮询刷新（60s：硬件拓扑变化稀疏，避免频繁打扰 agent） */
 useAutoRefresh(fetchHw, 60);
 </script>
 
 <style scoped>
-/* 满宽卡：上下罗列间距（与后续表格卡 12px 边距相遇时折叠） */
-.hw-card { margin-bottom: 12px; }
+/* 整页垂直节奏：块间统一 12px，末块贴底（与总览页 16px 呼应，表格页更紧凑） */
+.hw > * {
+  margin-bottom: 12px;
+}
+.hw > :last-child {
+  margin-bottom: 0;
+}
 /* 满宽卡横带布局：型号/参数/仪表 一行排开 */
 .hw-band {
   display: flex;
@@ -457,17 +556,55 @@ useAutoRefresh(fetchHw, 60);
   width: 240px;
   flex: none;
 }
-.hw-search { width: 220px; }
-/* 总线概览条 */
-.bus-strip { display: flex; align-items: center; gap: 28px; padding: 10px 4px 14px; flex-wrap: wrap; }
-.bus-cell { min-width: 72px; }
-.bus-num { font-size: 20px; font-weight: 600; line-height: 1.2; color: var(--td-text-color-primary); }
-.bus-cell.warn .bus-num { color: var(--td-error-color); }
-.bus-label { font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 2px; }
+.hw-search {
+  width: 220px;
+}
+/* 总线概览条（底部间距交给 .hw 节奏） */
+.bus-strip {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding: 6px 4px 0;
+  flex-wrap: wrap;
+}
+.bus-cell {
+  min-width: 72px;
+}
+.bus-num {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--td-text-color-primary);
+}
+.bus-cell.warn .bus-num {
+  color: var(--td-error-color);
+}
+.bus-label {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  margin-top: 2px;
+}
 /* 序列号/MAC 复制单元格：值 + 复制链接同行 */
-.serial-cell { display: inline-flex; align-items: center; }
-.usage-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 12px; }
-.usage-head b { font-size: 14px; }
-.dim { color: var(--td-text-color-placeholder); font-size: 12px; }
-.mono { font-family: 'SF Mono', Consolas, monospace; font-size: 12px; }
+.serial-cell {
+  display: inline-flex;
+  align-items: center;
+}
+.usage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.usage-head b {
+  font-size: 14px;
+}
+.dim {
+  color: var(--td-text-color-placeholder);
+  font-size: 12px;
+}
+.mono {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 12px;
+}
 </style>
