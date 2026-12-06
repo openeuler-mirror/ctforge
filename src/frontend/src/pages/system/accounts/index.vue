@@ -27,8 +27,8 @@
             <template #op="{ row }">
               <t-space break-line>
                 <t-link theme="primary" hover="color" @click="openEdit(row)">编辑</t-link>
-                <t-link theme="warning" hover="color" @click="onToggle(row)">{{ row.disabled ? '启用' : '禁用' }}</t-link>
-                <t-link v-if="row.username !== 'admin'" theme="danger" hover="color" @click="onDelete(row)">删除</t-link>
+                <t-link v-if="row.username !== selfName" theme="warning" hover="color" @click="onToggle(row)">{{ row.disabled ? '启用' : '禁用' }}</t-link>
+                <t-link v-if="row.username !== 'admin' && row.username !== selfName" theme="danger" hover="color" @click="onDelete(row)">删除</t-link>
               </t-space>
             </template>
           </t-table>
@@ -352,7 +352,7 @@ import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
-import { hasPerm } from '@/utils/auth';
+import { hasPerm, loadAuth } from '@/utils/auth';
 import {
   createAccount, deleteAccount, listAccounts, updateAccount,
   createGroup, deleteGroup, listGroups, updateGroup,
@@ -367,6 +367,9 @@ import {
 // 页面 perm 为两者任一（见路由），页签按各自权限点显隐
 const canAccounts = hasPerm('system.accounts');
 const canGroups = hasPerm('system.group');
+// 当前登录账户：服务端已拒自删/自禁（唯一管理员自操作会锁死全系统），
+// 前端不再对自己显示这两类入口；编辑/自助改密仍可用
+const selfName = loadAuth()?.username || '';
 
 const router = useRouter();
 const route = useRoute();
