@@ -2,29 +2,14 @@
   <t-loading :loading="loading">
     <template v-if="hw">
       <div class="hw">
-        <!-- 总线概览：PCI/USB 设备计数 + 关键状态 -->
-        <div v-if="hw.pci || hw.usb" class="bus-strip">
-          <div class="bus-cell">
-            <div class="bus-num">{{ hw.pci?.length ?? '-' }}</div>
-            <div class="bus-label">PCI 设备</div>
-          </div>
-          <div v-if="pciMissingCount" class="bus-cell warn">
-            <div class="bus-num">{{ pciMissingCount }}</div>
-            <div class="bus-label">未绑定驱动</div>
-          </div>
-          <div class="bus-cell">
-            <div class="bus-num">{{ hw.usb?.length ?? '-' }}</div>
-            <div class="bus-label">USB 设备</div>
-          </div>
-          <div class="bus-cell">
-            <div class="bus-num">{{ usbSerialCount }}</div>
-            <div class="bus-label">USB 带序列号</div>
-          </div>
-        </div>
-
-        <!-- CPU：满宽单卡，型号领跑 + 参数内联 + 使用率仪表靠右 -->
-        <t-card :bordered="false" class="hw-card">
-          <template #title><t-icon name="cpu" style="margin-right: 4px" /> CPU</template>
+        <!-- CPU：满宽单卡，型号领衔 + 参数带 + 使用率仪表 -->
+        <t-card :bordered="false">
+          <template #title>
+            <t-space :size="8" align="center">
+              <t-icon name="cpu" />
+              <span>CPU</span>
+            </t-space>
+          </template>
           <div class="hw-band">
             <div class="hw-model">{{ hw.cpu_model || '-' }}</div>
             <div class="hw-kvs">
@@ -54,8 +39,13 @@
         </t-card>
 
         <!-- 内存：满宽单卡，容量领跑 + Swap 内联 + 使用率仪表靠右 -->
-        <t-card :bordered="false" class="hw-card">
-          <template #title><t-icon name="laptop" style="margin-right: 4px" /> 内存</template>
+        <t-card :bordered="false">
+          <template #title>
+            <t-space :size="8" align="center">
+              <t-icon name="laptop" />
+              <span>内存</span>
+            </t-space>
+          </template>
           <div class="hw-band">
             <div class="hw-model">{{ formatKB(hw.mem_total_kb) }}</div>
             <div class="hw-kvs">
@@ -82,8 +72,13 @@
         </t-card>
 
         <!-- 平台：满宽单卡，kv 横带（分隔线分组） -->
-        <t-card :bordered="false" class="hw-card">
-          <template #title><t-icon name="desktop" style="margin-right: 4px" /> 平台</template>
+        <t-card :bordered="false">
+          <template #title>
+            <t-space :size="8" align="center">
+              <t-icon name="desktop" />
+              <span>平台</span>
+            </t-space>
+          </template>
           <div class="hw-band">
             <div class="band-kv">
               <span class="band-kv-label">虚拟化</span
@@ -137,9 +132,12 @@
 
         <!-- 网卡 -->
         <t-card :bordered="false">
-          <template #title
-            ><t-icon name="internet" style="margin-right: 4px" /> 网卡（{{ hw.net_cards?.length || 0 }}）</template
-          >
+          <template #title>
+            <t-space :size="8" align="center">
+              <t-icon name="internet" />
+              <span>网卡（{{ hw.net_cards?.length || 0 }}）</span>
+            </t-space>
+          </template>
           <t-table :data="hw.net_cards" :columns="nicColumns" row-key="name" size="small">
             <template #mac="{ row }">
               <span class="mono serial-cell"
@@ -229,6 +227,7 @@
             <t-space :size="8" align="center">
               <t-icon name="usb" />
               <span>USB 设备（{{ usbCountLabel }}）</span>
+              <t-tag v-if="usbSerialCount" variant="outline" size="small">{{ usbSerialCount }} 带序列号</t-tag>
             </t-space>
           </template>
           <template #actions>
@@ -294,8 +293,8 @@ import { useAutoRefresh } from '@/hooks';
 
 /**
  * 单机硬件信息面板：全部功能卡满宽上下罗列（无左右并排）。
- * 总线概览条 → CPU / 内存 / 平台（满宽横带：型号/参数/使用率仪表一行排开）
- * → 磁盘 → 网卡 → PCI → USB 表格卡。
+ * CPU / 内存 / 平台（满宽横带：型号/参数/使用率仪表一行排开）
+ * → 磁盘 → 网卡 → PCI → USB 表格卡（计数与关键状态并入各卡标题）。
  * 总线数据 agent 在线实时采集（hwdata 解析名称），过旧 agent 上报 null
  * → 前端明示需升级；集成于主机详情页「硬件信息」页签。
  * 主机选择与头部信息由详情页承担；数据 60s 低频轮询刷新。
@@ -500,9 +499,9 @@ useAutoRefresh(fetchHw, 60);
 </script>
 
 <style scoped>
-/* 整页垂直节奏：块间统一 12px，末块贴底（与总览页 16px 呼应，表格页更紧凑） */
+/* 整页垂直节奏：块间统一 16px，末块贴底（与总览页一致） */
 .hw > * {
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 .hw > :last-child {
   margin-bottom: 0;
@@ -558,31 +557,6 @@ useAutoRefresh(fetchHw, 60);
 }
 .hw-search {
   width: 220px;
-}
-/* 总线概览条（底部间距交给 .hw 节奏） */
-.bus-strip {
-  display: flex;
-  align-items: center;
-  gap: 28px;
-  padding: 6px 4px 0;
-  flex-wrap: wrap;
-}
-.bus-cell {
-  min-width: 72px;
-}
-.bus-num {
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--td-text-color-primary);
-}
-.bus-cell.warn .bus-num {
-  color: var(--td-error-color);
-}
-.bus-label {
-  font-size: 12px;
-  color: var(--td-text-color-placeholder);
-  margin-top: 2px;
 }
 /* 序列号/MAC 复制单元格：值 + 复制链接同行 */
 .serial-cell {
