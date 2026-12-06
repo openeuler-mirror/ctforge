@@ -10,31 +10,35 @@
               <span>CPU</span>
             </t-space>
           </template>
+          <div class="hw-hero" :title="hw.cpu_model">{{ hw.cpu_model || '-' }}</div>
           <div class="hw-band">
-            <div class="hw-model">{{ hw.cpu_model || '-' }}</div>
-            <div class="hw-kvs">
-              <div class="band-kv">
-                <span class="band-kv-label">物理核</span><span class="band-kv-val">{{ hw.cpu_cores }}</span>
-              </div>
-              <div class="band-kv">
-                <span class="band-kv-label">线程</span><span class="band-kv-val">{{ hw.cpu_threads }}</span>
-              </div>
-              <div class="band-kv" v-if="hw.cpu_mhz">
-                <span class="band-kv-label">频率</span><span class="band-kv-val">{{ hw.cpu_mhz.toFixed(0) }} MHz</span>
-              </div>
+            <div class="hw-stat">
+              <div class="hw-stat-num">{{ hw.cpu_cores }}</div>
+              <div class="hw-stat-label">物理核</div>
             </div>
-            <div class="hw-usage" v-if="metrics">
-              <div class="usage-head">
-                <span class="dim">当前使用率</span
-                ><b :style="{ color: pctColor(metrics.cpu_percent) }">{{ metrics.cpu_percent.toFixed(1) }}%</b>
-              </div>
-              <t-progress
-                :percentage="Math.min(100, Math.round(metrics.cpu_percent))"
-                :color="pctColor(metrics.cpu_percent)"
-                :label="false"
-                :stroke-width="6"
-              />
+            <div class="hw-stat">
+              <div class="hw-stat-num">{{ hw.cpu_threads }}</div>
+              <div class="hw-stat-label">线程</div>
             </div>
+            <div class="hw-stat" v-if="hw.cpu_mhz">
+              <div class="hw-stat-num">
+                {{ hw.cpu_mhz >= 1000 ? (hw.cpu_mhz / 1000).toFixed(1) : hw.cpu_mhz.toFixed(0)
+                }}<span class="hw-stat-unit">{{ hw.cpu_mhz >= 1000 ? ' GHz' : ' MHz' }}</span>
+              </div>
+              <div class="hw-stat-label">频率</div>
+            </div>
+            <template v-if="metrics">
+              <div class="band-sep" />
+              <div class="hw-gauge">
+                <div class="hw-gauge-head">
+                  <span class="hw-gauge-label">当前使用率</span>
+                  <span class="hw-gauge-num" :style="{ color: pctColor(metrics.cpu_percent) }"
+                    >{{ metrics.cpu_percent.toFixed(1) }}%</span
+                  >
+                </div>
+                <div class="hw-track"><div class="hw-bar" :style="barStyle(metrics.cpu_percent)" /></div>
+              </div>
+            </template>
           </div>
         </t-card>
 
@@ -47,27 +51,29 @@
             </t-space>
           </template>
           <div class="hw-band">
-            <div class="hw-model">{{ formatKB(hw.mem_total_kb) }}</div>
-            <div class="hw-kvs">
-              <div class="band-kv">
-                <span class="band-kv-label">Swap</span><span class="band-kv-val">{{ formatKB(hw.swap_total_kb) }}</span>
-              </div>
+            <div class="hw-stat">
+              <div class="hw-stat-num">{{ formatKB(hw.mem_total_kb) }}</div>
+              <div class="hw-stat-label">总容量</div>
             </div>
-            <div class="hw-usage" v-if="metrics">
-              <div class="usage-head">
-                <span class="dim">当前使用</span
-                ><b :style="{ color: pctColor(metrics.mem_percent) }">{{ metrics.mem_percent.toFixed(1) }}%</b>
-              </div>
-              <t-progress
-                :percentage="Math.min(100, Math.round(metrics.mem_percent))"
-                :color="pctColor(metrics.mem_percent)"
-                :label="false"
-                :stroke-width="6"
-              />
-              <div class="dim" style="margin-top: 4px">
-                已用 {{ formatKB(metrics.mem_used_kb) }} / {{ formatKB(metrics.mem_total_kb) }}
-              </div>
+            <div class="hw-stat">
+              <div class="hw-stat-num">{{ formatKB(hw.swap_total_kb) }}</div>
+              <div class="hw-stat-label">Swap</div>
             </div>
+            <template v-if="metrics">
+              <div class="band-sep" />
+              <div class="hw-gauge">
+                <div class="hw-gauge-head">
+                  <span class="hw-gauge-label">当前使用</span>
+                  <span class="hw-gauge-num" :style="{ color: pctColor(metrics.mem_percent) }"
+                    >{{ metrics.mem_percent.toFixed(1) }}%</span
+                  >
+                </div>
+                <div class="hw-track"><div class="hw-bar" :style="barStyle(metrics.mem_percent)" /></div>
+                <div class="hw-gauge-sub">
+                  已用 {{ formatKB(metrics.mem_used_kb) }} / {{ formatKB(metrics.mem_total_kb) }}
+                </div>
+              </div>
+            </template>
           </div>
         </t-card>
 
@@ -293,8 +299,9 @@ import { useAutoRefresh } from '@/hooks';
 
 /**
  * 单机硬件信息面板：全部功能卡满宽上下罗列（无左右并排）。
- * CPU / 内存 / 平台（满宽横带：型号/参数/使用率仪表一行排开）
- * → 磁盘 → 网卡 → PCI → USB 表格卡（计数与关键状态并入各卡标题）。
+ * CPU / 内存 / 平台（总览同款视觉：型号领衔行 + 大数字 stat 带 +
+ * 圆角使用率仪表靠右）→ 磁盘 → 网卡 → PCI → USB 表格卡
+ * （计数与关键状态并入各卡标题）。
  * 总线数据 agent 在线实时采集（hwdata 解析名称），过旧 agent 上报 null
  * → 前端明示需升级；集成于主机详情页「硬件信息」页签。
  * 主机选择与头部信息由详情页承担；数据 60s 低频轮询刷新。
@@ -435,9 +442,14 @@ const pciStats = computed(() => {
 
 function pctColor(v?: number): string {
   if (v == null) return 'var(--td-brand-color)';
-  if (v >= 85) return '#D9494B';
-  if (v >= 70) return '#E37318';
-  return '#2BA471';
+  if (v >= 90) return 'var(--td-error-color)';
+  if (v >= 75) return 'var(--td-warning-color)';
+  return 'var(--td-brand-color)';
+}
+
+/** 仪表条内联样式：语义色与总览一致（常态品牌蓝，75% 警告橙，90% 异常红） */
+function barStyle(v?: number) {
+  return { width: `${Math.min(100, Math.max(0, v ?? 0))}%`, background: pctColor(v) };
 }
 
 function formatKB(kb?: number) {
@@ -506,26 +518,81 @@ useAutoRefresh(fetchHw, 60);
 .hw > :last-child {
   margin-bottom: 0;
 }
-/* 满宽卡横带布局：型号/参数/仪表 一行排开 */
+/* 型号领衔行：长字符串单行省略，悬停可见全称 */
+.hw-hero {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin-bottom: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 满宽卡横带：大数字 stat + 分隔线 + 仪表一行排开（总览 load-band 同款） */
 .hw-band {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px 28px;
 }
-.hw-model {
-  flex: 1;
-  min-width: 200px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--td-text-color-primary);
+.hw-stat {
+  min-width: 64px;
 }
-.hw-kvs {
+.hw-stat-num {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--td-text-color-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hw-stat-unit {
+  font-size: 13px;
+  font-weight: 500;
+}
+.hw-stat-label {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  margin-top: 2px;
+}
+/* 使用率仪表：靠右固定宽，读数 + 粗圆角进度条（总览 res-track 同款） */
+.hw-gauge {
+  width: 240px;
+  flex: none;
+}
+.hw-gauge-head {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 28px;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+}
+.hw-gauge-label {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+.hw-gauge-num {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.hw-gauge-sub {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  margin-top: 6px;
+  white-space: nowrap;
+}
+.hw-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--td-bg-color-component);
+  overflow: hidden;
+}
+.hw-bar {
+  height: 100%;
+  border-radius: 4px;
+  transition:
+    width 0.6s ease,
+    background 0.3s ease;
 }
 .band-kv {
   display: flex;
@@ -550,28 +617,13 @@ useAutoRefresh(fetchHw, 60);
   align-self: stretch;
   background: var(--td-component-stroke);
 }
-/* 使用率仪表：靠右固定宽度，读数 + 进度条 */
-.hw-usage {
-  width: 240px;
-  flex: none;
-}
-.hw-search {
-  width: 220px;
-}
 /* 序列号/MAC 复制单元格：值 + 复制链接同行 */
 .serial-cell {
   display: inline-flex;
   align-items: center;
 }
-.usage-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 6px;
-  font-size: 12px;
-}
-.usage-head b {
-  font-size: 14px;
+.hw-search {
+  width: 220px;
 }
 .dim {
   color: var(--td-text-color-placeholder);
