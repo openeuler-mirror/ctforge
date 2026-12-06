@@ -244,3 +244,10 @@
     display: none;
   }
 }
+
+/* 手机端输入框字号提到 16px：iOS Safari 聚焦 <16px 的输入框会强制放大整页（PC 不受影响） */
+@media screen and (max-width: 767px) {
+  .item-container :deep(.t-input__inner) {
+    font-size: 16px;
+  }
+}
