@@ -234,6 +234,10 @@ const logsLoading = ref(false);
 const logLines = ref(200);
 
 let timer: number | undefined;
+// 轮询/切主机/操作成功的并发刷新采用「新替旧」token：切主机时在飞的旧响应
+// 必须作废（否则旧主机的容器列表会写进新主机的面板），操作后的刷新也要
+// 覆盖在飞的旧请求；loading 旗标由最新请求持有，永不错清
+let fetchToken = 0;
 
 /* 配置查看：从 inspect 数据提取 */
 const inspectPorts = computed(() => {
@@ -311,22 +315,28 @@ function stateTheme(s: string): 'success' | 'warning' | 'default' | 'danger' {
 
 async function fetchAll() {
   if (!props.agentId) return;
+  const myToken = ++fetchToken;
   loading.value = true;
   try {
     const r = await listDockerContainers(props.agentId);
+    if (myToken !== fetchToken) return; // 已切主机/已有更新请求：丢弃过期响应
     available.value = r.available;
     dockerError.value = r.error || '';
     containers.value = r.containers || [];
     checked.value = true;
     if (r.available) {
-      images.value = await listDockerImages(props.agentId).catch(() => []);
+      const imgs = await listDockerImages(props.agentId).catch(() => []);
+      if (myToken !== fetchToken) return;
+      images.value = imgs;
     }
   } catch (e: any) {
-    MessagePlugin.error(e.message || '加载失败');
+    if (myToken !== fetchToken) return;
+    // 传输层失败（如 agent 离线）：内联呈现，不再每次轮询都弹 toast
+    dockerError.value = e.message || '加载失败';
     checked.value = true;
     available.value = false;
   } finally {
-    loading.value = false;
+    if (myToken === fetchToken) loading.value = false;
   }
 }
 
@@ -488,7 +498,8 @@ watch(() => props.agentId, () => {
 
 onMounted(() => {
   timer = window.setInterval(() => {
-    if (!showLogs.value) fetchAll();
+    // 轮询侧防重入：在飞时跳过本拍（冗余数据下一拍即补），避免慢后端下请求堆积
+    if (!loading.value && !showLogs.value) fetchAll();
   }, 15000);
 });
 onUnmounted(() => window.clearInterval(timer));
