@@ -119,33 +119,39 @@ int ctc_handshake(int fd, const ctc_config *cfg, const char *host, int port, ctc
     char local_ip[64] = "";
     ctc_detect_local_ip(fd, NULL, local_ip, sizeof(local_ip));
 
-    /* 身份字段转义后拼帧（name 等含引号时帧必须仍是合法 JSON） */
+    /* 身份字段转义后拼帧（name 等含引号时帧必须仍是合法 JSON）；
+     * hostname 同样可含任意字节（sethostname），一并转义 */
     char *e_agent_id = hs_esc(cfg->agent_id);
     char *e_machineid = hs_esc(cfg->machineid);
     char *e_name = hs_esc(cfg->name);
-    if (!e_agent_id || !e_machineid || !e_name) {
-        free(e_agent_id); free(e_machineid); free(e_name);
+    char *e_hostname = hs_esc(un.nodename);
+    if (!e_agent_id || !e_machineid || !e_name || !e_hostname) {
+        free(e_agent_id); free(e_machineid); free(e_name); free(e_hostname);
         return -1;
     }
 
-    /* 构造 handshake_req 的 payload（machineid=主机唯一标识） */
-    char payload[1536];
-    snprintf(payload, sizeof(payload),
+    /* 构造 handshake_req 的 payload（machineid=主机唯一标识）。
+     * 转义后各字段最长膨胀 6 倍（\u%04x），定长小缓冲装不下时
+     * 帧会被拦腰截断——按最坏情况放足缓冲并校验 would-be 长度。 */
+    char payload[4096];
+    int pn = snprintf(payload, sizeof(payload),
         "{\"agent_id\":\"%s\",\"machineid\":\"%s\",\"name\":\"%s\",\"hostname\":\"%s\",\"ip\":\"%s\",\"os\":\"%s\","
         "\"os_version\":\"%s\",\"kernel\":\"%s\",\"arch\":\"%s\",\"version\":\"%s\","
         "\"disk_total_kb\":%llu,\"disk_used_kb\":%llu,\"disk_percent\":%.2f}",
-        e_agent_id, e_machineid, e_name, un.nodename, local_ip, un.sysname,
+        e_agent_id, e_machineid, e_name, e_hostname, local_ip, un.sysname,
         os_ver, kernel, un.machine, CTC_VERSION,
         (unsigned long long)m.disk_total_kb,
         (unsigned long long)m.disk_used_kb,
         m.disk_percent);
-    free(e_agent_id); free(e_machineid); free(e_name);
+    free(e_agent_id); free(e_machineid); free(e_name); free(e_hostname);
+    if (pn < 0 || (size_t)pn >= sizeof(payload)) return -1;
 
     /* 直接构造完整消息（含 token） */
-    char full[2048];
-    snprintf(full, sizeof(full),
+    char full[4608];
+    int fn = snprintf(full, sizeof(full),
         "{\"id\":\"hs-%ld\",\"type\":\"%s\",\"version\":%d,\"token\":\"%s\",\"payload\":%s}",
         (long)time(NULL), MSG_HANDSHAKE_REQ, CTC_PROTO_VERSION, cfg->token, payload);
+    if (fn < 0 || (size_t)fn >= sizeof(full)) return -1;
 
     /* 用 ctc_send 无法带 token，这里手工发帧 */
     extern int ctc_tls_write(int fd, const void *buf, int n);

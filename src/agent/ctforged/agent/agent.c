@@ -285,20 +285,25 @@ static int do_register(int fd, const ctc_config *cfg) {
     char *e_agent_id = reg_esc(cfg->agent_id);
     char *e_machineid = reg_esc(cfg->machineid);
     char *e_name = reg_esc(cfg->name);
-    if (!e_agent_id || !e_machineid || !e_name) {
-        free(e_agent_id); free(e_machineid); free(e_name);
+    char *e_hostname = reg_esc(un.nodename);
+    if (!e_agent_id || !e_machineid || !e_name || !e_hostname) {
+        free(e_agent_id); free(e_machineid); free(e_name); free(e_hostname);
         return -1;
     }
-    char payload[1024];
-    snprintf(payload, sizeof(payload),
+    /* hostname 与配置字段同一信任级（sethostname 可设任意字节），
+     * 一并转义；转义后最长 6 倍膨胀，按最坏情况放足缓冲并校验。 */
+    char payload[4096];
+    int pn = snprintf(payload, sizeof(payload),
              "{\"agent_id\":\"%s\",\"machineid\":\"%s\",\"name\":\"%s\",\"hostname\":\"%s\",\"os\":\"%s\",\"arch\":\"%s\",\"version\":\"%s\"}",
-             e_agent_id, e_machineid, e_name, un.nodename, un.sysname, un.machine, CTC_VERSION);
-    free(e_agent_id); free(e_machineid); free(e_name);
+             e_agent_id, e_machineid, e_name, e_hostname, un.sysname, un.machine, CTC_VERSION);
+    free(e_agent_id); free(e_machineid); free(e_name); free(e_hostname);
+    if (pn < 0 || (size_t)pn >= sizeof(payload)) return -1;
     /* register 需要带 token，直接手工构造顶层消息 */
-    char full[1400];
-    snprintf(full, sizeof(full),
+    char full[4608];
+    int fn = snprintf(full, sizeof(full),
              "{\"id\":\"reg-%s\",\"type\":\"register\",\"version\":%d,\"token\":\"%s\",\"payload\":%s}",
              now_ms_str(), CTC_PROTO_VERSION, cfg->token, payload);
+    if (fn < 0 || (size_t)fn >= sizeof(full)) return -1;
     uint32_t len = (uint32_t)strlen(full);
     uint32_t be = htonl(len);
     if (ctc_tls_write(fd, &be, 4) != 4) return -1;
