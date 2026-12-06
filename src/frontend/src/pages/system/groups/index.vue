@@ -54,7 +54,7 @@
         </template>
         <template #expires="{ row }">
           <span v-if="!row.expires_at">永不过期</span>
-          <span v-else :class="{ expired: row.expires_at < now }">{{ formatMs(row.expires_at) }}</span>
+          <span v-else :class="{ expired: row.expires_at < Date.now() }">{{ formatMs(row.expires_at) }}</span>
         </template>
         <template #op="{ row }">
           <t-space break-line>
@@ -154,7 +154,6 @@ const editingGroup = ref<AgentGroup | null>(null);
 const editingGrant = ref<Grant | null>(null);
 const scopeMode = ref<'all' | 'partial'>('all');
 const expiryDate = ref<any>(null);
-const now = Date.now();
 
 const groupForm = ref({ name: '', description: '', agents: [] as string[] });
 const grantForm = ref({
@@ -212,15 +211,27 @@ function formatMs(ms?: number) {
 }
 
 async function fetchAll() {
-  const [meta, gs, grs, accs, agents] = await Promise.all([
-    getPermsMeta(), listGroups(), listGrants(), listAccounts(), listAgents(),
+  // 五个数据源各自隔离失败：部分接口故障时其余照常渲染（失败源保留旧
+  // 快照）；本页无轮询，全部失败时给出一次提示让用户手动刷新
+  const results = await Promise.all([
+    getPermsMeta().catch(() => null),
+    listGroups().catch(() => null),
+    listGrants().catch(() => null),
+    listAccounts().catch(() => null),
+    listAgents().catch(() => null),
   ]);
-  permGroups.value = meta.groups;
-  allPerms.value = meta.perms;
-  groups.value = gs || [];
-  grants.value = grs || [];
-  accounts.value = accs || [];
-  agentList.value = agents.filter((a) => a.approval === 'approved');
+  const [meta, gs, grs, accs, agents] = results;
+  if (meta) {
+    permGroups.value = meta.groups;
+    allPerms.value = meta.perms;
+  }
+  if (gs) groups.value = gs;
+  if (grs) grants.value = grs;
+  if (accs) accounts.value = accs;
+  if (agents) agentList.value = agents.filter((a) => a.approval === 'approved');
+  if (results.every((x) => x === null)) {
+    MessagePlugin.error('加载失败，请刷新重试');
+  }
 }
 
 function openGroup(g?: AgentGroup) {
