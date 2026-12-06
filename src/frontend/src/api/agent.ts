@@ -624,6 +624,7 @@ export interface NotifyChannel {
   use_tls?: boolean;
   url?: string;
   format?: string;
+  headers?: Record<string, string>;
 }
 
 export interface NotifyRule {
