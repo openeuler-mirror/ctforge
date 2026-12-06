@@ -793,6 +793,9 @@ let modulesToken = 0;
 let eventsToken = 0;
 let ttlToken = 0;
 let logsToken = 0;
+// 模块详情抽屉同法：dump 与抽屉日志各自独立 token
+let dumpToken = 0;
+let drawerLogToken = 0;
 
 async function refreshStatus() {
   if (!currentAgent.value) return;
@@ -1007,6 +1010,8 @@ function onAgentChange() {
   eventsToken++;
   ttlToken++;
   logsToken++;
+  dumpToken++;
+  drawerLogToken++;
   status.value = null;
   statusErrorText.value = '';
   statusOkAt.value = 0;
@@ -1166,12 +1171,17 @@ function openDetail(name: string) {
 
 // 概览 dump：eBPF 模块走 dump；kmod 模块（.ko）无 dump 子命令，空子命令=列出 sysfs 参数
 async function refreshDump() {
-  if (!currentAgent.value || !drawerName.value || loadingDump.value) return;
+  // 不再用 loadingDump 早退：抽屉切模块时旧请求在飞，早退会把新模块的
+  // 刷新静默丢弃、旧响应随后写进新抽屉。改为每次请求自增 token 作废旧响应
+  // （timer/按钮入口仍各自带 !loadingDump 防重入，此处放行即「新替旧」）。
+  if (!currentAgent.value || !drawerName.value) return;
+  const myToken = ++dumpToken;
   loadingDump.value = true;
   dumpError.value = '';
   try {
     const sub = (drawerRow.value?.path || '').endsWith('.ko') ? '' : 'dump';
     const res = await ctforgeModCmd(currentAgent.value, drawerName.value, sub);
+    if (myToken !== dumpToken) return; // 已切模块/重开抽屉：丢弃过期响应
     if (isCtfError(res)) {
       dumpData.value = null;
       dumpError.value = `${drawerName.value} 无结构化状态（${ctfErrMsg(
@@ -1191,10 +1201,11 @@ async function refreshDump() {
     }
     dumpRaw.value = JSON.stringify(res, null, 2);
   } catch (e: unknown) {
+    if (myToken !== dumpToken) return;
     dumpData.value = null;
     dumpError.value = `读取失败: ${(e as Error).message}`;
   } finally {
-    loadingDump.value = false;
+    if (myToken === dumpToken) loadingDump.value = false;
   }
 }
 
@@ -1203,10 +1214,13 @@ async function refreshDump() {
 
 // 日志页：daemon 日志按模块名过滤（过滤在前端做，不新增服务端接口）
 async function refreshDrawerLogs() {
+  // 与 refreshDump 同法：token 作废晚到响应（行数切换/勾选「仅本模块」/切模块交错时）
   if (!currentAgent.value || !drawerName.value) return;
+  const myToken = ++drawerLogToken;
   loadingDrawerLogs.value = true;
   try {
     const res = await ctforgeLogs(currentAgent.value, drawerLogLines.value);
+    if (myToken !== drawerLogToken) return; // 已切模块/参数已变：丢弃过期响应
     if (res && res.ok) {
       let rows = toLogRows(res.stdout || '（日志为空）');
       if (drawerLogOnly.value) {
@@ -1223,9 +1237,10 @@ async function refreshDrawerLogs() {
       ];
     }
   } catch (e: unknown) {
+    if (myToken !== drawerLogToken) return;
     drawerLogRows.value = [{ text: `读取失败: ${(e as Error).message}`, level: 'ERROR' }];
   } finally {
-    loadingDrawerLogs.value = false;
+    if (myToken === drawerLogToken) loadingDrawerLogs.value = false;
   }
 }
 
