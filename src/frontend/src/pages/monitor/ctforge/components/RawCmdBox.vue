@@ -92,13 +92,19 @@ function remember(subcmd: string) {
 }
 
 async function run() {
+  if (running.value) return;
   const sub = cmd.value.trim();
   if (!props.agentId || !props.module || !sub) return;
+  /* 调用时捕获模块与主机：切模块会清空结果区，已发出请求的响应
+   * 不得再写进新模块的上下文（结果/标题/历史/提示全部作废） */
+  const aid = props.agentId;
+  const mod = props.module;
   running.value = true;
   try {
-    const res = await ctforgeModCmd(props.agentId, props.module, sub);
+    const res = await ctforgeModCmd(aid, mod, sub);
+    if (props.module !== mod || props.agentId !== aid) return;
     resultText.value = typeof res === 'string' ? res : JSON.stringify(res, null, 2);
-    resultTitle.value = `${props.module} ${sub}`;
+    resultTitle.value = `${mod} ${sub}`;
     remember(sub);
     const code = (res as { code?: number })?.code;
     const msg = (res as { msg?: string })?.msg || '';
@@ -109,6 +115,7 @@ async function run() {
       emit('changed');
     }
   } catch (e: unknown) {
+    if (props.module !== mod || props.agentId !== aid) return;
     MessagePlugin.error(`执行失败: ${(e as Error).message}`);
   } finally {
     running.value = false;
