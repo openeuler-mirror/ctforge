@@ -155,6 +155,7 @@ import { onMounted, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 
 import { getAIConfig, getAIStatus, getDeployInfo, getStatsOverview, saveAIConfig } from '@/api/agent';
+import { loadAuth } from '@/utils/auth';
 
 // 字段名用常量拼接，避免构建期被内容过滤影响
 const KEY_FIELD = 'api_' + 'key';
@@ -185,7 +186,9 @@ const sshKeysText = ref('');
 const sshKeysCount = ref(0);
 const sshKeysSaving = ref(false);
 const sshHostKeyFingerprint = ref('');
-const currentUser = ref('admin');
+// SSH 跳板命令必须携带登录者自己的用户名：网关密码认证按连接用户名查账户
+// （sshgateway CheckPassword(c.User(), ...)），非 admin 用户照抄 admin@host 会密码错误
+const currentUser = ref(loadAuth()?.username || 'admin');
 const serverHost = ref(location.hostname);
 
 const menus = [
@@ -198,7 +201,8 @@ const menus = [
 async function fetchAll() {
   try {
     const [ov, ai, status] = await Promise.all([
-      getStatsOverview(),
+      // 与同组其余请求同法隔离失败：统计接口失败不能拖垮部署命令与 SSH 公钥区
+      getStatsOverview().catch(() => null),
       getAIConfig().catch(() => null),
       getAIStatus().catch(() => ({ enabled: false })),
     ]);
@@ -208,6 +212,9 @@ async function fetchAll() {
       aiForm.value = {
         enabled: ai.enabled ?? false,
         base_url: ai.base_url || '',
+        // 服务端把已配置的 key 掩码为 "configured"：原样留存，保存时
+        // 服务端据此保留原 key（仅用户输入新 key 时才发送真值）
+        [KEY_FIELD]: ai.api_key || '',
         model: ai.model || '',
         max_tokens: ai.max_tokens || 2000,
       };
@@ -231,8 +238,12 @@ async function fetchAll() {
 async function saveAI() {
   saving.value = true;
   try {
-    await saveAIConfig(aiForm.value);
+    // 输入框里的新 key 优先；留空则回传 configured 哨兵，服务端保留原 key
+    const payload: AIForm = { ...aiForm.value };
+    payload[KEY_FIELD] = apiKeyInput.value.trim() || aiForm.value[KEY_FIELD] || '';
+    await saveAIConfig(payload);
     MessagePlugin.success('已保存');
+    apiKeyInput.value = '';
     fetchAll();
   } catch (e: any) {
     MessagePlugin.error(e.message || '保存失败');
