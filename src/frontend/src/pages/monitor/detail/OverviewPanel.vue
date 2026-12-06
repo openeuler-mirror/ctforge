@@ -1,6 +1,7 @@
 <template>
+  <div class="ov">
   <!-- 离线提示：数据保留最后快照，但必须让操作者知道这不是活数据 -->
-  <t-alert v-if="meta && !meta.online" theme="warning" class="offline-alert">
+  <t-alert v-if="meta && !meta.online" theme="warning">
     主机当前离线，展示的是最后一次上报的快照数据（最后在线 {{ formatTs(lastOnlineMs) }}）；告警规则修改与任务下发将无法送达。
   </t-alert>
 
@@ -65,7 +66,7 @@
   </t-card>
 
   <!-- 系统信息 + 负载 + TCP（+温度）：一行看全机器画像 -->
-  <t-row :gutter="12" style="margin-bottom: 12px">
+  <t-row :gutter="12">
     <t-col :span="rowSpan" :xs="24">
       <t-card title="系统信息" :bordered="false" class="sys-card">
         <div class="kv-grid">
@@ -157,7 +158,7 @@
   </t-row>
 
   <!-- 告警动态 + SSH 安全摘要 -->
-  <t-row :gutter="12" style="margin-bottom: 12px">
+  <t-row :gutter="12">
     <t-col :span="12" :xs="24">
       <t-card title="告警动态" :bordered="false">
         <template #actions>
@@ -221,7 +222,7 @@
   </t-row>
 
   <!-- 磁盘 IO + 最近任务 -->
-  <t-row :gutter="12" style="margin-bottom: 12px">
+  <t-row :gutter="12">
     <!-- 磁盘 IO -->
     <t-col :span="12" :xs="24">
       <t-card title="磁盘 IO" :bordered="false" :loading="loadingIO">
@@ -310,6 +311,7 @@
       </t-card>
     </t-col>
   </t-row>
+  </div>
 
   <!-- AI 分析对话框 -->
   <t-dialog v-model:visible="aiOpen" header="AI 健康分析" width="720px" :footer="false">
@@ -646,10 +648,10 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
 </script>
 
 <style scoped>
-/* 离线横幅 */
-.offline-alert { margin-bottom: 12px; }
+/* 整页垂直节奏：块间统一 16px，末块贴底 */
+.ov > * { margin-bottom: 16px; }
+.ov > :last-child { margin-bottom: 0; }
 /* 资源状态面板：单卡四列 stat，列间细分隔线 */
-.res-panel { margin-bottom: 12px; }
 .res-panel :deep(.t-card__body) { padding: 20px 24px; }
 .res-fresh { font-size: 12px; color: var(--td-text-color-placeholder); font-variant-numeric: tabular-nums; }
 .res-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
