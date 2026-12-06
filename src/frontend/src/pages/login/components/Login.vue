@@ -11,14 +11,7 @@
         </div>
       </div>
 
-      <t-form
-        ref="form"
-        class="item-container"
-        :data="formData"
-        :rules="FORM_RULES"
-        label-width="0"
-        @submit="onSubmit"
-      >
+      <t-form ref="form" class="item-container" :data="formData" :rules="FORM_RULES" label-width="0" @submit="onSubmit">
         <t-form-item name="account">
           <t-input v-model="formData.account" size="large" placeholder="用户名">
             <template #prefix-icon><t-icon name="user" /></template>
@@ -46,9 +39,7 @@
         </t-form-item>
       </t-form>
 
-      <div class="hint">
-        首次使用：admin / admin123（登录后请立即修改密码）
-      </div>
+      <div class="hint">首次使用：admin / admin123（登录后请立即修改密码）</div>
     </div>
 
     <footer class="copyright">CTForge智能安全系统</footer>
@@ -83,7 +74,7 @@ async function onSubmit(ctx: any) {
   if (!formData.value.account || !formData.value.password) return;
   loading.value = true;
   try {
-    const res = await login(formData.value.account, formData.value.password);
+    const res = await login(formData.value.account, formData.value.password, '', '');
     saveAuth(res.token, res.username, res.role, res.expires_at);
     MessagePlugin.success('登录成功');
     const redirect = (router.currentRoute.value.query.redirect as string) || '/monitor/dashboard';
