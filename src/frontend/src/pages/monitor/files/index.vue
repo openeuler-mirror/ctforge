@@ -588,7 +588,8 @@ async function doNewFile() {
     MessagePlugin.success('文件已创建');
     showNewFile.value = false;
     newFileForm.value = { name: '', content: '' };
-    refresh();
+    // 必须等列表刷新完成，下面的 find 才能看到新文件（否则自动打开永不触发）
+    await refresh();
     // 创建后直接打开编辑
     const created = files.value.find((f) => f.name === name);
     if (created) setTimeout(() => onEditFile(created), 300);
@@ -887,6 +888,8 @@ async function doSaveFile() {
     await saveFileText(currentAgent.value, editPath.value, editContent.value);
     MessagePlugin.success('已保存');
     showEditor.value = false;
+    // 保存会更新文件的 size / mod 列，刷新列表避免旧快照
+    refresh();
   } catch (e: any) {
     MessagePlugin.error(e.message || '保存失败');
   } finally {
