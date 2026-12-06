@@ -164,28 +164,32 @@
       </div>
     </t-card>
 
-    <!-- TCP 连接分布 -->
+    <!-- TCP 连接分布：总数 + 占比条 + 图例一条横带 -->
     <t-card title="TCP 连接" :bordered="false">
-      <div class="tcp-total">
-        <span class="tcp-num">{{ lm?.tcp?.total ?? 0 }}</span
-        ><span class="tcp-unit">条连接</span>
+      <div class="tcp-band">
+        <div class="tcp-total">
+          <span class="tcp-num">{{ lm?.tcp?.total ?? 0 }}</span>
+          <span class="tcp-unit">条连接</span>
+        </div>
+        <template v-if="(lm?.tcp?.total ?? 0) > 0">
+          <div class="tcp-bar">
+            <span
+              v-for="s in tcpSegs"
+              :key="s.key"
+              class="tcp-seg"
+              :class="'seg-' + s.key"
+              :style="{ flexGrow: s.value }"
+              :title="`${s.label} ${s.value}`"
+            />
+          </div>
+          <div class="tcp-legend">
+            <span v-for="s in tcpSegs" :key="s.key" class="legend-item">
+              <i class="dot" :class="'dot-' + s.key" />{{ s.label }} <b>{{ s.value }}</b>
+            </span>
+          </div>
+        </template>
+        <div v-else class="swap-none">暂无连接数据</div>
       </div>
-      <div v-if="(lm?.tcp?.total ?? 0) > 0" class="tcp-bar">
-        <span
-          v-for="s in tcpSegs"
-          :key="s.key"
-          class="tcp-seg"
-          :class="'seg-' + s.key"
-          :style="{ flexGrow: s.value }"
-          :title="`${s.label} ${s.value}`"
-        />
-      </div>
-      <div v-if="(lm?.tcp?.total ?? 0) > 0" class="tcp-legend">
-        <span v-for="s in tcpSegs" :key="s.key" class="legend-item">
-          <i class="dot" :class="'dot-' + s.key" />{{ s.label }} <b>{{ s.value }}</b>
-        </span>
-      </div>
-      <div v-if="(lm?.tcp?.total ?? 0) === 0" class="swap-none">暂无连接数据</div>
     </t-card>
 
     <!-- 温度（hwmon 传感器；虚机通常无传感器则整卡隐藏） -->
@@ -1024,16 +1028,23 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
   color: var(--td-text-color-placeholder);
 }
 /* TCP 连接分布卡 */
+.tcp-band {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
 .tcp-total {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  margin-bottom: 10px;
+  flex: none;
 }
 .tcp-num {
   font-size: 22px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--td-text-color-primary);
+  font-variant-numeric: tabular-nums;
 }
 .tcp-unit {
   font-size: 12px;
@@ -1045,7 +1056,9 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
   border-radius: 4px;
   overflow: hidden;
   background: var(--td-bg-color-component);
-  margin-bottom: 10px;
+  flex: 1;
+  min-width: 160px;
+  max-width: 420px;
 }
 .tcp-seg {
   flex-basis: 0;
@@ -1069,9 +1082,10 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
 .tcp-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: 6px 14px;
   font-size: 12px;
   color: var(--td-text-color-secondary);
+  margin-left: auto;
 }
 .legend-item {
   display: inline-flex;
