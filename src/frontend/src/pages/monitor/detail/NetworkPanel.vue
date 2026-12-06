@@ -62,14 +62,17 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
+import { onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import * as echarts from 'echarts';
 
 import { getNetTraffic, getNetConn, type NetConn } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 /**
  * 单机网络监控面板：连接/流量统计 + 接口流量 + TCP 状态分布 + TOP 远端。
- * 集成于主机详情页「网络监控」页签；挂载后每秒自刷新，卸载即停。
+ * 集成于主机详情页「网络监控」页签；挂载后每秒自刷新（共享 hook：
+ * 上一轮未结束跳过、后台标签页暂停、失败保留上次数据），卸载即停。
+ * 加载遮罩仅首轮显示——轮询刷新不再整页闪烁。
  */
 const props = defineProps<{ agentId: string }>();
 
@@ -78,8 +81,6 @@ const traffic = ref<any>(null);
 const conn = ref<NetConn | null>(null);
 const stateChart = ref<HTMLElement>();
 const charts = shallowRef<echarts.ECharts[]>([]);
-
-let timer: number | undefined;
 
 const ifaceColumns = [
   { colKey: 'name', title: '接口', width: 100 },
@@ -128,7 +129,8 @@ function renderStateChart() {
 
 async function fetchAll() {
   if (!props.agentId) return;
-  loading.value = true;
+  const first = !traffic.value && !loading.value;
+  if (first) loading.value = true;
   try {
     const [t, c] = await Promise.all([
       getNetTraffic(props.agentId),
@@ -138,7 +140,8 @@ async function fetchAll() {
     conn.value = c;
     renderStateChart();
   } finally {
-    loading.value = false;
+    /* 单轮失败不清数据（保留上一次）；首轮结束撤下遮罩 */
+    if (first) loading.value = false;
   }
 }
 
@@ -146,13 +149,13 @@ function onResize() {
   charts.value.forEach((c) => c.resize());
 }
 
+/** 每秒轮询：共享 hook 管理节拍/后台暂停/失败续流 */
+useAutoRefresh(fetchAll, 1);
+
 onMounted(() => {
-  fetchAll();
-  timer = window.setInterval(fetchAll, 1000);
   window.addEventListener('resize', onResize);
 });
 onUnmounted(() => {
-  window.clearInterval(timer);
   window.removeEventListener('resize', onResize);
   charts.value.forEach((c) => c.dispose());
 });
