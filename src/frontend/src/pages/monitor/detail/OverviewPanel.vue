@@ -145,10 +145,12 @@
     <!-- 温度（hwmon 传感器；虚机通常无传感器则整卡隐藏） -->
     <t-col v-if="hasTemps" :span="rowSpan" :xs="24">
       <t-card title="温度" :bordered="false">
-        <div v-for="t in lm!.temps!" :key="`${t.name}-${t.temp_index}`" class="temp-row">
-          <span class="temp-name" :title="t.name">{{ t.label || t.name }}</span>
-          <t-progress class="temp-bar" :percentage="tempPct(t.celsius)" :status="tempStatus(t.celsius)" :label="false" />
-          <span class="temp-val" :class="tempStatus(t.celsius)">{{ t.celsius.toFixed(0) }}°C</span>
+        <div class="temp-list">
+          <div v-for="t in tempsSorted" :key="`${t.name}-${t.temp_index}`" class="temp-row">
+            <span class="temp-name" :title="t.name">{{ t.label || t.name }}</span>
+            <t-progress class="temp-bar" :percentage="tempPct(t.celsius)" :status="tempStatus(t.celsius)" :label="false" />
+            <span class="temp-val" :class="tempStatus(t.celsius)">{{ t.celsius.toFixed(0) }}°C</span>
+          </div>
         </div>
       </t-card>
     </t-col>
@@ -391,6 +393,10 @@ const lm = computed(() => props.meta?.last_metrics ?? null);
 /** 传感器（虚机无 → 隐藏温度卡，第二行 3 卡放宽到 span 8） */
 const hasTemps = computed(() => (props.meta?.last_metrics?.temps?.length ?? 0) > 0);
 const rowSpan = computed(() => (hasTemps.value ? 6 : 8));
+/** 温度降序：最热的传感器置顶，一眼看到热点 */
+const tempsSorted = computed(() =>
+  [...(props.meta?.last_metrics?.temps ?? [])].sort((a, b) => b.celsius - a.celsius),
+);
 
 /** 迷你趋势线：历史数组 → SVG polyline 坐标（窗口内归一化，至少 2 点才画） */
 const SPARK_W = 120;
@@ -715,8 +721,9 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
 .dot-tw { background: var(--td-warning-color); }
 .dot-cw { background: var(--td-error-color); }
 .dot-syn { background: var(--td-gray-color-6, #909699); }
-/* 温度卡 */
-.temp-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+/* 温度卡：热点置顶 + 列表限高滚动（多传感器主机不撑破行高） */
+.temp-list { max-height: 172px; overflow-y: auto; }
+.temp-row { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
 .temp-row + .temp-row { border-top: 1px dashed var(--td-component-stroke); }
 .temp-name { flex: 1; min-width: 0; font-size: 13px; color: var(--td-text-color-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .temp-bar { width: 90px; }
