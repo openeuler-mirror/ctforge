@@ -78,6 +78,13 @@
               <t-option value="json" label="自定义 JSON" />
             </t-select>
           </t-form-item>
+          <t-form-item label="请求头">
+            <t-textarea
+              v-model="channelForm.headersText"
+              :autosize="{ minRows: 2, maxRows: 4 }"
+              placeholder="每行一个，如 Authorization: Bearer xxx（自定义 webhook 常用；企业微信机器人留空）"
+            />
+          </t-form-item>
         </template>
         <t-form-item label="启用"><t-switch v-model="channelForm.enabled" /></t-form-item>
       </t-form>
@@ -143,7 +150,7 @@ const editingRule = ref<NotifyRule | null>(null);
 const emptyChannel = () => ({
   name: '', type: 'webhook' as const, enabled: true,
   smtp_host: '', smtp_port: 587, username: '', password: '', from: '', toText: '', use_tls: false,
-  url: '', format: 'wecom',
+  url: '', format: 'wecom', headersText: '',
 });
 const emptyRule = () => ({
   name: '', enabled: true, kinds: ['*'] as string[], min_level: 'warning',
@@ -189,8 +196,26 @@ async function fetchAll() {
 
 function openChannel(ch?: NotifyChannel) {
   editingChannel.value = ch || null;
-  channelForm.value = ch ? { ...ch, toText: (ch.to || []).join(',') } : emptyChannel();
+  channelForm.value = ch
+    ? { ...ch, toText: (ch.to || []).join(','), headersText: parseHeadersText(ch.headers) }
+    : emptyChannel();
   showChannel.value = true;
+}
+
+/* 请求头对象 ↔ 多行文本（"Authorization: Bearer xxx" 每行一个） */
+function parseHeadersText(h?: Record<string, string>): string {
+  return Object.entries(h || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+}
+function buildHeaders(text: string): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const line of (text || '').split('\n')) {
+    const s = line.trim();
+    if (!s) continue;
+    const i = s.indexOf(':');
+    if (i <= 0) continue; // 无冒号的行跳过（与服务端越界跳过同款防御）
+    out[s.slice(0, i).trim()] = s.slice(i + 1).trim();
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 async function saveChannel() {
@@ -207,7 +232,11 @@ async function saveChannel() {
         to: (f.toText || '').split(',').map((s: string) => s.trim()).filter(Boolean),
       });
     } else {
+      // headers 必须完整往返：服务端 webhook 发送会逐项应用自定义请求头
+      // （notify.go:205），漏发会把 API 建好的认证头静默清掉
+      const headers = buildHeaders(f.headersText);
       Object.assign(payload, { url: f.url, format: f.format });
+      if (headers) payload.headers = headers;
     }
     if (editingChannel.value?.id) payload.id = editingChannel.value.id;
     await upsertChannel(payload);
