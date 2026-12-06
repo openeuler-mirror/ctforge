@@ -1000,6 +1000,12 @@ func (s *Server) handleAccountByName(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, 40001, "invalid body")
 			return
 		}
+		// 自禁守卫：禁用会踢掉该账户全部会话——唯一管理员自禁后系统
+		// 不再有任何可登录的管理员。守卫按「调用者==目标」判定。
+		if sess := sessionFrom(r.Context()); sess != nil && req.Disabled != nil && *req.Disabled && name == sess.Username {
+			fail(w, http.StatusBadRequest, 40002, "不能禁用当前登录账户")
+			return
+		}
 		if err := s.auth.UpdateAccount(name, req.Role, req.Disabled, req.Password, clientIP(r)); err != nil {
 			fail(w, http.StatusBadRequest, 40002, err.Error())
 			return
@@ -1007,6 +1013,12 @@ func (s *Server) handleAccountByName(w http.ResponseWriter, r *http.Request) {
 		ok(w, map[string]any{"ok": true})
 	case http.MethodDelete:
 		if s.requirePerm(w, r, perms.PermAccounts, "") == nil {
+			return
+		}
+		// 自删守卫：唯一管理员自删后系统零管理员，只能改存储文件自救。
+		// 删除其他管理员仍合法（调用者自身始终留存）。
+		if sess := sessionFrom(r.Context()); sess != nil && name == sess.Username {
+			fail(w, http.StatusBadRequest, 40002, "不能删除当前登录账户")
 			return
 		}
 		if err := s.auth.DeleteAccount(name, clientIP(r)); err != nil {
