@@ -188,6 +188,24 @@
   .btn-container {
     margin-top: var(--td-comp-margin-xxxxl);
   }
+
+  /* 校验码行：输入框 + 内联图片（40px 与 large 输入框同高，点击换图） */
+  .captcha-row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .captcha-img {
+    width: 120px;
+    height: 40px;
+    flex: none;
+    border-radius: 4px;
+    cursor: pointer;
+    user-select: none;
+    /* 深色页底上给图片一圈浅色描边，避免浅底图片“悬浮”突兀 */
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
+  }
 }
 
 .switch-container {

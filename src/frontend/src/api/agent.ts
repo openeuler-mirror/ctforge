@@ -45,8 +45,20 @@ export interface LoginResult {
   expires_at: number;
 }
 
-export const login = (username: string, password: string) =>
-  http.post<never, LoginResult>('/auth/login', { username, password });
+export interface CaptchaResult {
+  captcha_id: string;
+  image: string; // PNG data URI，可直接放 <img src>
+}
+
+export const getCaptcha = () => http.get<never, CaptchaResult>('/auth/captcha');
+
+export const login = (username: string, password: string, captchaId: string, captchaCode: string) =>
+  http.post<never, LoginResult>('/auth/login', {
+    username,
+    password,
+    captcha_id: captchaId,
+    captcha_code: captchaCode,
+  });
 export const logout = () => http.post('/auth/logout');
 export const getMe = () => http.get<never, { username: string; role: string }>('/auth/me');
 export const changePassword = (old_password: string, new_password: string) =>
@@ -118,16 +130,16 @@ export interface Agent {
   net_tx_history?: number[];
   /** TCP 连接数（fast 指标喂活：无 TCP 块报文时保留上一读数） */
   net_conns?: number;
-  ctforge_state?: string;   // running/started/failed/not_installed
+  ctforge_state?: string; // running/started/failed/not_installed
   ctforge_message?: string; // ctforged 状态描述
-  ctforge_at?: number;      // 上报时间戳
+  ctforge_at?: number; // 上报时间戳
   asset?: {
     owner: string;
     org_id?: string; // 归属部门（组织架构 OrgUnit.ID）
     env?: string;
     department?: string;
     location?: string;
-    project?: string;  // 所属项目
+    project?: string; // 所属项目
     arch_tier?: string; // 业务架构层级（区别于 agent 上报的 CPU arch）
     description?: string;
     updated_at?: number;
@@ -250,8 +262,7 @@ export const getTSDb = (id: string, range: string, custom?: { start: number; end
       ? `/agents/${id}/tsdb?start=${custom.start}&end=${custom.end}`
       : `/agents/${id}/tsdb?range=${encodeURIComponent(range)}`,
   );
-export const getLogs = (id: string, limit = 200) =>
-  http.get<never, LogEntry[]>(`/agents/${id}/logs?limit=${limit}`);
+export const getLogs = (id: string, limit = 200) => http.get<never, LogEntry[]>(`/agents/${id}/logs?limit=${limit}`);
 export const analyzeLogs = (id: string, keyword = '', level = '', limit = 200) =>
   http.get<never, { entries: LogEntry[]; stats: Record<string, number> }>(
     `/agents/${id}/logs-analyze?keyword=${encodeURIComponent(keyword)}&level=${level}&limit=${limit}`,
@@ -259,8 +270,7 @@ export const analyzeLogs = (id: string, keyword = '', level = '', limit = 200) =
 
 // ---------- 配置 / 文件 ----------
 export const getConfig = (id: string) => http.get<never, Record<string, string>>(`/agents/${id}/config`);
-export const setConfig = (id: string, key: string, value: string) =>
-  http.put(`/agents/${id}/config`, { key, value });
+export const setConfig = (id: string, key: string, value: string) => http.put(`/agents/${id}/config`, { key, value });
 
 export interface FileEntry {
   name: string;
@@ -274,10 +284,9 @@ export interface FileEntry {
 export const listFiles = (id: string, path: string) =>
   http.get<never, { path: string; files: FileEntry[] }>(`/agents/${id}/files`, { params: { path } });
 export const readFile = (id: string, path: string) =>
-  http.get<never, { path: string; size: number; content_base64: string; truncated: boolean }>(
-    `/agents/${id}/files`,
-    { params: { path, download: 1 } },
-  );
+  http.get<never, { path: string; size: number; content_base64: string; truncated: boolean }>(`/agents/${id}/files`, {
+    params: { path, download: 1 },
+  });
 export const writeFile = (id: string, path: string, contentBase64: string, append = false) =>
   http.put(`/agents/${id}/files`, { path, content_base64: contentBase64, append });
 export const fileAction = (
@@ -515,9 +524,10 @@ export interface PendingAgent {
 }
 
 export const listApprovals = () =>
-  http.get<never, { pending: PendingAgent[]; approved: number; rejected: PendingAgent[]; server_id: string; auto_approve?: boolean }>(
-    '/approvals',
-  );
+  http.get<
+    never,
+    { pending: PendingAgent[]; approved: number; rejected: PendingAgent[]; server_id: string; auto_approve?: boolean }
+  >('/approvals');
 export const approveAgent = (id: string) => http.post(`/approvals/${id}/approve`);
 export const rejectAgent = (id: string) => http.post(`/approvals/${id}/reject`);
 
@@ -530,9 +540,17 @@ export const setAutoApprove = (v: boolean) => http.put<never, GlobalSettings>('/
 
 // ---------- 部署 ----------
 export const getDeployInfo = () =>
-  http.get<never, { script: string; command: string; server_host: string; server_port: number; server_id: string; fingerprint: string }>(
-    '/deploy/script',
-  );
+  http.get<
+    never,
+    {
+      script: string;
+      command: string;
+      server_host: string;
+      server_port: number;
+      server_id: string;
+      fingerprint: string;
+    }
+  >('/deploy/script');
 
 // ---------- 定时任务 ----------
 export interface CronTask {
@@ -602,8 +620,7 @@ export const setAlertRules = (id: string, rule: AlertRule) =>
   http.put<never, { ok: boolean; rule: AlertRule }>(`/agents/${id}/alert-rules`, rule);
 
 /** 本主机告警条目（新在前，含已解决） */
-export const listAgentAlerts = (id: string) =>
-  http.get<never, AlertItem[]>(`/agents/${id}/alerts`);
+export const listAgentAlerts = (id: string) => http.get<never, AlertItem[]>(`/agents/${id}/alerts`);
 
 /** 告警解决：缺省 kind 级（状态型告警）；带 alertId 逐条确认（事件型） */
 export const resolveAlert = (agentId: string, kind: string, alertId?: string) =>
@@ -638,7 +655,8 @@ export interface NotifyRule {
   cooldown_sec: number;
 }
 
-export const getNotifyConfig = () => http.get<never, { channels: NotifyChannel[]; rules: NotifyRule[] }>('/notify/config');
+export const getNotifyConfig = () =>
+  http.get<never, { channels: NotifyChannel[]; rules: NotifyRule[] }>('/notify/config');
 export const saveNotifyConfig = (cfg: any) => http.put('/notify/config', cfg);
 export const upsertChannel = (ch: Partial<NotifyChannel>) =>
   ch.id ? http.put(`/notify/channels/${ch.id}`, ch) : http.post('/notify/channels/', ch);
@@ -679,8 +697,7 @@ export interface UninstallReq {
 }
 
 export const listUninstallRequests = () => http.get<never, UninstallReq[]>('/uninstall-requests');
-export const decideUninstall = (id: string, approved: boolean) =>
-  http.post(`/uninstall-requests/${id}`, { approved });
+export const decideUninstall = (id: string, approved: boolean) => http.post(`/uninstall-requests/${id}`, { approved });
 
 // ---------- 文件在线编辑 ----------
 export const readFileText = (id: string, path: string) =>
@@ -692,8 +709,17 @@ export const saveFileText = (id: string, path: string, content: string) =>
   http.put(`/agents/${id}/files-edit`, { path, content });
 
 // ---------- 权限体系 ----------
-export interface PermGroupDef { id: string; name: string; level: number; perms: string[] }
-export interface MachineScope { all: boolean; groups?: string[]; agents?: string[] }
+export interface PermGroupDef {
+  id: string;
+  name: string;
+  level: number;
+  perms: string[];
+}
+export interface MachineScope {
+  all: boolean;
+  groups?: string[];
+  agents?: string[];
+}
 export interface Grant {
   username: string;
   /** 授权对象类型：'' / 'user' = 用户（username=用户名）；'group' = 用户组（username=组 ID） */
@@ -706,10 +732,18 @@ export interface Grant {
   updated_by?: string;
 }
 export interface AgentGroup {
-  id: string; name: string; description?: string; agents: string[]; created_at?: number;
+  id: string;
+  name: string;
+  description?: string;
+  agents: string[];
+  created_at?: number;
 }
 export interface UserGroup {
-  id: string; name: string; description?: string; members: string[]; created_at?: number;
+  id: string;
+  name: string;
+  description?: string;
+  members: string[];
+  created_at?: number;
 }
 export interface OrgUnit {
   id: string;
@@ -746,12 +780,20 @@ export const createOrg = (o: Partial<OrgUnit>) => http.post('/orgs', o);
 export const updateOrg = (id: string, o: Partial<OrgUnit>) => http.put(`/orgs/${id}`, o);
 export const deleteOrg = (id: string) => http.delete(`/orgs/${id}`);
 export const getMyGrant = () =>
-  http.get<never, { username: string; role: string; permissions: string[]; scope: MachineScope; expires_at: number; valid: boolean }>('/me/grant');
+  http.get<
+    never,
+    { username: string; role: string; permissions: string[]; scope: MachineScope; expires_at: number; valid: boolean }
+  >('/me/grant');
 
 // ---------- 上下线历史 ----------
 export interface HistEvent {
-  agent_id: string; hostname: string; ip?: string;
-  kind: 'online' | 'offline'; at: number; duration_s?: number; latency_ms?: number;
+  agent_id: string;
+  hostname: string;
+  ip?: string;
+  kind: 'online' | 'offline';
+  at: number;
+  duration_s?: number;
+  latency_ms?: number;
 }
 export const listHistory = (agentId = '', limit = 200) =>
   http.get<never, HistEvent[]>(`/history?agent_id=${encodeURIComponent(agentId)}&limit=${limit}`);
@@ -760,8 +802,15 @@ export const historyStats = (agentId = '', hours = 24) =>
 
 // ---------- 端口转发 ----------
 export interface PortForward {
-  id: string; agent_id: string; target_host: string; target_port: number;
-  local_host: string; local_port: number; active: boolean; created_at: number; created_by?: string;
+  id: string;
+  agent_id: string;
+  target_host: string;
+  target_port: number;
+  local_host: string;
+  local_port: number;
+  active: boolean;
+  created_at: number;
+  created_by?: string;
 }
 export const listPortForwards = () => http.get<never, PortForward[]>('/portforwards');
 export const createPortForward = (f: Partial<PortForward>) => http.post('/portforwards', f);
@@ -769,11 +818,18 @@ export const deletePortForward = (id: string) => http.delete(`/portforwards/${id
 
 // ---------- AI ----------
 export interface AIConfig {
-  enabled: boolean; base_url: string; api_key: string; model: string; max_tokens: number;
+  enabled: boolean;
+  base_url: string;
+  api_key: string;
+  model: string;
+  max_tokens: number;
 }
 export interface AIAnalysis {
-  ok: boolean; summary: string; issues: { title: string; level: string; detail: string; metric: string }[];
-  suggests: string[]; analyzed_at: number;
+  ok: boolean;
+  summary: string;
+  issues: { title: string; level: string; detail: string; metric: string }[];
+  suggests: string[];
+  analyzed_at: number;
 }
 export const getAIConfig = () => http.get<never, AIConfig>('/ai/config');
 export const getAIStatus = () => http.get<never, { enabled: boolean; model?: string }>('/ai/status');
@@ -851,14 +907,21 @@ export const aiDutySummary = (timeoutMs = 300000) =>
 
 // ---------- 硬件 / 磁盘 IO ----------
 export interface Hardware {
-  cpu_model: string; cpu_cores: number; cpu_threads: number; cpu_mhz?: number;
-  mem_total_kb: number; swap_total_kb: number;
+  cpu_model: string;
+  cpu_cores: number;
+  cpu_threads: number;
+  cpu_mhz?: number;
+  mem_total_kb: number;
+  swap_total_kb: number;
   disks: { name: string; model: string; size_gb: number; type: string; mount_on?: string; fs_type?: string }[];
   net_cards: { name: string; mac: string; speed: string; driver: string }[];
   /** null = agent 版本过旧未上报；数组（含空）= 已采集 */
   pci?: PCIDevice[] | null;
   usb?: USBDevice[] | null;
-  virtualization?: string; bios_vendor?: string; board_name?: string; machine_id?: string;
+  virtualization?: string;
+  bios_vendor?: string;
+  board_name?: string;
+  machine_id?: string;
 }
 
 /** 单个 PCI 功能：地址 domain:bus:dev.func；名称字段 agent 侧解析，缺失时为空 */
@@ -891,40 +954,77 @@ export const setAgentRemark = (id: string, remark: string) =>
 
 export const getHardware = (id: string) => http.get<never, Hardware>(`/agents/${id}/hardware`);
 
-export interface DiskIODev { name: string; read_kbps: number; write_kbps: number; read_iops: number; write_iops: number; util_pct: number }
+export interface DiskIODev {
+  name: string;
+  read_kbps: number;
+  write_kbps: number;
+  read_iops: number;
+  write_iops: number;
+  util_pct: number;
+}
 export const getDiskIO = (id: string) =>
   http.get<never, { timestamp: number; devices: DiskIODev[] }>(`/agents/${id}/disk-io`);
 
 // ---------- 磁盘 SMART ----------
 export interface DiskSmartAttr {
-  id: number; name: string; value: number; worst: number; thresh?: number;
-  raw: number; raw_text?: string; warn?: boolean;
+  id: number;
+  name: string;
+  value: number;
+  worst: number;
+  thresh?: number;
+  raw: number;
+  raw_text?: string;
+  warn?: boolean;
 }
 export interface DiskSmartNVMe {
-  critical_warning: number; temperature_c: number; available_spare: number;
-  spare_threshold: number; percentage_used: number;
-  data_units_read: number; data_units_written: number;
-  host_read_cmds: number; host_write_cmds: number; controller_busy_min: number;
-  power_cycles: number; power_on_hours: number; unsafe_shutdowns: number;
-  media_errors: number; err_log_entries: number;
-  bytes_read?: number; bytes_written?: number;
+  critical_warning: number;
+  temperature_c: number;
+  available_spare: number;
+  spare_threshold: number;
+  percentage_used: number;
+  data_units_read: number;
+  data_units_written: number;
+  host_read_cmds: number;
+  host_write_cmds: number;
+  controller_busy_min: number;
+  power_cycles: number;
+  power_on_hours: number;
+  unsafe_shutdowns: number;
+  media_errors: number;
+  err_log_entries: number;
+  bytes_read?: number;
+  bytes_written?: number;
 }
 export interface DiskSmartIdentify {
-  model?: string; serial?: string; firmware?: string; rot_rate?: number; is_ssd?: boolean;
+  model?: string;
+  serial?: string;
+  firmware?: string;
+  rot_rate?: number;
+  is_ssd?: boolean;
 }
 export interface DiskSmartDisk {
-  name: string; device: string; model?: string; serial?: string; firmware?: string;
-  size_bytes: number; rotational: number; transport: string; mount_on?: string;
-  nvme?: DiskSmartNVMe; ata_identify?: DiskSmartIdentify; ata_attrs?: DiskSmartAttr[];
+  name: string;
+  device: string;
+  model?: string;
+  serial?: string;
+  firmware?: string;
+  size_bytes: number;
+  rotational: number;
+  transport: string;
+  mount_on?: string;
+  nvme?: DiskSmartNVMe;
+  ata_identify?: DiskSmartIdentify;
+  ata_attrs?: DiskSmartAttr[];
   ata_threshold?: string;
-  health: string; reasons?: string[]; error?: string;
+  health: string;
+  reasons?: string[];
+  error?: string;
 }
 export const getDiskSmart = (id: string) =>
   http.get<never, { disks: DiskSmartDisk[]; collected_at?: number }>(`/agents/${id}/disk-smart`);
 
 // ---------- 统计 / 拓扑 ----------
-export const getStatsOverview = () =>
-  http.get<never, Record<string, number>>('/stats/overview');
+export const getStatsOverview = () => http.get<never, Record<string, number>>('/stats/overview');
 export const getStatsAgents = (hours = 24) => http.get<never, any[]>(`/stats/agents?hours=${hours}`);
 export const getTopology = () => http.get<never, any>('/topology');
 
