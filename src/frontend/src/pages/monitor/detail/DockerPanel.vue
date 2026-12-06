@@ -3,9 +3,13 @@
     <t-space align="center" style="margin-bottom: 12px">
       <t-tag v-if="available" theme="success" variant="light">Docker 可用</t-tag>
       <t-tag v-else-if="checked" theme="default" variant="light">Docker 不可用</t-tag>
-      <t-button size="small" theme="default" :loading="loading" @click="fetchAll">刷新</t-button>
-      <t-button v-if="canOperate" size="small" theme="default" :disabled="!available" @click="openCreate">创建容器</t-button>
-      <t-button v-if="canOperate" size="small" theme="default" :disabled="!available" @click="openCompose">Compose</t-button>
+      <t-button size="small" theme="default" :loading="loading" @click="() => fetchAll()">刷新</t-button>
+      <t-button v-if="canOperate" size="small" theme="default" :disabled="!available" @click="openCreate"
+        >创建容器</t-button
+      >
+      <t-button v-if="canOperate" size="small" theme="default" :disabled="!available" @click="openCompose"
+        >Compose</t-button
+      >
     </t-space>
 
     <t-alert v-if="checked && !available" theme="warning" style="margin-bottom: 16px">
@@ -14,14 +18,7 @@
 
     <t-tabs v-model="activeTab" :disabled="!available">
       <t-tab-panel value="containers" label="容器">
-        <t-table
-          :data="containers"
-          :columns="containerColumns"
-          :loading="loading"
-          row-key="id"
-          hover
-          size="small"
-        >
+        <t-table :data="containers" :columns="containerColumns" :loading="loading" row-key="id" hover size="small">
           <template #state="{ row }">
             <t-tag :theme="stateTheme(row.state)" variant="light" size="small">{{ row.state }}</t-tag>
           </template>
@@ -38,7 +35,13 @@
           </template>
           <template #op="{ row }">
             <t-space break-line :size="4">
-              <t-link v-if="canOperate && row.state !== 'running'" theme="success" hover="color" @click="doAction(row, 'start')">启动</t-link>
+              <t-link
+                v-if="canOperate && row.state !== 'running'"
+                theme="success"
+                hover="color"
+                @click="doAction(row, 'start')"
+                >启动</t-link
+              >
               <t-link v-else-if="canOperate" theme="warning" hover="color" @click="doAction(row, 'stop')">停止</t-link>
               <t-link v-if="canOperate" theme="primary" hover="color" @click="doAction(row, 'restart')">重启</t-link>
               <t-link theme="primary" hover="color" @click="openInspect(row)">配置</t-link>
@@ -51,7 +54,9 @@
 
       <t-tab-panel value="images" :label="`镜像（${images.length}）`">
         <t-table :data="images" :columns="imageColumns" row-key="id" size="small" hover>
-          <template #repo="{ row }"><span class="mono">{{ row.repository }}</span></template>
+          <template #repo="{ row }"
+            ><span class="mono">{{ row.repository }}</span></template
+          >
           <template #tag="{ row }">
             <t-tag variant="outline" size="small">{{ row.tag }}</t-tag>
           </template>
@@ -68,10 +73,16 @@
             <t-descriptions-item label="名称">{{ inspectData.Name?.replace(/^\//, '') || '-' }}</t-descriptions-item>
             <t-descriptions-item label="镜像">{{ inspectData.Config?.Image || '-' }}</t-descriptions-item>
             <t-descriptions-item label="状态">{{ inspectData.State?.Status || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="重启策略">{{ inspectData.HostConfig?.RestartPolicy?.Name || 'no' }}</t-descriptions-item>
+            <t-descriptions-item label="重启策略">{{
+              inspectData.HostConfig?.RestartPolicy?.Name || 'no'
+            }}</t-descriptions-item>
             <t-descriptions-item label="网络模式">{{ inspectData.HostConfig?.NetworkMode || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="特权模式">{{ inspectData.HostConfig?.Privileged ? '是' : '否' }}</t-descriptions-item>
-            <t-descriptions-item label="创建时间">{{ inspectData.Created ? dayjs(inspectData.Created).format('YYYY-MM-DD HH:mm') : '-' }}</t-descriptions-item>
+            <t-descriptions-item label="特权模式">{{
+              inspectData.HostConfig?.Privileged ? '是' : '否'
+            }}</t-descriptions-item>
+            <t-descriptions-item label="创建时间">{{
+              inspectData.Created ? dayjs(inspectData.Created).format('YYYY-MM-DD HH:mm') : '-'
+            }}</t-descriptions-item>
           </t-descriptions>
 
           <h4>端口映射</h4>
@@ -95,7 +106,13 @@
     </t-dialog>
 
     <!-- 创建容器 -->
-    <t-dialog v-model:visible="showCreate" header="创建容器" width="760px" :on-confirm="doCreate" :confirm-btn="{ loading: creating }">
+    <t-dialog
+      v-model:visible="showCreate"
+      header="创建容器"
+      width="760px"
+      :on-confirm="doCreate"
+      :confirm-btn="{ loading: creating }"
+    >
       <t-form :data="createForm" label-width="110px">
         <t-form-item label="容器名称">
           <t-input v-model="createForm.name" placeholder="如 my-app" />
@@ -118,25 +135,41 @@
           <t-input v-model="createForm.network" placeholder="可选，如 bridge / host / 自定义网络名" />
         </t-form-item>
         <t-form-item label="端口映射">
-          <t-textarea v-model="createForm.portsText" placeholder="每行一条，如 8080:80 或 127.0.0.1:9000:9000" :autosize="{ minRows: 3 }" />
+          <t-textarea
+            v-model="createForm.portsText"
+            placeholder="每行一条，如 8080:80 或 127.0.0.1:9000:9000"
+            :autosize="{ minRows: 3 }"
+          />
         </t-form-item>
         <t-form-item label="挂载路径">
-          <t-textarea v-model="createForm.mountsText" placeholder="每行一条，如 /host/path:/container/path 或 /data:/data:ro" :autosize="{ minRows: 3 }" />
+          <t-textarea
+            v-model="createForm.mountsText"
+            placeholder="每行一条，如 /host/path:/container/path 或 /data:/data:ro"
+            :autosize="{ minRows: 3 }"
+          />
         </t-form-item>
         <t-form-item label="环境变量">
-          <t-textarea v-model="createForm.envText" placeholder="每行一条，如 TZ=Asia/Shanghai" :autosize="{ minRows: 3 }" />
+          <t-textarea
+            v-model="createForm.envText"
+            placeholder="每行一条，如 TZ=Asia/Shanghai"
+            :autosize="{ minRows: 3 }"
+          />
         </t-form-item>
         <t-form-item label="特权模式"><t-switch v-model="createForm.privileged" /></t-form-item>
         <t-form-item label="创建后启动"><t-switch v-model="createForm.auto_start" /></t-form-item>
       </t-form>
-      <t-alert theme="info" style="font-size: 12px">
-        创建过程的命令输出会显示在下方，可实时查看执行结果。
-      </t-alert>
+      <t-alert theme="info" style="font-size: 12px"> 创建过程的命令输出会显示在下方，可实时查看执行结果。 </t-alert>
       <pre v-if="createOutput" class="exec-output">{{ createOutput }}</pre>
     </t-dialog>
 
     <!-- Docker Compose -->
-    <t-dialog v-model:visible="showCompose" header="Docker Compose" width="820px" :on-confirm="doCompose" :confirm-btn="{ loading: composing }">
+    <t-dialog
+      v-model:visible="showCompose"
+      header="Docker Compose"
+      width="820px"
+      :on-confirm="doCompose"
+      :confirm-btn="{ loading: composing }"
+    >
       <t-form :data="composeForm" label-width="110px">
         <t-form-item label="操作">
           <t-select v-model="composeForm.action">
@@ -177,15 +210,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
 import { hasPerm } from '@/utils/auth';
+import { useAutoRefresh } from '@/hooks';
 import {
-  dockerAction, dockerLogs, listDockerContainers, listDockerImages, dockerInspect, dockerCreate, dockerCompose,
-  type DockerContainer, type DockerImage,
+  dockerAction,
+  dockerLogs,
+  listDockerContainers,
+  listDockerImages,
+  dockerInspect,
+  dockerCreate,
+  dockerCompose,
+  type DockerContainer,
+  type DockerImage,
 } from '@/api/docker';
 
 /**
@@ -216,9 +257,16 @@ const showCreate = ref(false);
 const creating = ref(false);
 const createOutput = ref('');
 const createForm = ref({
-  name: '', image: '', cmd: '', restart: 'no', network: '',
-  portsText: '', mountsText: '', envText: '',
-  privileged: false, auto_start: true,
+  name: '',
+  image: '',
+  cmd: '',
+  restart: 'no',
+  network: '',
+  portsText: '',
+  mountsText: '',
+  envText: '',
+  privileged: false,
+  auto_start: true,
 });
 
 /* Compose */
@@ -233,7 +281,8 @@ const logs = ref('');
 const logsLoading = ref(false);
 const logLines = ref(200);
 
-let timer: number | undefined;
+let fetched = false; // 首轮标记：遮罩只盖第一次加载，此后轮询静默换数据
+let fetchInFlight = false; // 在飞互斥：轮询/手动/操作后回刷不并发堆积（接替原 loading 旗标的防重入职责）
 // 轮询/切主机/操作成功的并发刷新采用「新替旧」token：切主机时在飞的旧响应
 // 必须作废（否则旧主机的容器列表会写进新主机的面板），操作后的刷新也要
 // 覆盖在飞的旧请求；loading 旗标由最新请求持有，永不错清
@@ -313,10 +362,18 @@ function stateTheme(s: string): 'success' | 'warning' | 'default' | 'danger' {
   return 'danger';
 }
 
-async function fetchAll() {
-  if (!props.agentId) return;
+/**
+ * 拉取容器列表（顺带镜像）。silent=true（轮询通道）：不转 loading、原位静默更新，
+ * 按钮/表格不再每 15s 闪一次；手动刷新与操作后回刷走非静默通道，保留反馈。
+ * 在飞互斥接替原「loading 当防重入闸」的职责，慢后端下轮询不堆积。
+ */
+async function fetchAll(silent = false) {
+  if (!props.agentId || fetchInFlight) return;
+  if (silent && showLogs.value) return; // 日志弹窗打开：暂停本轮询（手动刷新不受限）
   const myToken = ++fetchToken;
-  loading.value = true;
+  const first = !fetched;
+  fetchInFlight = true;
+  if (first || !silent) loading.value = true;
   try {
     const r = await listDockerContainers(props.agentId);
     if (myToken !== fetchToken) return; // 已切主机/已有更新请求：丢弃过期响应
@@ -336,7 +393,9 @@ async function fetchAll() {
     checked.value = true;
     available.value = false;
   } finally {
-    if (myToken === fetchToken) loading.value = false;
+    fetchInFlight = false;
+    fetched = true; // 首次尝试即计（含失败）：持续失败时不每拍闪遮罩，静默重试
+    if (myToken === fetchToken && (first || !silent)) loading.value = false;
   }
 }
 
@@ -344,9 +403,8 @@ function doAction(row: DockerContainer, action: string) {
   const label = { start: '启动', stop: '停止', restart: '重启', rm: '删除' }[action] || action;
   const dlg = DialogPlugin.confirm({
     header: `${label}容器`,
-    body: action === 'rm'
-      ? `确定强制删除容器「${row.name}」吗？此操作不可恢复。`
-      : `确定${label}容器「${row.name}」吗？`,
+    body:
+      action === 'rm' ? `确定强制删除容器「${row.name}」吗？此操作不可恢复。` : `确定${label}容器「${row.name}」吗？`,
     theme: action === 'rm' ? ('danger' as const) : undefined,
     onConfirm: async () => {
       try {
@@ -380,9 +438,16 @@ async function openInspect(row: DockerContainer) {
 /* 打开创建容器对话框 */
 function openCreate() {
   createForm.value = {
-    name: '', image: '', cmd: '', restart: 'no', network: '',
-    portsText: '', mountsText: '', envText: '',
-    privileged: false, auto_start: true,
+    name: '',
+    image: '',
+    cmd: '',
+    restart: 'no',
+    network: '',
+    portsText: '',
+    mountsText: '',
+    envText: '',
+    privileged: false,
+    auto_start: true,
   };
   createOutput.value = '';
   showCreate.value = true;
@@ -407,15 +472,30 @@ async function doCreate() {
     };
     if (f.cmd) payload.cmd = f.cmd;
     if (f.network) payload.network = f.network;
-    if (f.portsText) payload.ports = f.portsText.split('\n').map((l: string) => l.trim()).filter(Boolean);
-    if (f.mountsText) payload.mounts = f.mountsText.split('\n').map((l: string) => l.trim()).filter(Boolean);
-    if (f.envText) payload.env = f.envText.split('\n').map((l: string) => l.trim()).filter(Boolean);
+    if (f.portsText)
+      payload.ports = f.portsText
+        .split('\n')
+        .map((l: string) => l.trim())
+        .filter(Boolean);
+    if (f.mountsText)
+      payload.mounts = f.mountsText
+        .split('\n')
+        .map((l: string) => l.trim())
+        .filter(Boolean);
+    if (f.envText)
+      payload.env = f.envText
+        .split('\n')
+        .map((l: string) => l.trim())
+        .filter(Boolean);
 
     const res = await dockerCreate(props.agentId, payload);
     createOutput.value = res.output || '（无输出）';
     if (res.ok) {
       MessagePlugin.success('创建成功');
-      setTimeout(() => { showCreate.value = false; fetchAll(); }, 1500);
+      setTimeout(() => {
+        showCreate.value = false;
+        fetchAll();
+      }, 1500);
     } else {
       MessagePlugin.error('创建失败，详见输出');
     }
@@ -488,28 +568,39 @@ async function reloadLogs() {
   }
 }
 
-watch(() => props.agentId, () => {
-  checked.value = false;
-  available.value = false;
-  containers.value = [];
-  images.value = [];
-  fetchAll();
-}, { immediate: true });
+watch(
+  () => props.agentId,
+  () => {
+    checked.value = false;
+    available.value = false;
+    containers.value = [];
+    images.value = [];
+    fetchAll();
+  },
+  { immediate: true },
+);
 
-onMounted(() => {
-  timer = window.setInterval(() => {
-    // 轮询侧防重入：在飞时跳过本拍（冗余数据下一拍即补），避免慢后端下请求堆积
-    if (!loading.value && !showLogs.value) fetchAll();
-  }, 15000);
-});
-onUnmounted(() => window.clearInterval(timer));
+/** 轮询通道：静默；共享 hook 管后台标签页暂停、在飞跳拍与失败续流 */
+useAutoRefresh(() => fetchAll(true), 15);
 defineExpose({ refresh: fetchAll });
 </script>
 
 <style scoped>
-.mono { font-family: Menlo, Monaco, monospace; font-size: 12px; }
-.img { display: inline-block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ports { font-size: 11px; color: var(--td-text-color-secondary); }
+.mono {
+  font-family: Menlo, Monaco, monospace;
+  font-size: 12px;
+}
+.img {
+  display: inline-block;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ports {
+  font-size: 11px;
+  color: var(--td-text-color-secondary);
+}
 .log-toolbar {
   display: flex;
   justify-content: space-between;
