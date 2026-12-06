@@ -245,33 +245,42 @@
       <t-empty v-else size="small" description="暂无告警记录" />
     </t-card>
 
-    <!-- SSH 安全摘要 -->
+    <!-- SSH 安全摘要：失败进度 + 来源/登录 一条横带 -->
     <t-card title="SSH 安全" :bordered="false">
       <template #actions>
         <t-tag v-if="sshRule?.ssh_enabled" theme="success" variant="light" size="small">防护开启</t-tag>
         <t-tag v-else theme="default" variant="light" size="small">未启用</t-tag>
       </template>
       <template v-if="sshRule?.ssh_enabled && sshStatus">
-        <div class="ssh-fail-line">
-          <span class="ssh-label">窗口内失败</span>
-          <t-progress class="ssh-bar" :percentage="failPct" :status="failStatus" :label="false" />
-          <span class="ssh-text"
-            ><b>{{ sshStatus.window_fails }}</b> / {{ sshRule.ssh_fail_limit }} 次</span
-          >
-        </div>
-        <div class="ssh-row">
-          <span class="ssh-label">失败来源</span>
-          <span class="ssh-val">{{ sshStatus.last_ips || '-' }}</span>
-          <span class="ssh-time">{{ formatTs(sshStatus.last_fail_at) }}</span>
-        </div>
-        <div class="ssh-row">
-          <span class="ssh-label">最近登录</span>
-          <span class="ssh-val">{{ sshStatus.last_login || '-' }}</span>
-          <span class="ssh-time">{{ formatTs(sshStatus.last_login_at) }}</span>
-        </div>
-        <div class="res-sub">
-          <span>窗口 {{ sshStatus.window_sec }} 秒</span>
-          <span v-if="sshRule.ssh_notify_login">成功登录逐次通知</span>
+        <div class="ssh-band">
+          <div class="ssh-fail-line">
+            <span class="ssh-label">窗口内失败</span>
+            <t-progress class="ssh-bar" :percentage="failPct" :status="failStatus" :label="false" />
+            <span class="ssh-text"
+              ><b>{{ sshStatus.window_fails }}</b> / {{ sshRule.ssh_fail_limit }} 次</span
+            >
+          </div>
+          <div class="band-sep" />
+          <div class="band-kv">
+            <span class="band-kv-label">失败来源</span>
+            <span class="band-kv-val mono">{{ sshStatus.last_ips || '-' }}</span>
+            <span class="ssh-time">{{ formatTs(sshStatus.last_fail_at) }}</span>
+          </div>
+          <div class="band-sep" />
+          <div class="band-kv">
+            <span class="band-kv-label">最近登录</span>
+            <span class="band-kv-val mono">{{ sshStatus.last_login || '-' }}</span>
+            <span class="ssh-time">{{ formatTs(sshStatus.last_login_at) }}</span>
+          </div>
+          <div class="band-sep" />
+          <div class="band-kv">
+            <span class="band-kv-label">窗口</span>
+            <span class="band-kv-val">{{ sshStatus.window_sec }} 秒</span>
+          </div>
+          <div v-if="sshRule.ssh_notify_login" class="band-kv">
+            <span class="band-kv-label">通知</span>
+            <span class="band-kv-val">登录逐次通知</span>
+          </div>
         </div>
       </template>
       <div v-else class="swap-none">
@@ -1006,6 +1015,10 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
   color: var(--td-text-color-primary);
   font-variant-numeric: tabular-nums;
 }
+.band-kv-val.mono {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 12px;
+}
 .swap-line {
   display: flex;
   align-items: center;
@@ -1164,12 +1177,20 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
 .temp-val.error {
   color: var(--td-error-color);
 }
-/* SSH 安全卡 */
+/* SSH 安全卡：失败进度 + 来源/登录 一条横带 */
+.ssh-band {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
 .ssh-fail-line {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
+  flex: 1;
+  min-width: 200px;
+  max-width: 300px;
 }
 .ssh-bar {
   flex: 1;
@@ -1187,25 +1208,6 @@ const freshAt = computed(() => (lastRefreshAt.value ? dayjs(lastRefreshAt.value)
 .ssh-text b {
   font-size: 14px;
   color: var(--td-text-color-primary);
-}
-.ssh-row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 5px 0;
-}
-.ssh-row + .ssh-row {
-  border-top: 1px dashed var(--td-component-stroke);
-}
-.ssh-val {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--td-text-color-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: monospace;
 }
 .ssh-time {
   font-size: 12px;
