@@ -1,7 +1,7 @@
 <template>
   <t-card :bordered="false">
     <template #actions>
-      <t-button theme="primary" :loading="loading" @click="fetchLogs">刷新</t-button>
+      <t-button theme="primary" :loading="loading" @click="() => fetchLogs()">刷新</t-button>
     </template>
 
     <!-- 统计卡片 -->
@@ -17,7 +17,7 @@
     <!-- 搜索过滤 -->
     <t-form layout="inline" style="margin-bottom: 16px">
       <t-form-item label="级别">
-        <t-select v-model="filterLevel" style="width: 120px" @change="fetchLogs">
+        <t-select v-model="filterLevel" style="width: 120px" @change="() => fetchLogs()">
           <t-option value="" label="全部" />
           <t-option value="debug" label="debug" />
           <t-option value="info" label="info" />
@@ -26,16 +26,30 @@
         </t-select>
       </t-form-item>
       <t-form-item label="关键字">
-        <t-input v-model="filterKeyword" placeholder="搜索日志内容" style="width: 260px" clearable @enter="fetchLogs" />
+        <t-input
+          v-model="filterKeyword"
+          placeholder="搜索日志内容"
+          style="width: 260px"
+          clearable
+          @enter="() => fetchLogs()"
+        />
       </t-form-item>
       <t-form-item>
-        <t-button theme="primary" @click="fetchLogs">搜索</t-button>
+        <t-button theme="primary" @click="() => fetchLogs()">搜索</t-button>
         <t-button theme="default" style="margin-left: 8px" @click="resetFilter">重置</t-button>
       </t-form-item>
     </t-form>
 
     <!-- 日志表格 -->
-    <t-table :data="logs" :columns="columns" :loading="loading" row-key="timestamp" hover size="small" :max-height="600">
+    <t-table
+      :data="logs"
+      :columns="columns"
+      :loading="loading"
+      row-key="timestamp"
+      hover
+      size="small"
+      :max-height="600"
+    >
       <template #level="{ row }">
         <t-tag :theme="levelTheme(row.level)" variant="light" size="small">{{ row.level }}</t-tag>
       </template>
@@ -50,14 +64,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 
 import { analyzeLogs, type LogEntry } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 /**
  * 主机详情「日志分析」页签：agent 日志按级别/关键字过滤，
- * 附带级别统计聚类；15s 自刷新，随页签卸载即停。
+ * 附带级别统计聚类；15s 静默轮询自刷新（遮罩仅首轮与手动刷新，
  */
 const props = defineProps<{ agentId: string }>();
 
@@ -67,7 +82,7 @@ const stats = ref<Record<string, number>>({});
 const filterLevel = ref('');
 const filterKeyword = ref('');
 
-let timer: number | undefined;
+let fetched = false; // 首轮标记：遮罩只盖第一次加载，此后轮询静默换数据
 
 const statCards = computed(() => ({
   total: { label: '总计', count: stats.value.total ?? 0 },
@@ -84,10 +99,14 @@ const columns = [
 
 function levelTheme(level: string) {
   switch (level) {
-    case 'error': return 'danger';
-    case 'warn': return 'warning';
-    case 'debug': return 'default';
-    default: return 'primary';
+    case 'error':
+      return 'danger';
+    case 'warn':
+      return 'warning';
+    case 'debug':
+      return 'default';
+    default:
+      return 'primary';
   }
 }
 
@@ -95,17 +114,26 @@ function formatTime(ts: number) {
   return dayjs(ts).format('YYYY-MM-DD HH:mm:ss.SSS');
 }
 
-async function fetchLogs() {
+/**
+ * 拉取日志。silent=true（轮询通道）：不转 loading、数据原位静默更新，
+ * 表格不再每 15s 闪一次遮罩；手动刷新/改过滤/切主机走非静默通道，保留按钮反馈。
+ */
+async function fetchLogs(silent = false) {
   if (!props.agentId) return;
-  loading.value = true;
+  const first = !fetched;
+  if (first || !silent) loading.value = true;
   try {
     const res = await analyzeLogs(props.agentId, filterKeyword.value, filterLevel.value, 200);
     logs.value = res.entries;
     stats.value = res.stats;
   } finally {
-    loading.value = false;
+    fetched = true; // 首次尝试即计（含失败）：持续失败时不每拍闪遮罩，静默重试
+    if (first || !silent) loading.value = false;
   }
 }
+
+/** 轮询通道：静默；共享 hook 管节拍（在飞跳拍/后台标签页暂停/失败保留旧数据） */
+useAutoRefresh(() => fetchLogs(true), 15);
 
 function resetFilter() {
   filterKeyword.value = '';
@@ -113,13 +141,10 @@ function resetFilter() {
   fetchLogs();
 }
 
-watch(() => props.agentId, () => fetchLogs());
-
-onMounted(() => {
-  fetchLogs();
-  timer = window.setInterval(fetchLogs, 15000);
-});
-onUnmounted(() => window.clearInterval(timer));
+watch(
+  () => props.agentId,
+  () => fetchLogs(),
+);
 </script>
 
 <style scoped>
@@ -137,10 +162,18 @@ onUnmounted(() => window.clearInterval(timer));
   color: var(--td-text-color-secondary);
   margin-top: 4px;
 }
-.stat-total .stat-num { color: #0052d9; }
-.stat-info .stat-num { color: #0594fa; }
-.stat-warn .stat-num { color: #ed7b2f; }
-.stat-error .stat-num { color: #e34d59; }
+.stat-total .stat-num {
+  color: #0052d9;
+}
+.stat-info .stat-num {
+  color: #0594fa;
+}
+.stat-warn .stat-num {
+  color: #ed7b2f;
+}
+.stat-error .stat-num {
+  color: #e34d59;
+}
 .time {
   font-size: 12px;
   color: var(--td-text-color-secondary);
@@ -150,6 +183,10 @@ onUnmounted(() => window.clearInterval(timer));
   font-family: monospace;
   font-size: 12px;
 }
-.msg-error { color: #e34d59; }
-.msg-warn { color: #ed7b2f; }
+.msg-error {
+  color: #e34d59;
+}
+.msg-warn {
+  color: #ed7b2f;
+}
 </style>
