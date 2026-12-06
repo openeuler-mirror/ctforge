@@ -230,6 +230,9 @@ function alertTheme(level?: string): 'danger' | 'warning' {
 }
 
 async function fetchAll() {
+  // 单飞守卫：timer/onVisible/重试链在上一拉取在飞时不得叠加触发，
+  // 否则先发后到的旧响应会覆盖新数据（统计数字倒退一个周期）
+  if (loading.value) return;
   loading.value = true;
   try {
     const [as, o, al, os] = await Promise.all([
@@ -311,8 +314,12 @@ function onVisible() {
 watch(refreshSec, restartTimer);
 
 // ---------- 相对刷新时间 ----------
-const lastRefreshRel = computed(() =>
-  lastRefreshAt.value ? dayjs(lastRefreshAt.value).fromNow() : '-');
+// 读取 nowTick 建立依赖：相对时间随 15s tick 走格。手动刷新模式下
+// lastRefreshAt 不再变化，不读 tick 的话标签会永远停在「刚刚」
+const lastRefreshRel = computed(() => {
+  void nowTick.value;
+  return lastRefreshAt.value ? dayjs(lastRefreshAt.value).fromNow() : '-';
+});
 const lastRefreshAbs = computed(() =>
   lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('YYYY-MM-DD HH:mm:ss') : '');
 
