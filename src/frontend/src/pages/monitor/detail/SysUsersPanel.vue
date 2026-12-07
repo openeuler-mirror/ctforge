@@ -54,6 +54,9 @@ const saving = ref(false);
 const users = ref<SysUser[]>([]);
 const showPwd = ref(false);
 const editing = ref<SysUser | null>(null);
+/* 改密对话框打开时的目标主机：确认时不读 live prop，防止对话框
+ * 开着切主机后把新密码改到另一台主机的同名账户上 */
+const editingAid = ref('');
 const pwdForm = ref({ password: '', confirm: '' });
 
 const columns: PrimaryTableCol[] = [
@@ -69,18 +72,26 @@ const columns: PrimaryTableCol[] = [
 
 async function fetchUsers() {
   if (!props.agentId) return;
+  /* 目标捕获：响应落地前主机可能已切换，迟到的旧主机响应整份丢弃，
+   * 否则会把新主机的账户表打回旧主机数据 */
+  const aid = props.agentId;
   loading.value = true;
   try {
-    users.value = await listSysUsers(props.agentId);
+    const res = await listSysUsers(aid);
+    if (aid !== props.agentId) return;
+    users.value = res;
   } catch (e: any) {
+    if (aid !== props.agentId) return; // 迟到的失败同样丢弃，不打扰新主机
     MessagePlugin.error(e.message || '查询失败');
   } finally {
-    loading.value = false;
+    /* 旧主机的收尾不得清掉新主机的加载态 */
+    if (aid === props.agentId) loading.value = false;
   }
 }
 
 function onChgPwd(row: SysUser) {
   editing.value = row;
+  editingAid.value = props.agentId;
   pwdForm.value = { password: '', confirm: '' };
   showPwd.value = true;
 }
@@ -97,7 +108,7 @@ async function doChgPwd() {
   }
   saving.value = true;
   try {
-    await changeSysUserPassword(props.agentId, editing.value.username, pwdForm.value.password);
+    await changeSysUserPassword(editingAid.value, editing.value.username, pwdForm.value.password);
     MessagePlugin.success('密码已修改');
     showPwd.value = false;
   } catch (e: any) {
@@ -129,6 +140,10 @@ function onToggleLock(row: SysUser) {
   });
 }
 
-watch(() => props.agentId, () => fetchUsers(), { immediate: true });
+watch(() => props.agentId, () => {
+  /* 切换即清空：旧主机账户行不滞留在表格里 */
+  users.value = [];
+  fetchUsers();
+}, { immediate: true });
 defineExpose({ refresh: fetchUsers });
 </script>
