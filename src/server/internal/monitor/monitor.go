@@ -111,9 +111,11 @@ func (e *Engine) check() {
 			// 离线打断资源阈值的连续命中：streak 若跨离线期冻结，重连首轮
 			// （读的还是离线前的陈旧 LastMetric）会直接达标告警，
 			// 连续 rounds 轮的防毛刺语义在闪断场景完全失效。
+			// 清单必须覆盖全部走 hit/miss 的阈值项（swap 后加时曾漏）。
 			e.miss(a.AgentID, "high_cpu")
 			e.miss(a.AgentID, "high_mem")
 			e.miss(a.AgentID, "high_disk")
+			e.miss(a.AgentID, "high_swap")
 			// 从未在线过（刚批准还没连上）跳过
 			if a.LastSeen.IsZero() {
 				continue

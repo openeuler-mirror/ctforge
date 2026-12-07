@@ -178,6 +178,42 @@ func TestStreakResetAcrossOffline(t *testing.T) {
 	}
 }
 
+// TestOfflineResetsHighSwapStreak 离线同样必须打断 high_swap 的连续
+//命中计数：swap 是后加的监控项，离线分支的 streak 重置清单只列了
+// cpu/mem/disk。闪断主机（掉线前一轮 swap 超阈）重连首轮读的仍是
+// 离线前的陈旧 LastMetric，冻结的计数直达 2 轮 → 假告警——与
+// TestStreakResetAcrossOffline 已固化的语义完全同族。
+func TestOfflineResetsHighSwapStreak(t *testing.T) {
+	e, st := newTestEngine(t)
+	registerOnlineAgent(t, st, "a5")
+
+	highSwap := &proto.MetricsPayload{SwapTotalKB: 1024 * 1024, SwapPercent: 90}
+	// 在线超阈 1 轮：streak=1，不到 2 不告警
+	st.UpdateMetrics("a5", highSwap)
+	e.check()
+	if activeAlertKinds(st, "a5")["high_swap"] {
+		t.Fatal("首轮 swap 超阈即告警（应连续 2 轮）")
+	}
+
+	// 掉线一轮：离线必须重置 streak（与 cpu/mem/disk 同语义）
+	st.SetOnline("a5", false)
+	e.check()
+
+	// 重连，swap 仍高（LastMetric 未刷新）：首轮不得告警——
+	// 离线打断了连续性，防毛刺保护要重新积累
+	st.SetOnline("a5", true)
+	e.check()
+	if activeAlertKinds(st, "a5")["high_swap"] {
+		t.Fatal("离线重连后首轮 swap 超阈不应直接告警（streak 应被离线重置）")
+	}
+
+	// 重连后第 2 轮仍超阈：正常告警（保护语义未被破坏）
+	e.check()
+	if !activeAlertKinds(st, "a5")["high_swap"] {
+		t.Fatal("重连后连续 2 轮 swap 超阈未产生告警（streak 重置过度？）")
+	}
+}
+
 // waitForHits 等待 webhook 命中（通知为异步发送）。
 func waitForHits(t *testing.T, ch chan struct{}, msg string) {
 	t.Helper()
