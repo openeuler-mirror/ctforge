@@ -93,6 +93,9 @@ const emit = defineEmits<{ (e: 'refresh'): void }>();
 const canEdit = hasPerm('system.cmdb');
 const orgs = ref<OrgUnit[]>([]);
 const editVisible = ref(false);
+/* 编辑对话框锚定的主机：打开时捕获，确认保存时不再读 live prop，
+ * 防止对话框开着切主机后把资产信息写到新选中的主机上 */
+const editAid = ref('');
 const saving = ref(false);
 const editForm = reactive({ org_id: '', department: '', arch_tier: '', project: '' });
 
@@ -120,13 +123,14 @@ function openEdit(): void {
   editForm.department = a?.department || '';
   editForm.arch_tier = a?.arch_tier || '';
   editForm.project = a?.project || '';
+  editAid.value = props.agentId;
   editVisible.value = true;
 }
 
 async function doSave(): Promise<void> {
   saving.value = true;
   try {
-    await updateCMDB(props.agentId, {
+    await updateCMDB(editAid.value, {
       org_id: editForm.org_id,
       department: editForm.department.trim(),
       arch_tier: editForm.arch_tier.trim(),

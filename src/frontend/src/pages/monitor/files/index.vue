@@ -20,9 +20,9 @@
       <t-space>
         <t-button theme="primary" @click="refresh" :loading="loading">刷新</t-button>
         <t-button theme="default" @click="goUp" :disabled="path === '/'">上级</t-button>
-        <t-button v-if="canEdit" theme="default" @click="showNewFile = true">新建文件</t-button>
-        <t-button v-if="canEdit" theme="default" @click="showMkdir = true">新建目录</t-button>
-        <t-button v-if="canEdit" theme="default" @click="showUpload = true">上传文件</t-button>
+        <t-button v-if="canEdit" theme="default" @click="openNewFile">新建文件</t-button>
+        <t-button v-if="canEdit" theme="default" @click="openMkdir">新建目录</t-button>
+        <t-button v-if="canEdit" theme="default" @click="openUpload">上传文件</t-button>
         <t-button-group size="small" variant="outline">
           <t-button :theme="viewMode === 'list' ? 'primary' : 'default'" @click="setView('list')">
             <t-icon name="view-list" /> 列表
@@ -302,6 +302,10 @@ const files = ref<FileEntry[]>([]);
 const loading = ref(false);
 const viewMode = ref<'list' | 'icon'>(localStorage.getItem('ctc_file_view') === 'icon' ? 'icon' : 'list');
 const selectedPath = ref('');
+/* 文件操作对话框锚定的主机：打开时捕获，确认执行时不再读 live 选择，
+ * 防止对话框开着切主机后把移动/改名/新建/上传/保存发到新选中的主机上
+ * （t-dialog 均为模态，同一时刻只有一个对话框，共用一个锚点即可） */
+const opAid = ref('');
 const showNewFile = ref(false);
 /* 右键菜单状态 */
 const ctxMenu = ref({
@@ -449,6 +453,23 @@ function ctxDelete() {
   closeContextMenu();
 }
 
+/* 工具栏三个操作对话框的打开入口：先锚定主机再开框
+ * （表单内容维持原行为：不做打开时重置） */
+function openNewFile() {
+  opAid.value = currentAgent.value;
+  showNewFile.value = true;
+}
+
+function openMkdir() {
+  opAid.value = currentAgent.value;
+  showMkdir.value = true;
+}
+
+function openUpload() {
+  opAid.value = currentAgent.value;
+  showUpload.value = true;
+}
+
 function ctxMove() {
   const t = ctxMenu.value.target;
   if (!t) return;
@@ -456,6 +477,7 @@ function ctxMove() {
     src: t.path,
     dest: path.value,
   };
+  opAid.value = currentAgent.value;
   showMove.value = true;
   closeContextMenu();
 }
@@ -471,7 +493,7 @@ async function doMove() {
   const to = dest.endsWith('/') ? dest + name : dest + '/' + name;
   moving.value = true;
   try {
-    await fileAction(currentAgent.value, 'rename', '', src, to);
+    await fileAction(opAid.value, 'rename', '', src, to);
     MessagePlugin.success('已移动');
     showMove.value = false;
     refresh();
@@ -711,7 +733,7 @@ async function doNewFile() {
   creating.value = true;
   try {
     const b64 = btoa(unescape(encodeURIComponent(newFileForm.value.content || '')));
-    await writeFile(currentAgent.value, join(path.value, name), b64);
+    await writeFile(opAid.value, join(path.value, name), b64);
     MessagePlugin.success('文件已创建');
     showNewFile.value = false;
     newFileForm.value = { name: '', content: '' };
@@ -774,7 +796,7 @@ async function download(row: FileEntry) {
 async function doMkdir() {
   if (!mkdirName.value) return;
   try {
-    await fileAction(currentAgent.value, 'mkdir', join(path.value, mkdirName.value));
+    await fileAction(opAid.value, 'mkdir', join(path.value, mkdirName.value));
     MessagePlugin.success('创建成功');
     showMkdir.value = false;
     mkdirName.value = '';
@@ -814,7 +836,7 @@ async function doUpload() {
       }
       const b64 = btoa(bin);
 
-      await writeFile(currentAgent.value, target, b64, !first);
+      await writeFile(opAid.value, target, b64, !first);
       offset += buf.byteLength;
       first = false;
       uploadProgress.value = total > 0 ? Math.min(100, Math.round((offset / total) * 100)) : 100;
@@ -838,13 +860,14 @@ async function doUpload() {
 function onRename(row: FileEntry) {
   renameTarget = row;
   renameTo.value = row.name;
+  opAid.value = currentAgent.value;
   showRename.value = true;
 }
 
 async function doRename() {
   if (!renameTarget || !renameTo.value) return;
   try {
-    await fileAction(currentAgent.value, 'rename', '', renameTarget.path, join(path.value, renameTo.value));
+    await fileAction(opAid.value, 'rename', '', renameTarget.path, join(path.value, renameTo.value));
     MessagePlugin.success('重命名成功');
     showRename.value = false;
     refresh();
@@ -894,6 +917,10 @@ async function loadAgents() {
 }
 
 async function onEditFile(row: FileEntry) {
+  /* 编辑对话框锚定打开时的主机：内容拉取与保存都用该主机，确认前
+   * 切换主机也不把保存发到新选中的主机上 */
+  const aid = currentAgent.value;
+  opAid.value = aid;
   editLoading.value = true;
   showEditor.value = true;
   editPath.value = row.path;
@@ -904,7 +931,7 @@ async function onEditFile(row: FileEntry) {
   // md 文件默认勾选预览
   editMarkdown.value = /\.(md|markdown|mdx)$/i.test(row.name);
   try {
-    const r = await readFileText(currentAgent.value, row.path);
+    const r = await readFileText(aid, row.path);
     if (r.binary) {
       editBinary.value = true;
       const dlg = DialogPlugin.confirm({
@@ -1025,7 +1052,7 @@ async function doSaveFile() {
   if (!editPath.value) return;
   editSaving.value = true;
   try {
-    await saveFileText(currentAgent.value, editPath.value, editContent.value);
+    await saveFileText(opAid.value, editPath.value, editContent.value);
     MessagePlugin.success('已保存');
     showEditor.value = false;
     // 保存会更新文件的 size / mod 列，刷新列表避免旧快照

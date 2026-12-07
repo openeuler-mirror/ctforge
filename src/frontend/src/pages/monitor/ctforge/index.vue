@@ -1096,21 +1096,25 @@ function errObjMsg(res: unknown): string | null {
 // 加载对话框（带参数输入）：行内「加载」入口打开对话框而非直接加载
 const insmodVisible = ref(false);
 const insmodForm = reactive({ module: '', params: '' });
+/* 加载对话框锚定的主机：打开时捕获，确认执行时不再读 live 选择，
+ * 防止对话框开着切主机后把模块加载到新选中的主机上 */
+const insmodAid = ref('');
 
 function onInsmod(name: string) {
   if (!canOperate || !name) return;
   insmodForm.module = name;
   insmodForm.params = '';
+  insmodAid.value = currentAgent.value;
   insmodVisible.value = true;
 }
 
 async function doInsmodWithParams() {
   const name = insmodForm.module;
   const params = insmodForm.params.trim();
-  if (!currentAgent.value || !name) return;
+  if (!insmodAid.value || !name) return;
   acting.value = true;
   try {
-    const res = await ctforgeInsmod(currentAgent.value, name, params || undefined);
+    const res = await ctforgeInsmod(insmodAid.value, name, params || undefined);
     // insmod 返回数组：[{modname,ret,msg}]，ret!=0 视为失败
     const item = Array.isArray(res) ? res[0] : undefined;
     if (item && typeof item.ret === 'number' && item.ret !== 0) {
