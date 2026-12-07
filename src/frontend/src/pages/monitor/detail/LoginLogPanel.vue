@@ -33,12 +33,16 @@
     </t-form>
 
     <t-table :data="shown" :columns="columns" :loading="loading" row-key="time" hover size="small" :max-height="560">
-      <template #time="{ row }"><span class="mono">{{ formatTime(row.time) }}</span></template>
+      <template #time="{ row }"
+        ><span class="mono">{{ formatTime(row.time) }}</span></template
+      >
       <template #status="{ row }">
         <t-tag v-if="row.status === 'success'" theme="success" variant="light" size="small">成功</t-tag>
         <t-tag v-else theme="danger" variant="light" size="small">失败</t-tag>
       </template>
-      <template #host="{ row }"><span class="mono">{{ row.host || '-' }}</span></template>
+      <template #host="{ row }"
+        ><span class="mono">{{ row.host || '-' }}</span></template
+      >
     </t-table>
 
     <t-empty v-if="!loading && !recent.length" description="暂无登录记录（wtmp/btmp 为空）" style="padding: 32px 0" />
@@ -71,11 +75,13 @@ const columns = [
 const okCount = computed(() => recent.value.filter((e) => e.status === 'success').length);
 const failCount = computed(() => recent.value.filter((e) => e.status !== 'success').length);
 
-const shown = computed(() => recent.value.filter((e) => {
-  if (filter.value.status && e.status !== filter.value.status) return false;
-  if (filter.value.user && !(e.user || '').includes(filter.value.user)) return false;
-  return true;
-}));
+const shown = computed(() =>
+  recent.value.filter((e) => {
+    if (filter.value.status && e.status !== filter.value.status) return false;
+    if (filter.value.user && !(e.user || '').includes(filter.value.user)) return false;
+    return true;
+  }),
+);
 
 function formatTime(ts: number): string {
   return ts > 0 ? dayjs(ts * 1000).format('YYYY-MM-DD HH:mm:ss') : '-';
@@ -92,17 +98,46 @@ async function fetchLog() {
   }
 }
 
-watch(() => props.agentId, () => fetchLog());
+watch(
+  () => props.agentId,
+  () => fetchLog(),
+);
 onMounted(() => fetchLog());
 </script>
 
 <style scoped>
-.ll-stats { display: flex; gap: 12px; margin-bottom: 12px; }
-.ll-stat {
-  min-width: 110px; border: 1px solid var(--td-component-border); border-radius: 6px;
-  padding: 8px 14px; text-align: center;
+.ll-stats {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 12px;
 }
-.ll-num { font-size: 20px; font-weight: 600; }
-.ll-label { font-size: 12px; color: var(--td-text-color-secondary); }
-.mono { font-family: 'SF Mono', Consolas, monospace; font-size: 12px; }
+.ll-stat {
+  min-width: 110px;
+  border: 1px solid var(--td-component-border);
+  border-radius: 6px;
+  padding: 8px 14px;
+  text-align: center;
+}
+/* 手机端：统计带横排会溢出卡片，改两行两列 */
+@media (max-width: 639px) {
+  .ll-stats {
+    flex-wrap: wrap;
+  }
+  .ll-stat {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 0;
+  }
+}
+.ll-num {
+  font-size: 20px;
+  font-weight: 600;
+}
+.ll-label {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+}
+.mono {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 12px;
+}
 </style>
