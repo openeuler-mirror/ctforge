@@ -749,18 +749,40 @@ async function doNewFile() {
   }
 }
 
+/* 目录列表拉取：捕获发起时的主机与路径，迟到响应（切主机/切目录后）
+ * 直接丢弃，不在新目标上落表或报错 */
 async function refresh() {
   if (!currentAgent.value) return;
+  const aid = currentAgent.value;
+  const dir = path.value;
   loading.value = true;
   try {
-    const r = await listFiles(currentAgent.value, path.value);
+    const r = await listFiles(aid, dir);
+    if (aid !== currentAgent.value || dir !== path.value) return;
     files.value = [...r.files].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name));
   } catch (e: any) {
+    if (aid !== currentAgent.value || dir !== path.value) return;
     MessagePlugin.error(e.message || '读取目录失败');
   } finally {
-    loading.value = false;
+    if (aid === currentAgent.value && dir === path.value) loading.value = false;
   }
 }
+
+/* 切主机：目录树属于原主机，重置到根目录并重拉。
+ * 首次自动选中默认主机（旧值为空）不触发，挂载处的 refresh 已覆盖 */
+watch(currentAgent, (_nv, ov) => {
+  if (!ov) return;
+  path.value = '/';
+  files.value = [];
+  closeContextMenu();
+  refresh();
+});
+
+/* 嵌入主机详情页时，父组件切主机会更新 props.agentId（keep-alive 下
+ * query 变化不重挂载组件）：同步到内部选择，由上面的 watch 统一重置 */
+watch(() => props.agentId, (aid) => {
+  if (aid && aid !== currentAgent.value) currentAgent.value = aid;
+});
 
 function onEntry(row: FileEntry) {
   if (row.is_dir) goTo(row.path);
