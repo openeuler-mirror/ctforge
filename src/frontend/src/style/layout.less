@@ -41,12 +41,28 @@
 }
 
 /* ≤991px（侧栏自动折叠为图标栏的同一断点）：解除 760px 内容下限，
- * 否则平板/手机上整个内容区被迫横向滚动 */
+ * 否则平板/手机上整个内容区被迫横向滚动。
+ * 同时整个断点隐藏侧栏：64px 图标栏在触屏上 hover 展开不可用，
+ * 平板竖屏/手机横屏统一走 Header 汉堡抽屉（与手机竖屏同体验），
+ * 导航入口不因屏幕方向反复横跳 */
 @media (max-width: 991px) {
   .t-layout.t-layout--with-sider {
     > .t-layout {
       min-width: 0;
     }
+  }
+
+  .t-layout__sider {
+    display: none !important;
+  }
+
+  /* fixed Header（isHeaderFixed 默认开）的侧栏偏移随侧栏一起归零：
+   * -side(232px)/-side-compact(64px) 是给侧栏让位的，侧栏隐藏后
+   * 留下的死空带让 header 看起来"侧边栏还在"。
+   * !important 对冲 scoped 样式的 data-v 特异性（仅本断点生效） */
+  .@{starter-prefix}-header-menu-fixed-side,
+  .@{starter-prefix}-header-menu-fixed-side-compact {
+    left: 0 !important;
   }
 }
 
@@ -59,12 +75,6 @@
 @media (max-width: 639px) {
   .@{starter-prefix}-content-layout {
     padding: 16px;
-  }
-
-  /* 手机隐藏侧栏：64px 图标栏在 375px 视口上吃掉 1/6 内容宽，
-   * 全站内容宽从 ~279px 回到 ~343px；导航入口由 Header 汉堡抽屉接管 */
-  .t-layout__sider {
-    display: none !important;
   }
 
   .t-card__header {
