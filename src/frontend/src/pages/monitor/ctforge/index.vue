@@ -1130,6 +1130,9 @@ async function doInsmodWithParams() {
 
 async function onRmmod(name: string) {
   if (!currentAgent.value || !name) return;
+  /* 动作锚定打开对话框时的主机：卸载后防护/审计能力立即失效，确认前
+   * 切换主机也不把卸载发到当前选中的另一台主机上 */
+  const aid = currentAgent.value;
   // 卸载安全模块属于变更类操作，弹确认
   const dialog = DialogPlugin.confirm({
     header: '卸载模块',
@@ -1137,17 +1140,17 @@ async function onRmmod(name: string) {
     confirmBtn: { content: '卸载', theme: 'danger' },
     onConfirm: () => {
       dialog.destroy();
-      doRmmod(name);
+      doRmmod(aid, name);
     },
     onClose: () => dialog.destroy(),
   });
 }
 
-async function doRmmod(name: string) {
-  if (!currentAgent.value || !name) return;
+async function doRmmod(aid: string, name: string) {
+  if (!aid || !name) return;
   acting.value = true;
   try {
-    const res = await ctforgeRmmod(currentAgent.value, name);
+    const res = await ctforgeRmmod(aid, name);
     const item = Array.isArray(res) ? res[0] : undefined;
     if (item && typeof item.ret === 'number' && item.ret !== 0) {
       MessagePlugin.error(`模块 ${name} 卸载失败: ${item.msg || 'ret=' + item.ret}`);
@@ -1262,6 +1265,8 @@ async function refreshDrawerLogs() {
 function onDrawerRmmod() {
   if (!drawerName.value) return;
   const name = drawerName.value;
+  /* 同 onRmmod：动作锚定打开对话框时的主机 */
+  const aid = currentAgent.value;
   const dialog = DialogPlugin.confirm({
     header: '卸载模块',
     body: `确认卸载模块 ${name}？卸载后对应防护/审计能力立即失效。`,
@@ -1269,7 +1274,7 @@ function onDrawerRmmod() {
     onConfirm: () => {
       dialog.destroy();
       drawerOpen.value = false;
-      doRmmod(name);
+      doRmmod(aid, name);
     },
     onClose: () => dialog.destroy(),
   });
@@ -1330,13 +1335,16 @@ async function doTtlCancel(id: string) {
 async function onBatchInsmod() {
   const names = [...selectedUnloaded.value];
   if (!names.length) return;
+  /* 动作锚定打开对话框时的主机：批量加载逐个串行下发，中途切走
+   * 主机时剩余模块不得装到新选中的主机上 */
+  const aid = currentAgent.value;
   const dialog = DialogPlugin.confirm({
     header: '批量加载模块',
     body: `确认加载 ${names.length} 个模块：${names.join('、')}？`,
     confirmBtn: { content: '加载', theme: 'primary' },
     onConfirm: async () => {
       dialog.destroy();
-      await batchRun(names, (n) => ctforgeInsmod(currentAgent.value, n));
+      await batchRun(names, (n) => ctforgeInsmod(aid, n));
     },
     onClose: () => dialog.destroy(),
   });
@@ -1345,13 +1353,15 @@ async function onBatchInsmod() {
 async function onBatchRmmod() {
   const names = [...selectedLoaded.value];
   if (!names.length) return;
+  /* 同 onBatchInsmod：批量卸载锚定打开对话框时的主机 */
+  const aid = currentAgent.value;
   const dialog = DialogPlugin.confirm({
     header: '批量卸载模块',
     body: `确认卸载 ${names.length} 个模块：${names.join('、')}？卸载后对应防护/审计能力立即失效。`,
     confirmBtn: { content: '卸载', theme: 'danger' },
     onConfirm: async () => {
       dialog.destroy();
-      await batchRun(names, (n) => ctforgeRmmod(currentAgent.value, n));
+      await batchRun(names, (n) => ctforgeRmmod(aid, n));
     },
     onClose: () => dialog.destroy(),
   });
@@ -1388,23 +1398,26 @@ async function batchRun(names: string[], fn: (n: string) => Promise<unknown>) {
 // 部署 ctforged 到目标主机（下载全家桶并就地重启服务，先确认）
 async function onDeploy() {
   if (!currentAgent.value) return;
+  /* 动作锚定打开对话框时的主机：部署会下载全家桶并重启目标主机上的
+   * 服务，确认前切换主机也不把部署发到当前选中的另一台主机上 */
+  const aid = currentAgent.value;
   const dialog = DialogPlugin.confirm({
     header: '部署 / 升级 CTForge',
-    body: `确认在主机 ${currentAgent.value} 上部署最新 CTForge 全家桶？将下载二进制与 payload 并在数秒后自动重启服务（连接会短暂中断）。`,
+    body: `确认在主机 ${aid} 上部署最新 CTForge 全家桶？将下载二进制与 payload 并在数秒后自动重启服务（连接会短暂中断）。`,
     confirmBtn: { content: '部署', theme: 'warning' },
     onConfirm: () => {
       dialog.destroy();
-      doDeploy();
+      doDeploy(aid);
     },
     onClose: () => dialog.destroy(),
   });
 }
 
-async function doDeploy() {
-  if (!currentAgent.value) return;
+async function doDeploy(aid: string) {
+  if (!aid) return;
   deploying.value = true;
   try {
-    const res = await ctforgeDeploy(currentAgent.value);
+    const res = await ctforgeDeploy(aid);
     if (res.ok) {
       MessagePlugin.success('CTForge 部署完成，服务将在数秒后自动重启');
       setTimeout(() => {

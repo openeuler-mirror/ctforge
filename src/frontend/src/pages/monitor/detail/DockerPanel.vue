@@ -401,6 +401,9 @@ async function fetchAll(silent = false) {
 
 function doAction(row: DockerContainer, action: string) {
   const label = { start: '启动', stop: '停止', restart: '重启', rm: '删除' }[action] || action;
+  /* 动作锚定打开对话框时的主机：容器删除不可恢复，确认前切换主机
+   * 也不把命令发到当前选中的另一台主机上 */
+  const aid = props.agentId;
   const dlg = DialogPlugin.confirm({
     header: `${label}容器`,
     body:
@@ -408,7 +411,7 @@ function doAction(row: DockerContainer, action: string) {
     theme: action === 'rm' ? ('danger' as const) : undefined,
     onConfirm: async () => {
       try {
-        await dockerAction(props.agentId, row.id, action);
+        await dockerAction(aid, row.id, action);
         MessagePlugin.success(`${label}成功`);
         fetchAll();
       } catch (e: any) {
