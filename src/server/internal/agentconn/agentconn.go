@@ -419,16 +419,21 @@ func (s *Server) handleUninstallReq(conn net.Conn, hello *proto.Message) {
 		Payload: proto.MustPayload(map[string]any{"approved": false, "message": "rejected by administrator"})})
 }
 
+// dispatch 处理 agent 连接上的入站消息。数据帧一律要求非空载荷：
+// DecodePayload 对空载荷静默返回零值结构体，若照常下发会把已入库指标
+// 整包替换成零值（Class=="" 走旧版全量替换）、把零值异常送进告警引擎、
+// 落零值日志行等，因此空载荷数据帧一律整帧丢弃（路由类消息按 ID 转发，
+// 不受此约束）。
 func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 	switch m.Type {
 	case proto.MsgHeartbeat:
 		var hb proto.HeartbeatPayload
-		if err := proto.DecodePayload(m, &hb); err == nil {
+		if err := proto.DecodePayload(m, &hb); err == nil && len(m.Payload) > 0 {
 			s.st.UpdateHeartbeat(ac.AgentID, &hb)
 		}
 	case proto.MsgMetrics:
 		var mt proto.MetricsPayload
-		if err := proto.DecodePayload(m, &mt); err == nil {
+		if err := proto.DecodePayload(m, &mt); err == nil && len(m.Payload) > 0 {
 			s.st.UpdateMetrics(ac.AgentID, &mt)
 			if s.tsdbW != nil {
 				hostname := ""
@@ -440,12 +445,12 @@ func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 		}
 	case proto.MsgLog:
 		var lg proto.LogPayload
-		if err := proto.DecodePayload(m, &lg); err == nil {
+		if err := proto.DecodePayload(m, &lg); err == nil && len(m.Payload) > 0 {
 			s.st.AddLog(ac.AgentID, store.LogEntry{Timestamp: lg.Timestamp, Level: lg.Level, Message: lg.Message})
 		}
 	case proto.MsgTerminalOutput:
 		var out proto.TerminalOutputPayload
-		if err := proto.DecodePayload(m, &out); err == nil {
+		if err := proto.DecodePayload(m, &out); err == nil && len(m.Payload) > 0 {
 			// agent 侧输出是 base64，先解码再分发（Web 终端和 SSH 网关共用同一通道）
 			raw, derr := base64.StdEncoding.DecodeString(out.DataBase64)
 			if derr != nil {
@@ -461,14 +466,14 @@ func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 		}
 	case proto.MsgPortForwardData:
 		var pf proto.PortForwardDataPayload
-		if err := proto.DecodePayload(m, &pf); err == nil {
+		if err := proto.DecodePayload(m, &pf); err == nil && len(m.Payload) > 0 {
 			if s.OnPFData != nil {
 				s.OnPFData(&pf)
 			}
 		}
 	case proto.MsgAnomaly:
 		var a proto.AnomalyPayload
-		if err := proto.DecodePayload(m, &a); err == nil {
+		if err := proto.DecodePayload(m, &a); err == nil && len(m.Payload) > 0 {
 			if s.OnAnomaly != nil {
 				s.OnAnomaly(ac.AgentID, a)
 			}
@@ -479,7 +484,7 @@ func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 			State   string `json:"state"`
 			Message string `json:"message"`
 		}
-		if err := proto.DecodePayload(m, &dr); err == nil {
+		if err := proto.DecodePayload(m, &dr); err == nil && len(m.Payload) > 0 {
 			s.st.UpdateCtforgeDaemon(ac.AgentID, dr.State, dr.Message)
 		}
 	case proto.MsgTaskResult:
@@ -491,7 +496,7 @@ func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 			}
 		}
 		var tr proto.TaskResultPayload
-		if err := proto.DecodePayload(m, &tr); err == nil {
+		if err := proto.DecodePayload(m, &tr); err == nil && len(m.Payload) > 0 {
 			if s.OnTaskResult != nil {
 				s.OnTaskResult(tr.TaskID, ac.AgentID, tr.OK, tr.ExitCode, tr.Stdout, tr.Stderr, tr.Duration, tr.TimedOut)
 			}

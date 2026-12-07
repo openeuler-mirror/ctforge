@@ -438,3 +438,50 @@ func TestHandshakePendingNotifiesPersistence(t *testing.T) {
 		t.Fatalf("重复 pending 握手不应再次触发持久化（%d → %d）", before, notified)
 	}
 }
+
+// TestDispatchDropsEmptyPayloadFrames 空 payload 的数据帧不应被执行：
+// DecodePayload 对空载荷静默返回零值结构体，dispatch 照常下发会把已入库
+// 指标整包替换成零值（Class=="" 走旧版全量替换）、把零值异常送进告警
+// 引擎、落一行零值日志、把 ctforge 运行状态清成空串——这些帧应整帧丢弃。
+func TestDispatchDropsEmptyPayloadFrames(t *testing.T) {
+	st := store.New(t.TempDir())
+	srv := NewServer(st, "")
+	srv.SetIdentity("srv-id-e", "test", "127.0.0.1", 9000)
+	srv.SetSettings(store.NewSettings(""))
+
+	if ack := dialHandshake(t, srv, "empty-agent-1"); !ack.Approved {
+		t.Fatalf("默认批准开启时应自动准入，message=%q", ack.Message)
+	}
+	ac := &AgentConn{AgentID: "empty-agent-1"}
+
+	// 先喂正常帧建立基线：全量指标（CPU 50）与 running 守护进程状态
+	srv.dispatch(ac, &proto.Message{Type: proto.MsgMetrics,
+		Payload: proto.MustPayload(proto.MetricsPayload{CPUPercent: 50})})
+	srv.dispatch(ac, &proto.Message{Type: proto.MsgCtfDaemon,
+		Payload: proto.MustPayload(map[string]any{"state": "running", "message": "ok"})})
+
+	// 空 payload 异常帧不应触发告警回调
+	anomalyFired := false
+	srv.OnAnomaly = func(agentID string, a proto.AnomalyPayload) { anomalyFired = true }
+	srv.dispatch(ac, &proto.Message{Type: proto.MsgAnomaly})
+	if anomalyFired {
+		t.Fatal("空 payload 异常帧不应触发告警回调")
+	}
+
+	// 空 payload 日志帧不应落零值日志行
+	srv.dispatch(ac, &proto.Message{Type: proto.MsgLog})
+	if logs := st.Logs("empty-agent-1", 10); len(logs) != 0 {
+		t.Fatalf("空 payload 日志帧不应落库，实际 %d 行", len(logs))
+	}
+
+	// 空 payload 指标帧不应把已入库指标替换成零值
+	srv.dispatch(ac, &proto.Message{Type: proto.MsgMetrics})
+	if a, ok := st.GetAgent("empty-agent-1"); !ok || a.LastMetric == nil || a.LastMetric.CPUPercent != 50 {
+		t.Fatalf("空 payload 指标帧不应清掉已入库指标: %+v", a.LastMetric)
+	}
+
+	// 空 payload 守护进程状态帧不应把 running 清成空串
+	if a, ok := st.GetAgent("empty-agent-1"); !ok || a.CtforgeState != "running" {
+		t.Fatalf("空 payload 守护进程状态帧不应清掉 running 状态: %q", a.CtforgeState)
+	}
+}
