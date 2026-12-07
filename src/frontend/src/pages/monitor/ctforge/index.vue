@@ -703,17 +703,23 @@ const meta = ref<ModuleMeta | null>(null);
 const metaLoading = ref(false);
 async function fetchMeta() {
   if (!currentAgent.value || !drawerName.value) return;
+  // 与 refreshDump 同法：token 作废晚到响应。抽屉快速切换模块时，
+  // 旧模块的在途 meta 应答会写进新抽屉（乱序完成时滞留）——配置页
+  // 渲染旧模块的 schema，提交即向新模块下发旧模块的子命令
+  const myToken = ++metaToken;
   metaLoading.value = true;
   meta.value = null;
   try {
     const res = await ctforgeModCmd(currentAgent.value, drawerName.value, 'meta');
+    if (myToken !== metaToken) return; // 已切模块/重开抽屉/切主机：丢弃过期响应
     const m = (res as { code?: number; meta?: ModuleMeta })?.meta;
     meta.value =
       m && typeof m === 'object' && Array.isArray((m as ModuleMeta).cmds) ? (m as ModuleMeta) : null;
   } catch {
+    if (myToken !== metaToken) return; // 过期失败同样丢弃，不得清掉新目标的 meta
     meta.value = null;
   } finally {
-    metaLoading.value = false;
+    if (myToken === metaToken) metaLoading.value = false;
   }
 }
 // schema/raw 变更成功后同步概览 dump（策略/统计立刻反映）
@@ -793,9 +799,10 @@ let modulesToken = 0;
 let eventsToken = 0;
 let ttlToken = 0;
 let logsToken = 0;
-// 模块详情抽屉同法：dump 与抽屉日志各自独立 token
+// 模块详情抽屉同法：dump、抽屉日志与 schema 元数据各自独立 token
 let dumpToken = 0;
 let drawerLogToken = 0;
+let metaToken = 0;
 
 async function refreshStatus() {
   if (!currentAgent.value) return;
@@ -1012,6 +1019,7 @@ function onAgentChange() {
   logsToken++;
   dumpToken++;
   drawerLogToken++;
+  metaToken++;
   status.value = null;
   statusErrorText.value = '';
   statusOkAt.value = 0;
