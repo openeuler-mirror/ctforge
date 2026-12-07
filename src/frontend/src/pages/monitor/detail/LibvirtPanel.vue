@@ -130,7 +130,7 @@
  * 壳页面与主机详情「运维」页签共用。读接口走 agent.view；
  * 生命周期动作需 agent.libvirt（服务端二次校验，agent 白名单第三道）。
  */
-import { onMounted, ref } from 'vue';
+import { ref, watch } from 'vue';
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
@@ -218,17 +218,25 @@ function kibToHuman(kib?: number): string {
 }
 
 async function fetchList(): Promise<void> {
+  if (!props.agentId) return;
+  /* 目标捕获：响应落地前主机可能已切换，迟到的旧主机响应整份丢弃，
+   * 否则会把新主机的虚机表打回旧主机数据（available/checked 同样
+   * 是主机态，一并按捕获目标落地） */
+  const aid = props.agentId;
   loading.value = true;
   try {
-    const res = await listLibvirtDomains(props.agentId);
+    const res = await listLibvirtDomains(aid);
+    if (aid !== props.agentId) return;
     available.value = !!res.libvirt;
     domains.value = res.domains || [];
     listError.value = res.error || '';
     checked.value = true;
   } catch (e: unknown) {
+    if (aid !== props.agentId) return; // 迟到的失败同样丢弃，不打扰新主机
     MessagePlugin.error(`读取虚机列表失败: ${(e as Error).message}`);
   } finally {
-    loading.value = false;
+    /* 旧主机的收尾不得清掉新主机的加载态 */
+    if (aid === props.agentId) loading.value = false;
   }
 }
 
@@ -271,23 +279,41 @@ function doAction(row: LibvirtDomain, action: LibvirtAction, forceful: boolean):
 }
 
 async function openInfo(row: LibvirtDomain, silent = false): Promise<void> {
+  /* 目标捕获（主机＋域）：详情请求落地前主机可能切换、抽屉可能已切到
+   * 其他虚机；迟到的旧详情不写入当前抽屉 */
+  const aid = props.agentId;
   infoName.value = row.name;
   showInfo.value = true;
   infoLoading.value = !silent;
   if (!silent) info.value = null;
   try {
-    info.value = await getLibvirtInfo(props.agentId, row.name);
+    const res = await getLibvirtInfo(aid, row.name);
+    if (aid !== props.agentId || infoName.value !== row.name) return;
+    info.value = res;
     if (info.value.error) {
       MessagePlugin.warning(info.value.error);
     }
   } catch (e: unknown) {
+    if (aid !== props.agentId || infoName.value !== row.name) return;
     if (!silent) MessagePlugin.error(`读取详情失败: ${(e as Error).message}`);
   } finally {
-    infoLoading.value = false;
+    if (aid === props.agentId && infoName.value === row.name) infoLoading.value = false;
   }
 }
 
-onMounted(fetchList);
+/* 此前列表只在挂载时拉一次，切主机后旧主机的虚机行会一直留在表格里，
+ * 对着旧行下电源命令会打到新选中的主机上；改为切换即清空并重拉 */
+watch(() => props.agentId, () => {
+  domains.value = [];
+  available.value = false;
+  checked.value = false;
+  listError.value = '';
+  showInfo.value = false;
+  infoName.value = '';
+  info.value = null;
+  pending.value = '';
+  fetchList();
+}, { immediate: true });
 </script>
 
 <style scoped>
