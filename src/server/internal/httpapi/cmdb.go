@@ -89,10 +89,6 @@ func (s *Server) handleCMDB(w http.ResponseWriter, r *http.Request) {
 
 // handleCMDBByAgent PUT /api/cmdb/{agent_id}（system.cmdb：资产信息维护）
 func (s *Server) handleCMDBByAgent(w http.ResponseWriter, r *http.Request) {
-	sess := s.requirePerm(w, r, perms.PermCMDB, "")
-	if sess == nil {
-		return
-	}
 	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/cmdb/"), "/")
 	if id == "" {
 		fail(w, http.StatusBadRequest, 40001, "missing agent id")
@@ -100,6 +96,12 @@ func (s *Server) handleCMDBByAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPut {
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	// 权限校验必须绑定目标主机：system.cmdb 按机器范围授权的运维者
+	// 不得改范围外主机的资产信息（与 GET 列表的可见性隔离对称）
+	sess := s.requirePerm(w, r, perms.PermCMDB, id)
+	if sess == nil {
 		return
 	}
 

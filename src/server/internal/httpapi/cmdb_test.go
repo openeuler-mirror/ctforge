@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"ctforge/server/internal/auth"
+	"ctforge/server/internal/perms"
 	"ctforge/server/internal/store"
 )
 
@@ -88,6 +90,50 @@ func TestCmdbProjectArchTierMerge(t *testing.T) {
 	row := resp.Data[0]
 	if row.Project != "tdesign" || row.ArchTier != "逻辑层" {
 		t.Fatalf("列表行未回显 asset 字段: %+v", row)
+	}
+}
+
+// TestCmdbPutBindsMachineScope：PUT 的权限校验必须绑定目标主机——
+// system.cmdb 按机器范围授权的运维者，改范围外主机的资产信息必须 403。
+// 回归锚点：曾用 requirePerm(perm, "") 只查权限点不查范围，越权可写；
+// GET 列表做可见性隔离而 PUT 不做，读写两侧不对称。
+func TestCmdbPutBindsMachineScope(t *testing.T) {
+	authMgr, err := auth.NewManager(t.TempDir() + "/auth.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	permsMgr, err := perms.NewManager(filepath.Join(t.TempDir(), "perms.json"))
+	if err != nil {
+		t.Fatalf("perms.NewManager: %v", err)
+	}
+	st := store.New(t.TempDir())
+	st.Register(&store.Agent{AgentID: "h1", Hostname: "host1", IP: "10.0.0.1"})
+	st.Register(&store.Agent{AgentID: "h2", Hostname: "host2", IP: "10.0.0.2"})
+	s := &Server{st: st, auth: authMgr, perms: permsMgr}
+
+	// op1：持有 system.cmdb，但机器范围仅 h1
+	if err := permsMgr.UpsertGrant(&perms.Grant{
+		Username:    "op1",
+		Permissions: []string{perms.PermCMDB},
+		Scope:       perms.MachineScope{Agents: []string{"h1"}},
+	}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	sess := &auth.Session{Username: "op1", Role: auth.RoleOperator}
+
+	// 范围内主机：放行
+	rec := doCmdbPut(s, sess, "/api/cmdb/h1", `{"env":"生产"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("范围内主机应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 范围外主机：必须 403，不得写入
+	rec = doCmdbPut(s, sess, "/api/cmdb/h2", `{"env":"生产"}`)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("范围外主机应 403，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	if a := s.st.GetAsset("h2"); a != nil && a.Env != "" {
+		t.Fatalf("越权写入已生效，资产被篡改: %+v", a)
 	}
 }
 
