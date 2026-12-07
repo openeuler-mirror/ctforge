@@ -49,7 +49,13 @@
 
     <!-- 手机端导航抽屉：隐藏侧栏后的菜单入口（与侧栏同款 MenuContent） -->
     <t-drawer v-model:visible="showNavDrawer" header="CTForge" placement="left" size="220px" :footer="false">
-      <t-menu :value="active" theme="light" style="height: calc(100% - 24px)" @change="showNavDrawer = false">
+      <t-menu
+        :value="active"
+        theme="light"
+        style="height: calc(100% - 24px)"
+        @change="showNavDrawer = false"
+        @click.capture="onDrawerMenuClick"
+      >
         <menu-content :nav-data="menu" />
       </t-menu>
     </t-drawer>
@@ -185,6 +191,13 @@ watch(
     showNavDrawer.value = false;
   },
 );
+
+/* 兜底：点击「当前页」菜单项路由不变、t-menu change 不触发——
+ * 事件委托按落点是否菜单项关门（submenu 标题的展开点击不受影响） */
+function onDrawerMenuClick(e: MouseEvent) {
+  const hit = (e.target as HTMLElement).closest('.t-menu__item');
+  if (hit) showNavDrawer.value = false;
+}
 // 构建日期版本号（与页脚一致）：随前端产物更新
 const buildDate = __APP_BUILD_DATE__;
 const pwdSaving = ref(false);
