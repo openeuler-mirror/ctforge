@@ -106,12 +106,7 @@
     </div>
 
     <!-- 图标右键菜单 -->
-    <div
-      v-if="ctxMenu.show"
-      class="ctx-menu"
-      :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
-      @click.stop
-    >
+    <div v-if="ctxMenu.show" class="ctx-menu" :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }" @click.stop>
       <div class="ctx-header">{{ ctxMenu.target?.name }}</div>
       <div class="ctx-item" @click="ctxOpen">
         <t-icon :name="ctxMenu.target?.is_dir ? 'folder-open' : 'edit'" />
@@ -166,7 +161,9 @@
           <span class="mono">{{ propTarget.path }}</span>
         </t-descriptions-item>
         <t-descriptions-item label="类型">{{ propTarget.is_dir ? '目录' : '文件' }}</t-descriptions-item>
-        <t-descriptions-item label="大小">{{ propTarget.is_dir ? '-' : formatSize(propTarget.size) }}</t-descriptions-item>
+        <t-descriptions-item label="大小">{{
+          propTarget.is_dir ? '-' : formatSize(propTarget.size)
+        }}</t-descriptions-item>
         <t-descriptions-item label="权限">
           <span class="mono">{{ propTarget.mode }}</span>
           （{{ propTarget.mode.slice(1) }}）
@@ -176,7 +173,12 @@
     </t-dialog>
 
     <!-- 新建文本文件 -->
-    <t-dialog v-model:visible="showNewFile" header="新建文本文件" :on-confirm="doNewFile" :confirm-btn="{ loading: creating }">
+    <t-dialog
+      v-model:visible="showNewFile"
+      header="新建文本文件"
+      :on-confirm="doNewFile"
+      :confirm-btn="{ loading: creating }"
+    >
       <t-form :data="newFileForm" label-width="80px">
         <t-form-item label="文件名">
           <t-input v-model="newFileForm.name" placeholder="如 readme.md / config.yaml" />
@@ -191,14 +193,25 @@
       <t-input v-model="mkdirName" placeholder="目录名" />
     </t-dialog>
 
-    <t-dialog v-model:visible="showUpload" header="上传文件" :on-confirm="doUpload" :confirm-btn="{ loading: uploading }">
+    <t-dialog
+      v-model:visible="showUpload"
+      header="上传文件"
+      :on-confirm="doUpload"
+      :confirm-btn="{ loading: uploading }"
+    >
       <t-progress v-if="uploading" :percentage="uploadProgress" style="margin-bottom: 12px" />
       <t-input v-model="uploadName" placeholder="远端文件名" style="margin-bottom: 8px" />
       <input ref="fileInput" type="file" @change="onFilePicked" />
     </t-dialog>
 
     <!-- 在线编辑器 -->
-    <t-dialog v-model:visible="showEditor" :header="`编辑：${editPath}`" width="900px" :on-confirm="doSaveFile" :confirm-btn="{ loading: editSaving, disabled: editBinary || editTruncated }">
+    <t-dialog
+      v-model:visible="showEditor"
+      :header="`编辑：${editPath}`"
+      width="900px"
+      :on-confirm="doSaveFile"
+      :confirm-btn="{ loading: editSaving, disabled: editBinary || editTruncated }"
+    >
       <t-alert v-if="editBinary" theme="warning" style="margin-bottom: 12px">
         检测到二进制文件，无法在线编辑。请使用下载功能。
       </t-alert>
@@ -214,17 +227,12 @@
             </t-radio-group>
             <t-checkbox v-if="isMarkdownFile" v-model="editMarkdown">Markdown 预览</t-checkbox>
             <span class="path-hint">{{ editPath }}</span>
-            <t-button
-              v-if="editMode === 'edit'"
-              size="small"
-              theme="default"
-              variant="outline"
-              @click="formatJson"
-            >JSON 美化</t-button>
-            <t-checkbox
-              v-if="editMode === 'edit' && editContent !== originalContent"
-              v-model="showDiff"
-            >显示修改差异</t-checkbox>
+            <t-button v-if="editMode === 'edit'" size="small" theme="default" variant="outline" @click="formatJson"
+              >JSON 美化</t-button
+            >
+            <t-checkbox v-if="editMode === 'edit' && editContent !== originalContent" v-model="showDiff"
+              >显示修改差异</t-checkbox
+            >
             <span class="stat-hint">{{ editContent.length }} 字符 · {{ lineCount }} 行</span>
             <t-tag v-if="editTruncated" theme="warning" variant="light" size="small">已截断</t-tag>
           </div>
@@ -268,7 +276,16 @@ import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
 import { hasPerm } from '@/utils/auth';
-import { fileAction, listAgents, listFiles, readFile, writeFile, readFileText, saveFileText, type FileEntry } from '@/api/agent';
+import {
+  fileAction,
+  listAgents,
+  listFiles,
+  readFile,
+  writeFile,
+  readFileText,
+  saveFileText,
+  type FileEntry,
+} from '@/api/agent';
 
 const route = useRoute();
 // 嵌入主机详情功能视图时由 agentId 指定目标主机（优先于 ?agent=）
@@ -323,7 +340,7 @@ const editBinary = ref(false);
 const editTruncated = ref(false);
 const editMarkdown = ref(false);
 const editMode = ref<'view' | 'edit'>('view'); // 默认查看模式
-const originalContent = ref('');   // 打开时的原始内容（用于差异对比）
+const originalContent = ref(''); // 打开时的原始内容（用于差异对比）
 const showDiff = ref(false);
 const editorEl = ref<HTMLElement>();
 let cmView: any = null;
@@ -470,9 +487,12 @@ function ctxCopyPath() {
   if (!t) return;
   const path = t.path;
   if (navigator.clipboard && window.isSecureContext) {
-    navigator.clipboard.writeText(path).then(() => {
-      MessagePlugin.success('已复制路径');
-    }).catch(() => fallbackCopy(path));
+    navigator.clipboard
+      .writeText(path)
+      .then(() => {
+        MessagePlugin.success('已复制路径');
+      })
+      .catch(() => fallbackCopy(path));
   } else {
     fallbackCopy(path);
   }
@@ -514,46 +534,153 @@ function fileIcon(row: FileEntry): string {
   const ext = row.name.split('.').pop()?.toLowerCase() || '';
   const map: Record<string, string> = {
     /* 文档 */
-    md: 'file-word', markdown: 'file-word', txt: 'file', log: 'file',
-    doc: 'file-word', docx: 'file-word', rtf: 'file-word', odt: 'file-word',
+    md: 'file-word',
+    markdown: 'file-word',
+    txt: 'file',
+    log: 'file',
+    doc: 'file-word',
+    docx: 'file-word',
+    rtf: 'file-word',
+    odt: 'file-word',
     pdf: 'file-pdf',
     /* 代码 */
-    js: 'file-code', jsx: 'file-code', ts: 'file-code', tsx: 'file-code',
-    py: 'file-code', go: 'file-code', c: 'file-code', h: 'file-code',
-    cpp: 'file-code', cc: 'file-code', cxx: 'file-code', hpp: 'file-code',
-    java: 'file-code', kt: 'file-code', swift: 'file-code', rs: 'file-code',
-    rb: 'file-code', php: 'file-code', cs: 'file-code', scala: 'file-code',
-    lua: 'file-code', pl: 'file-code', pm: 'file-code', r: 'file-code',
-    sh: 'file-code', bash: 'file-code', zsh: 'file-code', fish: 'file-code',
-    ps1: 'file-code', bat: 'file-code', cmd: 'file-code',
-    sql: 'file-code', graphql: 'file-code', proto: 'file-code', thrift: 'file-code',
-    html: 'file-code', htm: 'file-code', css: 'file-code', scss: 'file-code', less: 'file-code',
-    vue: 'file-code', svelte: 'file-code', astro: 'file-code', nunjucks: 'file-code',
-    json: 'file-code', json5: 'file-code', jsonc: 'file-code',
-    yaml: 'file-code', yml: 'file-code', toml: 'file-code', xml: 'file-code', ini: 'file-code', cfg: 'file-code',
+    js: 'file-code',
+    jsx: 'file-code',
+    ts: 'file-code',
+    tsx: 'file-code',
+    py: 'file-code',
+    go: 'file-code',
+    c: 'file-code',
+    h: 'file-code',
+    cpp: 'file-code',
+    cc: 'file-code',
+    cxx: 'file-code',
+    hpp: 'file-code',
+    java: 'file-code',
+    kt: 'file-code',
+    swift: 'file-code',
+    rs: 'file-code',
+    rb: 'file-code',
+    php: 'file-code',
+    cs: 'file-code',
+    scala: 'file-code',
+    lua: 'file-code',
+    pl: 'file-code',
+    pm: 'file-code',
+    r: 'file-code',
+    sh: 'file-code',
+    bash: 'file-code',
+    zsh: 'file-code',
+    fish: 'file-code',
+    ps1: 'file-code',
+    bat: 'file-code',
+    cmd: 'file-code',
+    sql: 'file-code',
+    graphql: 'file-code',
+    proto: 'file-code',
+    thrift: 'file-code',
+    html: 'file-code',
+    htm: 'file-code',
+    css: 'file-code',
+    scss: 'file-code',
+    less: 'file-code',
+    vue: 'file-code',
+    svelte: 'file-code',
+    astro: 'file-code',
+    nunjucks: 'file-code',
+    json: 'file-code',
+    json5: 'file-code',
+    jsonc: 'file-code',
+    yaml: 'file-code',
+    yml: 'file-code',
+    toml: 'file-code',
+    xml: 'file-code',
+    ini: 'file-code',
+    cfg: 'file-code',
     /* 图片 */
-    png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', svg: 'image', webp: 'image',
-    bmp: 'image', ico: 'image', tiff: 'image', tif: 'image', avif: 'image', heic: 'image',
+    png: 'image',
+    jpg: 'image',
+    jpeg: 'image',
+    gif: 'image',
+    svg: 'image',
+    webp: 'image',
+    bmp: 'image',
+    ico: 'image',
+    tiff: 'image',
+    tif: 'image',
+    avif: 'image',
+    heic: 'image',
     /* 压缩包 */
-    zip: 'file-zip', tar: 'file-zip', gz: 'file-zip', tgz: 'file-zip', xz: 'file-zip', '7z': 'file-zip',
-    rar: 'file-zip', bz2: 'file-zip', zst: 'file-zip', deb: 'file-zip', rpm: 'file-zip', apk: 'file-zip',
+    zip: 'file-zip',
+    tar: 'file-zip',
+    gz: 'file-zip',
+    tgz: 'file-zip',
+    xz: 'file-zip',
+    '7z': 'file-zip',
+    rar: 'file-zip',
+    bz2: 'file-zip',
+    zst: 'file-zip',
+    deb: 'file-zip',
+    rpm: 'file-zip',
+    apk: 'file-zip',
     /* 办公 */
-    xls: 'file-excel', xlsx: 'file-excel', csv: 'file-excel', ods: 'file-excel', numbers: 'file-excel',
-    ppt: 'file-ppt', pptx: 'file-ppt', odp: 'file-ppt', key: 'file-ppt',
+    xls: 'file-excel',
+    xlsx: 'file-excel',
+    csv: 'file-excel',
+    ods: 'file-excel',
+    numbers: 'file-excel',
+    ppt: 'file-ppt',
+    pptx: 'file-ppt',
+    odp: 'file-ppt',
+    key: 'file-ppt',
     /* 音视频 */
-    mp4: 'video', mkv: 'video', avi: 'video', mov: 'video', wmv: 'video', flv: 'video',
-    webm: 'video', m4v: 'video', mpg: 'video', mpeg: 'video', m2ts: 'video', mts: 'video',
-    mp3: 'sound', wav: 'sound', flac: 'sound', ogg: 'sound', m4a: 'sound', aac: 'sound', wma: 'sound',
+    mp4: 'video',
+    mkv: 'video',
+    avi: 'video',
+    mov: 'video',
+    wmv: 'video',
+    flv: 'video',
+    webm: 'video',
+    m4v: 'video',
+    mpg: 'video',
+    mpeg: 'video',
+    m2ts: 'video',
+    mts: 'video',
+    mp3: 'sound',
+    wav: 'sound',
+    flac: 'sound',
+    ogg: 'sound',
+    m4a: 'sound',
+    aac: 'sound',
+    wma: 'sound',
     /* 二进制 / 其他 */
-    bin: 'file-unknown', so: 'file-unknown', exe: 'file-unknown', dll: 'file-unknown', dylib: 'file-unknown',
-    elf: 'file-unknown', o: 'file-unknown', obj: 'file-unknown', class: 'file-unknown', pyc: 'file-unknown',
+    bin: 'file-unknown',
+    so: 'file-unknown',
+    exe: 'file-unknown',
+    dll: 'file-unknown',
+    dylib: 'file-unknown',
+    elf: 'file-unknown',
+    o: 'file-unknown',
+    obj: 'file-unknown',
+    class: 'file-unknown',
+    pyc: 'file-unknown',
     /* 系统配置 */
-    service: 'setting', timer: 'setting', mount: 'setting', socket: 'setting',
-    conf: 'setting', config: 'setting', env: 'setting', systemd: 'setting',
+    service: 'setting',
+    timer: 'setting',
+    mount: 'setting',
+    socket: 'setting',
+    conf: 'setting',
+    config: 'setting',
+    env: 'setting',
+    systemd: 'setting',
     /* 网络 */
-    hosts: 'internet', resolv: 'internet', netplan: 'internet',
+    hosts: 'internet',
+    resolv: 'internet',
+    netplan: 'internet',
     /* Docker */
-    dockerfile: 'layers', 'docker-compose': 'layers', 'docker-compose.yml': 'layers',
+    dockerfile: 'layers',
+    'docker-compose': 'layers',
+    'docker-compose.yml': 'layers',
   };
   return map[ext] || 'file';
 }
@@ -615,12 +742,12 @@ async function refresh() {
 
 function onEntry(row: FileEntry) {
   if (row.is_dir) goTo(row.path);
-  else onEditFile(row);  // 默认触发编辑，二进制在编辑层询问下载
+  else onEditFile(row); // 默认触发编辑，二进制在编辑层询问下载
 }
 
 async function download(row: FileEntry) {
   // 直接让浏览器请求流式下载接口，服务端分块从 agent 拉取并边收边写
-  const token = (window.localStorage.getItem('ctc_' + 'tok' + 'en') || '');
+  const token = window.localStorage.getItem('ctc_' + 'tok' + 'en') || '';
   const url = `/api/agents/${encodeURIComponent(currentAgent.value)}/files?path=${encodeURIComponent(row.path)}&download=1`;
   try {
     MessagePlugin.info('开始下载，大文件可能需要一些时间…');
@@ -780,9 +907,16 @@ async function onEditFile(row: FileEntry) {
       const dlg = DialogPlugin.confirm({
         header: '二进制文件',
         body: `${row.name} 是二进制文件，无法在线编辑。是否下载？`,
-        confirmBtn: '下载', cancelBtn: '取消',
-        onConfirm: async () => { dlg.destroy(); await download(row); },
-        onCancel: () => { dlg.destroy(); showEditor.value = false; },
+        confirmBtn: '下载',
+        cancelBtn: '取消',
+        onConfirm: async () => {
+          dlg.destroy();
+          await download(row);
+        },
+        onCancel: () => {
+          dlg.destroy();
+          showEditor.value = false;
+        },
       });
     } else {
       editContent.value = r.content;
@@ -831,7 +965,10 @@ async function initEditor() {
 }
 
 function destroyEditor() {
-  if (cmView) { cmView.destroy(); cmView = null; }
+  if (cmView) {
+    cmView.destroy();
+    cmView = null;
+  }
   if (editorEl.value) editorEl.value.innerHTML = '';
 }
 
@@ -949,6 +1086,12 @@ onUnmounted(() => window.removeEventListener('click', closeContextMenu));
   display: grid;
   grid-template-columns: 1fr 1fr;
 }
+/* 手机端：编辑与预览双栏改为上下堆叠（每栏不再被压成半屏窄条） */
+@media (max-width: 639px) {
+  .editor-body.md-active {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* CodeMirror 在代码区的最小尺寸 */
 .editor-body .code-area .cm-editor {
@@ -977,12 +1120,25 @@ onUnmounted(() => window.removeEventListener('click', closeContextMenu));
   margin-top: 20px;
   margin-bottom: 10px;
 }
-.markdown-body h1 { font-size: 22px; }
-.markdown-body h2 { font-size: 18px; }
-.markdown-body h3 { font-size: 15px; }
-.markdown-body p { margin: 10px 0; }
-.markdown-body a { color: #4fc3f7; text-decoration: none; }
-.markdown-body a:hover { text-decoration: underline; }
+.markdown-body h1 {
+  font-size: 22px;
+}
+.markdown-body h2 {
+  font-size: 18px;
+}
+.markdown-body h3 {
+  font-size: 15px;
+}
+.markdown-body p {
+  margin: 10px 0;
+}
+.markdown-body a {
+  color: #4fc3f7;
+  text-decoration: none;
+}
+.markdown-body a:hover {
+  text-decoration: underline;
+}
 .markdown-body pre {
   background: #141414;
   padding: 12px 14px;
@@ -998,7 +1154,11 @@ onUnmounted(() => window.removeEventListener('click', closeContextMenu));
   border-radius: 3px;
   font-size: 13px;
 }
-.markdown-body pre code { background: none; color: #d4d4d4; padding: 0; }
+.markdown-body pre code {
+  background: none;
+  color: #d4d4d4;
+  padding: 0;
+}
 .markdown-body blockquote {
   border-left: 3px solid #4fc3f7;
   margin: 12px 0;
@@ -1017,12 +1177,25 @@ onUnmounted(() => window.removeEventListener('click', closeContextMenu));
   padding: 6px 10px;
   text-align: left;
 }
-.markdown-body th { background: #252526; color: #e8e8e8; }
+.markdown-body th {
+  background: #252526;
+  color: #e8e8e8;
+}
 .markdown-body ul,
-.markdown-body ol { padding-left: 24px; }
-.markdown-body li { margin: 4px 0; }
-.markdown-body hr { border: none; border-top: 1px solid #3c3c3c; margin: 20px 0; }
-.markdown-body img { max-width: 100%; }
+.markdown-body ol {
+  padding-left: 24px;
+}
+.markdown-body li {
+  margin: 4px 0;
+}
+.markdown-body hr {
+  border: none;
+  border-top: 1px solid #3c3c3c;
+  margin: 20px 0;
+}
+.markdown-body img {
+  max-width: 100%;
+}
 
 /* ===== 图标视图（类 Windows 资源管理器）===== */
 .icon-view {
@@ -1043,7 +1216,9 @@ onUnmounted(() => window.removeEventListener('click', closeContextMenu));
   border-radius: 6px;
   border: 1px solid transparent;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
   user-select: none;
 }
 .icon-item:hover {
@@ -1105,18 +1280,42 @@ onUnmounted(() => window.removeEventListener('click', closeContextMenu));
 }
 
 /* 图标配色 */
-.ic-dir { color: #f5b041; }
-.ic-text { color: #5d9cec; }
-.ic-code { color: #4ec9b0; }
-.ic-img { color: #d16ba5; }
-.ic-zip { color: #b07cc6; }
-.ic-excel { color: #70ad47; }
-.ic-ppt { color: #e74c3c; }
-.ic-video { color: #9b59b6; }
-.ic-sound { color: #1abc9c; }
-.ic-config { color: #e67e22; }
-.ic-docker { color: #2496ed; }
-.ic-bin { color: #9e9e9e; }
+.ic-dir {
+  color: #f5b041;
+}
+.ic-text {
+  color: #5d9cec;
+}
+.ic-code {
+  color: #4ec9b0;
+}
+.ic-img {
+  color: #d16ba5;
+}
+.ic-zip {
+  color: #b07cc6;
+}
+.ic-excel {
+  color: #70ad47;
+}
+.ic-ppt {
+  color: #e74c3c;
+}
+.ic-video {
+  color: #9b59b6;
+}
+.ic-sound {
+  color: #1abc9c;
+}
+.ic-config {
+  color: #e67e22;
+}
+.ic-docker {
+  color: #2496ed;
+}
+.ic-bin {
+  color: #9e9e9e;
+}
 
 /* ===== 右键菜单 ===== */
 .ctx-menu {
@@ -1171,7 +1370,10 @@ onUnmounted(() => window.removeEventListener('click', closeContextMenu));
   background: var(--td-component-stroke);
   margin: 4px 0;
 }
-.mono { font-family: Menlo, Monaco, monospace; font-size: 12px; }
+.mono {
+  font-family: Menlo, Monaco, monospace;
+  font-size: 12px;
+}
 
 /* ===== 差异面板 ===== */
 .diff-panel {
@@ -1192,8 +1394,13 @@ onUnmounted(() => window.removeEventListener('click', closeContextMenu));
   background: #252526;
   flex-shrink: 0;
 }
-.diff-head .t-icon { cursor: pointer; color: #9e9e9e; }
-.diff-head .t-icon:hover { color: #fff; }
+.diff-head .t-icon {
+  cursor: pointer;
+  color: #9e9e9e;
+}
+.diff-head .t-icon:hover {
+  color: #fff;
+}
 .diff-body {
   flex: 1;
   margin: 0;
