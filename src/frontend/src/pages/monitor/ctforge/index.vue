@@ -29,19 +29,10 @@
         <!-- ==================== 模块目录 ==================== -->
         <t-tab-panel value="modules" label="模块目录">
           <div class="tab-toolbar">
-            <t-input
-              v-model="moduleFilter"
-              placeholder="搜索模块名/路径"
-              style="width: 260px"
-              clearable
-            >
+            <t-input v-model="moduleFilter" placeholder="搜索模块名/路径" style="width: 260px" clearable>
               <template #prefix-icon><t-icon name="search" /></template>
             </t-input>
-            <t-select
-              v-model="kindFilter"
-              style="width: 130px"
-              :options="kindFilterOptions"
-            />
+            <t-select v-model="kindFilter" style="width: 130px" :options="kindFilterOptions" />
             <t-radio-group v-model="loadedFilter" variant="default-filled">
               <t-radio-button value="all">全部 {{ catalog.length }}</t-radio-button>
               <t-radio-button value="loaded">已加载 {{ loadedCount }}</t-radio-button>
@@ -56,13 +47,15 @@
               variant="outline"
               :loading="acting"
               @click="onBatchRmmod"
-            >批量卸载（{{ selectedLoaded.length }}）</t-button>
+              >批量卸载（{{ selectedLoaded.length }}）</t-button
+            >
             <t-button
               v-if="canOperate && selectedUnloaded.length"
               theme="primary"
               :loading="acting"
               @click="onBatchInsmod"
-            >批量加载（{{ selectedUnloaded.length }}）</t-button>
+              >批量加载（{{ selectedUnloaded.length }}）</t-button
+            >
           </div>
 
           <t-table
@@ -82,12 +75,9 @@
               </t-tag>
             </template>
             <template #kind="{ row }">
-              <t-tag
-                v-if="kindMeta(row.kind)"
-                :theme="kindMeta(row.kind)!.theme"
-                variant="light"
-                size="small"
-              >{{ kindMeta(row.kind)!.label }}</t-tag>
+              <t-tag v-if="kindMeta(row.kind)" :theme="kindMeta(row.kind)!.theme" variant="light" size="small">{{
+                kindMeta(row.kind)!.label
+              }}</t-tag>
               <template v-else>-</template>
             </template>
             <template #desc="{ row }">{{ row.desc || '-' }}</template>
@@ -102,10 +92,10 @@
             </template>
             <template #op="{ row }">
               <t-space :size="10" v-if="row.loaded">
-                <t-link theme="primary" hover="color" :disabled="acting" @click="openDetail(row.name)"
-                >详情</t-link>
+                <t-link theme="primary" hover="color" :disabled="acting" @click="openDetail(row.name)">详情</t-link>
                 <t-link v-if="canOperate" theme="danger" hover="color" :disabled="acting" @click="onRmmod(row.name)"
-                >卸载</t-link>
+                  >卸载</t-link
+                >
               </t-space>
               <t-link
                 v-else-if="canOperate"
@@ -113,7 +103,8 @@
                 hover="color"
                 :disabled="acting"
                 @click="onInsmod(row.name)"
-              >加载</t-link>
+                >加载</t-link
+              >
             </template>
             <template #empty>
               <t-empty description="暂无模块，确认主机已部署 CTForge" />
@@ -141,7 +132,8 @@
               </t-space>
             </template>
             <t-alert v-if="statusPhase === 'stale'" theme="warning" style="margin-bottom: 12px">
-              本次刷新失败：{{ statusErrorText }}。上方为 {{ statusUpdatedLabel }} 的数据，30 秒后自动重试，也可手动刷新。
+              本次刷新失败：{{ statusErrorText }}。上方为 {{ statusUpdatedLabel }} 的数据，30
+              秒后自动重试，也可手动刷新。
             </t-alert>
             <t-descriptions :column="3">
               <t-descriptions-item v-for="e in statusEntries" :key="e.k" :label="e.k">
@@ -152,12 +144,20 @@
               <template #message>
                 <div class="status-error-box">
                   <div>
-                    当前 CTForge <b>{{ ctforgeOutdated.current }}</b> 低于服务端最新
-                    <b>{{ ctforgeOutdated.latest }}</b>，建议升级后获得新功能与修复。
+                    当前 CTForge <b>{{ ctforgeOutdated.current }}</b> 低于服务端最新 <b>{{ ctforgeOutdated.latest }}</b
+                    >，建议升级后获得新功能与修复。
                   </div>
                   <div class="status-error-hint">
                     点击下方按钮一键部署服务端内置的最新版本（全家桶：CTForge 守护进程 + ctforgectl + payload）。
-                    <t-button v-if="canDeploy" size="small" theme="warning" variant="outline" style="margin-left: 8px" :loading="deploying" @click="onDeploy">
+                    <t-button
+                      v-if="canDeploy"
+                      size="small"
+                      theme="warning"
+                      variant="outline"
+                      style="margin-left: 8px"
+                      :loading="deploying"
+                      @click="onDeploy"
+                    >
                       部署最新 CTForge
                     </t-button>
                   </div>
@@ -172,8 +172,17 @@
                 <div>未获取到守护进程状态：{{ statusErrorText }}</div>
                 <div class="status-error-hint">
                   常见原因：CTForge 未安装 / 版本过旧 / 主机网络异常。
-                  <t-button size="small" variant="outline" style="margin-left: 8px" @click="refreshStatus">重试</t-button>
-                  <t-button v-if="canDeploy" size="small" theme="warning" variant="outline" :loading="deploying" @click="onDeploy">
+                  <t-button size="small" variant="outline" style="margin-left: 8px" @click="refreshStatus"
+                    >重试</t-button
+                  >
+                  <t-button
+                    v-if="canDeploy"
+                    size="small"
+                    theme="warning"
+                    variant="outline"
+                    :loading="deploying"
+                    @click="onDeploy"
+                  >
                     部署 CTForge
                   </t-button>
                 </div>
@@ -181,7 +190,12 @@
             </template>
           </t-alert>
 
-          <t-card v-else-if="statusPhase === 'loading'" :bordered="false" title="CTForge 状态" style="margin-bottom: 16px">
+          <t-card
+            v-else-if="statusPhase === 'loading'"
+            :bordered="false"
+            title="CTForge 状态"
+            style="margin-bottom: 16px"
+          >
             <t-skeleton :row-col="[{ size: 'small' }, { width: '70%' }, { width: '40%' }]" animation="gradient" />
           </t-card>
 
@@ -198,16 +212,15 @@
                     theme="primary"
                     variant="outline"
                     size="small"
-                  >{{ m }}</t-tag>
+                    >{{ m }}</t-tag
+                  >
                 </template>
-                <t-button size="small" variant="outline" :loading="loadingEvents" @click="refreshEvents">刷新收集器</t-button>
+                <t-button size="small" variant="outline" :loading="loadingEvents" @click="refreshEvents"
+                  >刷新收集器</t-button
+                >
               </t-space>
             </template>
-            <event-table
-              v-if="currentAgent"
-              :agent-id="currentAgent"
-              :active="tab === 'daemon'"
-            />
+            <event-table v-if="currentAgent" :agent-id="currentAgent" :active="tab === 'daemon'" />
             <t-empty v-else description="请先选择主机" />
           </t-card>
         </t-tab-panel>
@@ -222,15 +235,15 @@
             <template #actions>
               <t-button size="small" variant="outline" :loading="loadingTtl" @click="refreshTtl">刷新</t-button>
             </template>
-            <t-table
-              :data="ttlRules"
-              :columns="ttlColumns"
-              :loading="loadingTtl"
-              row-key="id"
-              hover
-            >
+            <t-table :data="ttlRules" :columns="ttlColumns" :loading="loadingTtl" row-key="id" hover>
               <template #op="{ row }">
-                <t-link v-if="canOperate" theme="danger" hover="color" :disabled="acting" @click="onTtlCancelRow(row.id)">
+                <t-link
+                  v-if="canOperate"
+                  theme="danger"
+                  hover="color"
+                  :disabled="acting"
+                  @click="onTtlCancelRow(row.id)"
+                >
                   取消
                 </t-link>
               </template>
@@ -246,26 +259,43 @@
                 <t-input-number v-model="ttlForm.seconds" :min="1" :max="86400" style="width: 160px" theme="column" />
               </t-form-item>
               <t-form-item label="生效命令">
-                <t-input v-model="ttlForm.applyCmd" placeholder="如: banopen update --global /f 1" style="width: 420px" />
+                <t-input
+                  v-model="ttlForm.applyCmd"
+                  placeholder="如: banopen update --global /f 1"
+                  style="width: min(420px, 100%)"
+                />
               </t-form-item>
               <t-form-item label="回滚命令">
-                <t-input v-model="ttlForm.revertCmd" placeholder="如: banopen update --global /f 0" style="width: 420px" />
+                <t-input
+                  v-model="ttlForm.revertCmd"
+                  placeholder="如: banopen update --global /f 0"
+                  style="width: min(420px, 100%)"
+                />
               </t-form-item>
               <t-form-item label="取消规则 ID">
                 <t-space>
                   <t-input v-model="ttlForm.cancelId" placeholder="规则 ID" style="width: 160px" />
-                  <t-button v-if="canOperate" variant="outline" theme="danger" :disabled="!ttlForm.cancelId" :loading="acting" @click="onTtlCancel">
+                  <t-button
+                    v-if="canOperate"
+                    variant="outline"
+                    theme="danger"
+                    :disabled="!ttlForm.cancelId"
+                    :loading="acting"
+                    @click="onTtlCancel"
+                  >
                     取消该规则
                   </t-button>
                 </t-space>
-              </t-form-item>              <t-form-item>
+              </t-form-item>
+              <t-form-item>
                 <t-button
                   v-if="canOperate"
                   theme="primary"
                   :loading="acting"
                   :disabled="!ttlForm.applyCmd || !ttlForm.revertCmd"
                   @click="onTtlApply"
-                >下发规则（到期自动回滚）</t-button>
+                  >下发规则（到期自动回滚）</t-button
+                >
               </t-form-item>
             </t-form>
           </t-card>
@@ -278,16 +308,16 @@
             <t-button theme="primary" variant="outline" :loading="loadingLogs" @click="refreshLogs">刷新</t-button>
             <t-checkbox v-model="logAuto">自动刷新（10s）</t-checkbox>
           </div>
-          <div
-            v-if="logRows.length"
-            ref="logPreRef"
-            class="json-pre log-pre"
-          >
+          <div v-if="logRows.length" ref="logPreRef" class="json-pre log-pre">
             <div
               v-for="(row, i) in logRows"
               :key="i"
-              :class="row.level === 'ERROR' || row.level === 'FATAL' ? 'log-error' : row.level === 'WARN' ? 'log-warn' : ''"
-            >{{ row.text || ' ' }}</div>
+              :class="
+                row.level === 'ERROR' || row.level === 'FATAL' ? 'log-error' : row.level === 'WARN' ? 'log-warn' : ''
+              "
+            >
+              {{ row.text || ' ' }}
+            </div>
           </div>
           <t-empty v-else description="暂无日志" />
         </t-tab-panel>
@@ -295,25 +325,16 @@
     </t-card>
 
     <!-- ==================== 模块详情 Drawer（仅已加载模块开放） ==================== -->
-    <t-drawer
-      v-model:visible="drawerOpen"
-      size="1080px"
-      :footer="false"
-      destroy-on-close
-    >
+    <t-drawer v-model:visible="drawerOpen" size="1080px" :footer="false" destroy-on-close>
       <template #header>
         <t-space :size="12" align="center" style="width: 100%">
           <span style="font-size: 16px; font-weight: 600">{{ drawerName }}</span>
           <t-tag theme="success" variant="light" size="small">已加载</t-tag>
           <span class="hist-label">{{ drawerRow?.desc || drawerRow?.path || '' }}</span>
           <span style="flex: 1" />
-          <t-button
-            size="small"
-            variant="outline"
-            theme="danger"
-            :disabled="acting"
-            @click="onDrawerRmmod"
-          >卸载模块</t-button>
+          <t-button size="small" variant="outline" theme="danger" :disabled="acting" @click="onDrawerRmmod"
+            >卸载模块</t-button
+          >
         </t-space>
       </template>
 
@@ -340,12 +361,7 @@
         <t-tab-panel value="config" label="配置">
           <t-loading :loading="metaLoading" style="width: 100%">
             <template v-if="meta">
-              <meta-config
-                :agent-id="currentAgent"
-                :module="drawerName"
-                :meta="meta"
-                @changed="onMetaChanged"
-              />
+              <meta-config :agent-id="currentAgent" :module="drawerName" :meta="meta" @changed="onMetaChanged" />
               <t-collapse style="margin-top: 8px">
                 <t-collapse-panel value="raw" header="高级：子命令模式（直接下发 ctforgectl 子命令）">
                   <raw-cmd-box :agent-id="currentAgent" :module="drawerName" @changed="onMetaChanged" />
@@ -354,8 +370,8 @@
             </template>
             <template v-else-if="!metaLoading">
               <t-alert theme="warning" style="margin-bottom: 12px">
-                此模块或该版本二进制未提供配置元数据（meta），暂用子命令模式；
-                部署最新 CTForge 后即可获得可视化配置表单。
+                此模块或该版本二进制未提供配置元数据（meta），暂用子命令模式； 部署最新 CTForge
+                后即可获得可视化配置表单。
               </t-alert>
               <raw-cmd-box :agent-id="currentAgent" :module="drawerName" @changed="onMetaChanged" />
             </template>
@@ -383,7 +399,9 @@
               style="width: 110px"
               @change="refreshDrawerLogs"
             />
-            <t-button size="small" variant="outline" :loading="loadingDrawerLogs" @click="refreshDrawerLogs">刷新</t-button>
+            <t-button size="small" variant="outline" :loading="loadingDrawerLogs" @click="refreshDrawerLogs"
+              >刷新</t-button
+            >
             <t-checkbox v-model="drawerLogOnly" @change="refreshDrawerLogs">仅本模块</t-checkbox>
             <t-checkbox v-model="drawerLogAuto">自动刷新（10s）</t-checkbox>
           </div>
@@ -391,8 +409,12 @@
             <div
               v-for="(row, i) in drawerLogRows"
               :key="i"
-              :class="row.level === 'ERROR' || row.level === 'FATAL' ? 'log-error' : row.level === 'WARN' ? 'log-warn' : ''"
-            >{{ row.text || ' ' }}</div>
+              :class="
+                row.level === 'ERROR' || row.level === 'FATAL' ? 'log-error' : row.level === 'WARN' ? 'log-warn' : ''
+              "
+            >
+              {{ row.text || ' ' }}
+            </div>
           </div>
           <t-empty v-else description="暂无日志" />
         </t-tab-panel>
@@ -422,7 +444,8 @@
           />
         </t-form-item>
         <div class="insmod-hint">
-          内核模块：作为 module-params 传入（如 mode=enforce）。ELF 可执行模块：作为子进程启动参数（如 gosample 的 listen/max-line）。
+          内核模块：作为 module-params 传入（如 mode=enforce）。ELF 可执行模块：作为子进程启动参数（如 gosample 的
+          listen/max-line）。
         </div>
       </t-form>
     </t-dialog>
@@ -615,10 +638,10 @@ const loadedCount = computed(() => catalog.value.filter((m) => m.loaded).length)
 // 多选状态（按行键 name）
 const selectedRowKeys = ref<string[]>([]);
 const selectedLoaded = computed(() =>
-  selectedRowKeys.value.filter((n) => catalog.value.find((m) => m.name === n)?.loaded)
+  selectedRowKeys.value.filter((n) => catalog.value.find((m) => m.name === n)?.loaded),
 );
 const selectedUnloaded = computed(() =>
-  selectedRowKeys.value.filter((n) => !catalog.value.find((m) => m.name === n)?.loaded)
+  selectedRowKeys.value.filter((n) => !catalog.value.find((m) => m.name === n)?.loaded),
 );
 const filteredCatalog = computed(() => {
   let list = catalog.value;
@@ -626,10 +649,7 @@ const filteredCatalog = computed(() => {
   else if (loadedFilter.value === 'unloaded') list = list.filter((m) => !m.loaded);
   if (kindFilter.value) list = list.filter((m) => m.kind === kindFilter.value);
   const kw = moduleFilter.value.trim().toLowerCase();
-  if (kw)
-    list = list.filter(
-      (m) => m.name.toLowerCase().includes(kw) || (m.path || '').toLowerCase().includes(kw)
-    );
+  if (kw) list = list.filter((m) => m.name.toLowerCase().includes(kw) || (m.path || '').toLowerCase().includes(kw));
   return list;
 });
 
@@ -641,11 +661,14 @@ const catalogPagination = reactive({
   total: 0,
   showJumper: true,
 });
-watch(() => filteredCatalog.value.length, (n) => {
-  catalogPagination.total = n;
-  const maxPage = Math.max(1, Math.ceil(n / catalogPagination.pageSize));
-  if (catalogPagination.current > maxPage) catalogPagination.current = 1;
-});
+watch(
+  () => filteredCatalog.value.length,
+  (n) => {
+    catalogPagination.total = n;
+    const maxPage = Math.max(1, Math.ceil(n / catalogPagination.pageSize));
+    if (catalogPagination.current > maxPage) catalogPagination.current = 1;
+  },
+);
 function onCatalogPageChange(info: { current: number; pageSize: number }): void {
   catalogPagination.current = info.current;
   catalogPagination.pageSize = info.pageSize;
@@ -713,8 +736,7 @@ async function fetchMeta() {
     const res = await ctforgeModCmd(currentAgent.value, drawerName.value, 'meta');
     if (myToken !== metaToken) return; // 已切模块/重开抽屉/切主机：丢弃过期响应
     const m = (res as { code?: number; meta?: ModuleMeta })?.meta;
-    meta.value =
-      m && typeof m === 'object' && Array.isArray((m as ModuleMeta).cmds) ? (m as ModuleMeta) : null;
+    meta.value = m && typeof m === 'object' && Array.isArray((m as ModuleMeta).cmds) ? (m as ModuleMeta) : null;
   } catch {
     if (myToken !== metaToken) return; // 过期失败同样丢弃，不得清掉新目标的 meta
     meta.value = null;
@@ -869,9 +891,7 @@ async function refreshModules() {
 
     const lsmodMap = new Map<string, Record<string, unknown>>();
     const descOf = (name: string, raw?: string): string | undefined =>
-      raw && String(raw).trim() && String(raw) !== 'unknown'
-        ? String(raw)
-        : MODULE_DESC[name];
+      raw && String(raw).trim() && String(raw) !== 'unknown' ? String(raw) : MODULE_DESC[name];
     const toList = (res: unknown): Record<string, unknown>[] => {
       if (Array.isArray(res)) return res as Record<string, unknown>[];
       if (res && typeof res === 'object') {
@@ -1056,12 +1076,7 @@ function onTabChange(v: string | number) {
 // ---------- ctforged 业务错误识别 ----------
 // 服务端信封解包后的原始 payload：ctforged 错误形如 {"code":-1,"msg":"..."}
 function isCtfError(res: unknown): res is { code: number; msg?: string } {
-  return (
-    !!res &&
-    typeof res === 'object' &&
-    !Array.isArray(res) &&
-    (res as Record<string, unknown>).code === -1
-  );
+  return !!res && typeof res === 'object' && !Array.isArray(res) && (res as Record<string, unknown>).code === -1;
 }
 
 function ctfErrMsg(res: unknown, fallback: string): string {
@@ -1071,12 +1086,7 @@ function ctfErrMsg(res: unknown, fallback: string): string {
 
 // 老 agent 白名单拒绝返回 {error:"..."}（HTTP 200 信封正常，settled 不 reject）
 function errObjMsg(res: unknown): string | null {
-  if (
-    res &&
-    typeof res === 'object' &&
-    !Array.isArray(res) &&
-    'error' in (res as Record<string, unknown>)
-  ) {
+  if (res && typeof res === 'object' && !Array.isArray(res) && 'error' in (res as Record<string, unknown>)) {
     return String((res as Record<string, unknown>).error || '未知错误');
   }
   return null;
@@ -1194,7 +1204,7 @@ async function refreshDump() {
       dumpData.value = null;
       dumpError.value = `${drawerName.value} 无结构化状态（${ctfErrMsg(
         res,
-        '不支持 dump'
+        '不支持 dump',
       )}）；可在「配置」页下发子命令，或查看「事件」页`;
     } else if (errObjMsg(res)) {
       dumpData.value = null;
@@ -1203,9 +1213,7 @@ async function refreshDump() {
       const { code: _c, msg: _m, ...rest } = (res || {}) as Record<string, unknown>;
       const hasContent = Object.keys(rest).length > 0;
       dumpData.value = hasContent ? rest : null;
-      dumpError.value = hasContent
-        ? ''
-        : '此模块 dump 无结构化内容（审计型模块可查看「事件」页实时流）';
+      dumpError.value = hasContent ? '' : '此模块 dump 无结构化内容（审计型模块可查看「事件」页实时流）';
     }
     dumpRaw.value = JSON.stringify(res, null, 2);
   } catch (e: unknown) {
@@ -1240,9 +1248,7 @@ async function refreshDrawerLogs() {
       }
       drawerLogRows.value = rows;
     } else {
-      drawerLogRows.value = [
-        { text: `读取失败: ${res?.stderr || 'exit ' + res?.exit_code}`, level: 'ERROR' },
-      ];
+      drawerLogRows.value = [{ text: `读取失败: ${res?.stderr || 'exit ' + res?.exit_code}`, level: 'ERROR' }];
     }
   } catch (e: unknown) {
     if (myToken !== drawerLogToken) return;
