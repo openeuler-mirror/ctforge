@@ -14,7 +14,7 @@
         <template v-if="audit">
           <!-- 检查结果 -->
           <h3 class="sec-title">合规检查</h3>
-          <t-row :gutter="12" style="margin-bottom: 20px">
+          <t-row :gutter="12" class="sec-grid" style="margin-bottom: 20px">
             <t-col :span="8" v-for="(c, i) in audit.checks" :key="i">
               <t-card :bordered="false" class="check-card" :class="`check-${c.status}`">
                 <div class="check-head">
@@ -29,7 +29,7 @@
           </t-row>
 
           <!-- 防火墙 & SSH -->
-          <t-row :gutter="16" style="margin-bottom: 20px">
+          <t-row :gutter="16" class="sec-grid" style="margin-bottom: 20px">
             <t-col :span="6">
               <t-card title="防火墙" :bordered="false">
                 <div class="kv">
@@ -46,7 +46,9 @@
             </t-col>
             <t-col :span="6">
               <t-card title="SSH 配置" :bordered="false">
-                <div class="kv"><span>端口</span><span class="val">{{ audit.ssh.port }}</span></div>
+                <div class="kv">
+                  <span>端口</span><span class="val">{{ audit.ssh.port }}</span>
+                </div>
                 <div class="kv">
                   <span>root 登录</span>
                   <t-tag :theme="audit.ssh.permit_root_login ? 'danger' : 'success'" variant="light" size="small">
@@ -152,9 +154,15 @@ watch(
   margin-bottom: 12px;
   height: 100%;
 }
-.check-pass { border-left: 3px solid #2ba471; }
-.check-warn { border-left: 3px solid #ed7b2f; }
-.check-fail { border-left: 3px solid #e34d59; }
+.check-pass {
+  border-left: 3px solid #2ba471;
+}
+.check-warn {
+  border-left: 3px solid #ed7b2f;
+}
+.check-fail {
+  border-left: 3px solid #e34d59;
+}
 .check-head {
   display: flex;
   align-items: center;
@@ -166,9 +174,15 @@ watch(
   flex: 1;
   font-size: 13px;
 }
-.icon-pass { color: #2ba471; }
-.icon-warn { color: #ed7b2f; }
-.icon-fail { color: #e34d59; }
+.icon-pass {
+  color: #2ba471;
+}
+.icon-warn {
+  color: #ed7b2f;
+}
+.icon-fail {
+  color: #e34d59;
+}
 .check-detail {
   font-size: 12px;
   color: var(--td-text-color-secondary);
@@ -189,7 +203,23 @@ watch(
   color: var(--td-text-color-secondary);
   border-bottom: 1px dashed var(--td-component-stroke);
 }
-.kv:last-child { border-bottom: none; }
-.val { color: var(--td-text-color-primary); font-weight: 500; }
-.mono { font-family: monospace; font-size: 12px; }
+.kv:last-child {
+  border-bottom: none;
+}
+.val {
+  color: var(--td-text-color-primary);
+  font-weight: 500;
+}
+.mono {
+  font-family: monospace;
+  font-size: 12px;
+}
+
+/* 手机端：检查结果三列与防火墙/SSH 双列栅格改满宽顺排 */
+@media (max-width: 639px) {
+  .sec-grid :deep(.t-col) {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+  }
+}
 </style>
