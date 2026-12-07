@@ -6,7 +6,7 @@
           <!-- 独立页可切换主机；嵌入详情页时主机已绑定，标题由功能视图头提供 -->
           <template v-if="!props.agentId">
             <span>主机加固</span>
-            <HostSelect v-model="currentAgent" width="360px" @change="onHostChange" />
+            <HostSelect v-model="currentAgent" width="min(360px, 100%)" @change="onHostChange" />
           </template>
         </t-space>
       </template>
@@ -15,13 +15,9 @@
           <t-button theme="default" variant="outline" :disabled="!currentAgent" :loading="checking" @click="checkAll">
             检查全部
           </t-button>
-          <t-button
-            v-if="canOperate"
-            theme="primary"
-            :disabled="!currentAgent"
-            :loading="hardening"
-            @click="hardenAll"
-          >一键加固</t-button>
+          <t-button v-if="canOperate" theme="primary" :disabled="!currentAgent" :loading="hardening" @click="hardenAll"
+            >一键加固</t-button
+          >
         </t-space>
       </template>
 
@@ -31,47 +27,48 @@
       </t-tabs>
 
       <template v-if="tab === 'hardening'">
-      <t-alert theme="info" style="margin-bottom: 16px">
-        <template #icon><t-icon name="info-circle" /></template>
-        对目标主机执行基线加固：内核参数（sysctl 持久化）、SSH 服务、关键文件权限与会话超时。
-        「检查」只执行只读命令并比对期望值，不改动主机；「加固」执行写入命令（SSH 项写入
-        /etc/ssh/sshd_config.d/ 后 reload，不中断现有会话）。
-      </t-alert>
+        <t-alert theme="info" style="margin-bottom: 16px">
+          <template #icon><t-icon name="info-circle" /></template>
+          对目标主机执行基线加固：内核参数（sysctl 持久化）、SSH 服务、关键文件权限与会话超时。
+          「检查」只执行只读命令并比对期望值，不改动主机；「加固」执行写入命令（SSH 项写入 /etc/ssh/sshd_config.d/ 后
+          reload，不中断现有会话）。
+        </t-alert>
 
-      <t-table
-        :data="items"
-        :columns="columns"
-        :loading="checking"
-        row-key="key"
-        hover
-        :pagination="{ defaultCurrent: 1, defaultPageSize: 20, total: items.length, showJumper: true }"
-      >
-        <template #status="{ row }">
-          <t-tag v-if="row.state === 'pass'" theme="success" variant="light">已加固</t-tag>
-          <t-tag v-else-if="row.state === 'fail'" theme="warning" variant="light">未加固</t-tag>
-          <t-tag v-else-if="row.state === 'error'" theme="danger" variant="light">检查失败</t-tag>
-          <t-tag v-else theme="default" variant="light">未检查</t-tag>
-        </template>
-        <template #detail="{ row }">
-          <t-tooltip v-if="row.detail" :content="row.detail">
-            <span class="detail-cell">{{ row.detail }}</span>
-          </t-tooltip>
-          <span v-else>-</span>
-        </template>
-        <template #op="{ row }">
-          <t-link
-            v-if="canOperate && row.state !== 'pass'"
-            theme="primary"
-            hover="color"
-            :disabled="hardening || !currentAgent"
-            @click="hardenOne(row)"
-          >加固</t-link>
-          <span v-else>-</span>
-        </template>
-        <template #empty>
-          <t-empty description="加固项清单加载中" />
-        </template>
-      </t-table>
+        <t-table
+          :data="items"
+          :columns="columns"
+          :loading="checking"
+          row-key="key"
+          hover
+          :pagination="{ defaultCurrent: 1, defaultPageSize: 20, total: items.length, showJumper: true }"
+        >
+          <template #status="{ row }">
+            <t-tag v-if="row.state === 'pass'" theme="success" variant="light">已加固</t-tag>
+            <t-tag v-else-if="row.state === 'fail'" theme="warning" variant="light">未加固</t-tag>
+            <t-tag v-else-if="row.state === 'error'" theme="danger" variant="light">检查失败</t-tag>
+            <t-tag v-else theme="default" variant="light">未检查</t-tag>
+          </template>
+          <template #detail="{ row }">
+            <t-tooltip v-if="row.detail" :content="row.detail">
+              <span class="detail-cell">{{ row.detail }}</span>
+            </t-tooltip>
+            <span v-else>-</span>
+          </template>
+          <template #op="{ row }">
+            <t-link
+              v-if="canOperate && row.state !== 'pass'"
+              theme="primary"
+              hover="color"
+              :disabled="hardening || !currentAgent"
+              @click="hardenOne(row)"
+              >加固</t-link
+            >
+            <span v-else>-</span>
+          </template>
+          <template #empty>
+            <t-empty description="加固项清单加载中" />
+          </template>
+        </t-table>
       </template>
 
       <ScanPanel v-else :agent-id="currentAgent" />
@@ -89,7 +86,6 @@ import { hasPerm } from '@/utils/auth';
 import { PLAYBOOK, type HardItem } from './playbook';
 import HostSelect from './HostSelect.vue';
 import ScanPanel from './ScanPanel.vue';
-
 
 const items = ref<HardItem[]>(PLAYBOOK.map((p) => ({ ...p, state: 'none', detail: '' })));
 // 嵌入主机详情功能视图时由 agentId 指定目标主机（优先于手动选择）
@@ -191,7 +187,6 @@ async function hardenAll(): Promise<void> {
     hardening.value = false;
   }
 }
-
 </script>
 
 <style scoped>
