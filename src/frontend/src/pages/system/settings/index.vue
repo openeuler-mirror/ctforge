@@ -1,6 +1,6 @@
 <template>
   <div>
-    <t-row :gutter="16">
+    <t-row :gutter="16" class="responsive-grid">
       <!-- 系统信息 -->
       <t-col :span="8">
         <t-card title="服务端信息" :bordered="false">
@@ -11,7 +11,9 @@
             <t-descriptions-item label="主机数">{{ info.total ?? 0 }}</t-descriptions-item>
             <t-descriptions-item label="在线 / 离线">
               <t-tag theme="success" variant="light" size="small">{{ info.online ?? 0 }}</t-tag>
-              <t-tag theme="default" variant="light" size="small" style="margin-left: 6px">{{ info.offline ?? 0 }}</t-tag>
+              <t-tag theme="default" variant="light" size="small" style="margin-left: 6px">{{
+                info.offline ?? 0
+              }}</t-tag>
             </t-descriptions-item>
             <t-descriptions-item label="待批准">
               <t-tag v-if="info.pending" theme="warning" variant="light" size="small">{{ info.pending }}</t-tag>
@@ -53,8 +55,8 @@
             </t-form-item>
           </t-form>
           <t-alert theme="info" style="margin-top: 8px; font-size: 12px">
-            支持任何 OpenAI 兼容接口（OpenAI / DeepSeek / 通义千问 / Ollama / vLLM）。
-            配置后主机总览页会出现「AI 分析」按钮。
+            支持任何 OpenAI 兼容接口（OpenAI / DeepSeek / 通义千问 / Ollama / vLLM）。 配置后主机总览页会出现「AI
+            分析」按钮。
           </t-alert>
         </t-card>
       </t-col>
@@ -73,9 +75,7 @@
             <t-descriptions-item label="支持系统">
               Fedora / RHEL / CentOS / Debian / Ubuntu / openSUSE / OpenWrt / Alpine
             </t-descriptions-item>
-            <t-descriptions-item label="安装方式">
-              完全静态单文件，零依赖
-            </t-descriptions-item>
+            <t-descriptions-item label="安装方式"> 完全静态单文件，零依赖 </t-descriptions-item>
           </t-descriptions>
         </t-card>
       </t-col>
@@ -91,18 +91,16 @@
           <t-tag v-else theme="default" variant="light" size="small">未启用</t-tag>
         </t-space>
       </template>
-      <t-row :gutter="16">
+      <t-row :gutter="16" class="responsive-grid">
         <t-col :span="10">
           <t-descriptions :column="1" size="small">
             <t-descriptions-item label="连接方式">
               <code class="mono">ssh -p 2222 {{ currentUser }}@{{ serverHost }}</code>
               <t-button theme="primary" size="small" variant="text" @click="copySSHCmd">复制</t-button>
             </t-descriptions-item>
-            <t-descriptions-item label="认证方式">
-              账户密码 或 专属公钥（下方配置）
-            </t-descriptions-item>
+            <t-descriptions-item label="认证方式"> 账户密码 或 专属公钥（下方配置） </t-descriptions-item>
             <t-descriptions-item label="主机密钥指纹">
-              <code class="mono" style="font-size:11px">{{ sshHostKeyFingerprint || '-' }}</code>
+              <code class="mono" style="font-size: 11px">{{ sshHostKeyFingerprint || '-' }}</code>
             </t-descriptions-item>
           </t-descriptions>
           <t-alert theme="info" style="margin-top: 8px; font-size: 12px">
@@ -127,9 +125,9 @@
               <t-tag theme="primary" variant="light" size="small">{{ sshKeysCount }} 个</t-tag>
             </t-form-item>
           </t-form>
-          <div style="font-size:12px;color:var(--td-text-color-secondary);margin-top:4px">
-            生成密钥对：<code class="mono">ssh-keygen -t ed25519 -f ~/.ssh/ctforge</code>，
-            把 <code class="mono">~/.ssh/ctforge.pub</code> 内容粘贴到上方。
+          <div style="font-size: 12px; color: var(--td-text-color-secondary); margin-top: 4px">
+            生成密钥对：<code class="mono">ssh-keygen -t ed25519 -f ~/.ssh/ctforge</code>， 把
+            <code class="mono">~/.ssh/ctforge.pub</code> 内容粘贴到上方。
           </div>
         </t-col>
       </t-row>
@@ -137,7 +135,7 @@
 
     <!-- 快捷入口 -->
     <t-card title="管理入口" :bordered="false" style="margin-top: 16px">
-      <t-row :gutter="12">
+      <t-row :gutter="12" class="responsive-grid">
         <t-col :span="3" v-for="m in menus" :key="m.path">
           <t-card :bordered="false" class="entry-card" hover @click="$router.push(m.path)">
             <t-icon :name="m.icon" size="24px" class="entry-icon" />
@@ -226,7 +224,9 @@ async function fetchAll() {
     }
     const srv = await fetch('/api/approvals', {
       headers: { Authorization: 'Bearer ' + (window.localStorage.getItem(AUTH_LS) || '') },
-    }).then((r) => r.json()).catch(() => null);
+    })
+      .then((r) => r.json())
+      .catch(() => null);
     if (srv?.data?.server_id) info.value.server_id = srv.data.server_id;
     // 加载 SSH 公钥配置
     loadSSHKeys();
@@ -261,13 +261,18 @@ async function loadSSHKeys() {
     sshKeysText.value = keys.join('\n');
     sshKeysCount.value = keys.length;
     sshEnabled.value = true; // 服务已启动（能访问 API 即启用）
-  } catch { sshEnabled.value = false; }
+  } catch {
+    sshEnabled.value = false;
+  }
 }
 
 async function saveSSHKeys() {
   sshKeysSaving.value = true;
   try {
-    const keys = sshKeysText.value.split('\n').map((l) => l.trim()).filter(Boolean);
+    const keys = sshKeysText.value
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
     const r = await fetch('/api/me/ssh-keys', {
       method: 'PUT',
       headers: {
@@ -304,8 +309,15 @@ onMounted(fetchAll);
 </script>
 
 <style scoped>
-.mono { font-family: Menlo, Monaco, monospace; font-size: 12px; }
-.link { color: var(--td-brand-color); font-size: 12px; word-break: break-all; }
+.mono {
+  font-family: Menlo, Monaco, monospace;
+  font-size: 12px;
+}
+.link {
+  color: var(--td-brand-color);
+  font-size: 12px;
+  word-break: break-all;
+}
 .cmd-box {
   display: flex;
   align-items: center;
@@ -330,7 +342,25 @@ onMounted(fetchAll);
   border-color: var(--td-brand-color);
   transform: translateY(-2px);
 }
-.entry-icon { color: var(--td-brand-color); }
-.entry-title { font-size: 14px; font-weight: 600; margin-top: 8px; }
-.entry-desc { font-size: 12px; color: var(--td-text-color-secondary); margin-top: 4px; }
+.entry-icon {
+  color: var(--td-brand-color);
+}
+.entry-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-top: 8px;
+}
+.entry-desc {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  margin-top: 4px;
+}
+
+/* 手机端：固定栅格列全部降为满宽顺排（信息三列/网关双列/入口八列） */
+@media (max-width: 639px) {
+  .responsive-grid :deep(.t-col) {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+  }
+}
 </style>
