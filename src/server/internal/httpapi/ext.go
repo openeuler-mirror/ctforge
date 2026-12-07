@@ -372,6 +372,13 @@ func (s *Server) handlePortForwards(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, 40003, "服务端监听端口需 >= 1024")
 			return
 		}
+		// 机器范围绑定：入口的空目标 hasPerm 是列表级粗门（任意 scope
+		// 有授权即过），建转发必须对目标主机精确校验——否则仅被授权
+		// h1 的用户可打通 h2 的网络服务
+		if !s.hasPerm(sess.Username, perms.PermPortForward, f.AgentID) {
+			fail(w, http.StatusForbidden, 40301, "无该主机的端口转发权限")
+			return
+		}
 		f.CreatedBy = sess.Username
 		if err := s.pf.Create(&f); err != nil {
 			fail(w, http.StatusBadGateway, 50211, err.Error())
@@ -397,6 +404,20 @@ func (s *Server) handlePortForwardByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/portforwards/"), "/")
+	// 解析转发归属主机后按机器范围校验（与 create 同口径）：入口的
+	// 空目标检查会让任何持权用户删掉他人在别的主机上的转发。
+	// 转发不存在时跳过（保持原有的 not found 应答）
+	target := ""
+	for _, fw := range s.pf.List() {
+		if fw.ID == id {
+			target = fw.AgentID
+			break
+		}
+	}
+	if target != "" && !s.hasPerm(sess.Username, perms.PermPortForward, target) {
+		fail(w, http.StatusForbidden, 40301, "无该主机的端口转发权限")
+		return
+	}
 	if err := s.pf.Close(id); err != nil {
 		fail(w, http.StatusBadRequest, 40004, err.Error())
 		return
