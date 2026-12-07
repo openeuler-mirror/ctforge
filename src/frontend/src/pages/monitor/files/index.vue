@@ -854,13 +854,16 @@ async function doRename() {
 }
 
 function onDelete(row: FileEntry) {
+  /* 动作锚定打开对话框时的主机：本页顶部可切换主机，删除不可恢复，
+   * 确认前切换主机也不把删除发到当前选中的另一台主机上 */
+  const aid = currentAgent.value;
   const dlg = DialogPlugin.confirm({
     header: '确认删除',
     body: `确定删除 ${row.path} 吗？`,
     theme: 'danger',
     onConfirm: async () => {
       try {
-        await fileAction(currentAgent.value, 'delete', row.path);
+        await fileAction(aid, 'delete', row.path);
         MessagePlugin.success('已删除');
         refresh();
       } catch (e: any) {

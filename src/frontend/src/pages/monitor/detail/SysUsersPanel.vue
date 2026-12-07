@@ -109,13 +109,16 @@ async function doChgPwd() {
 
 function onToggleLock(row: SysUser) {
   const target = !row.locked;
+  /* 动作锚定打开对话框时的主机：锁错主机的系统账户会把另一台机器
+   * 的用户锁在门外 */
+  const aid = props.agentId;
   const dlg = DialogPlugin.confirm({
     header: target ? '锁定账户' : '解锁账户',
     body: `确定${target ? '锁定' : '解锁'} ${row.username} 吗？${target ? '该用户将无法登录系统。' : ''}`,
     theme: target ? ('warning' as const) : undefined,
     onConfirm: async () => {
       try {
-        await lockSysUser(props.agentId, row.username, target);
+        await lockSysUser(aid, row.username, target);
         MessagePlugin.success('操作成功');
         fetchUsers();
       } catch (e: any) {

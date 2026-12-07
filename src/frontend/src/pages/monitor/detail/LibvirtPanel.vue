@@ -239,6 +239,9 @@ async function fetchList(): Promise<void> {
  */
 function doAction(row: LibvirtDomain, action: LibvirtAction, forceful: boolean): void {
   const label = actionLabel[action];
+  /* 动作锚定打开对话框时的主机：强制断电类操作有数据风险，确认前
+   * 切换主机也不把电源命令发到当前选中的另一台主机上 */
+  const aid = props.agentId;
   const dlg = DialogPlugin.confirm({
     header: `${label}虚机`,
     body: forceful
@@ -248,7 +251,7 @@ function doAction(row: LibvirtDomain, action: LibvirtAction, forceful: boolean):
     onConfirm: async () => {
       pending.value = `${row.name}:${action}`;
       try {
-        const res = await libvirtAction(props.agentId, row.name, action);
+        const res = await libvirtAction(aid, row.name, action);
         if (res.ok) {
           MessagePlugin.success(`${label}指令已下发`);
         } else {
