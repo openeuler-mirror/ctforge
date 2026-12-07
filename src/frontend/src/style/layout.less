@@ -40,6 +40,54 @@
   }
 }
 
+/* ≤991px（侧栏自动折叠为图标栏的同一断点）：解除 760px 内容下限，
+ * 否则平板/手机上整个内容区被迫横向滚动 */
+@media (max-width: 991px) {
+  .t-layout.t-layout--with-sider {
+    > .t-layout {
+      min-width: 0;
+    }
+  }
+}
+
+/* 手机端全局适配（≤639px）：
+ * - 内容与卡片留白收缩，表格卡片占满视口
+ * - 宽表格改为容器内横向滑动，不撑破页面
+ * - 卡片头标题与操作区换行，不再相互挤压
+ * - 弹窗/抽屉收进视口（多数弹窗带 480px 固定宽）
+ * - 分页器换行 */
+@media (max-width: 639px) {
+  .@{starter-prefix}-content-layout {
+    padding: 16px;
+  }
+
+  .t-card__header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 16px 12px 0;
+  }
+
+  .t-card__body {
+    padding: 12px;
+  }
+
+  .t-table__content {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .t-pagination {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .t-dialog,
+  .t-drawer {
+    width: calc(100vw - 32px) !important;
+    max-width: calc(100vw - 32px) !important;
+  }
+}
+
 .t-menu--dark .t-menu__operations .t-icon {
   color: rgb(255 255 255 / 55%);
 
@@ -56,6 +104,8 @@
   // 布局元素调整
   &-wrapper {
     height: 100vh;
+    /* 手机浏览器地址栏收放时 100vh 跳变，dvh 稳定（不支持的浏览器回退上一行） */
+    height: 100dvh;
     display: flex;
     flex-direction: column;
   }
@@ -77,6 +127,7 @@
 
   &-layout {
     height: calc(100vh - var(--td-comp-size-xxxl));
+    height: calc(100dvh - var(--td-comp-size-xxxl));
     overflow-y: scroll;
 
     &-tabs-nav {
