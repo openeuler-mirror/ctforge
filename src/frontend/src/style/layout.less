@@ -67,6 +67,18 @@
     padding: 16px 12px 0;
   }
 
+  /* 换行独占一行后仍靠右（默认 float 在 flex 上下文不生效） */
+  .t-card__actions {
+    margin-left: auto;
+  }
+
+  /* 卡片头操作区多为 t-space（默认不换行）：窄屏放行换行 */
+  .t-card__actions .t-space,
+  .t-card__header .t-space {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
   .t-card__body {
     padding: 12px;
   }
