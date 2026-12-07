@@ -34,7 +34,7 @@
         <br>此操作不可恢复！
       </t-alert>
       <t-button
-        v-if="canUpgrade"
+        v-if="canUninstall"
         theme="danger"
         :loading="uninstalling"
         :disabled="!meta?.online"
@@ -61,20 +61,28 @@ const props = defineProps<{ agentId: string; meta: Agent | null }>();
 const emit = defineEmits<{ (e: 'refresh'): void }>();
 
 const router = useRouter();
+/* 升级与卸载是两个独立权限点（perms.PermUpgrade/PermUninstall），
+ * 服务端各自校验，前端按钮也须各按各的权限显隐——此前卸载按钮借用
+ * 升级权限门控：有升级权无卸载权者见按钮点了 403，有卸载权无升级
+ * 权者反而看不到自己有权操作的入口 */
 const canUpgrade = hasPerm('agent.upgrade');
+const canUninstall = hasPerm('agent.uninstall');
 const upgrading = ref(false);
 const uninstalling = ref(false);
 
 /** 远程升级：拉取最新版本 agent 并替换重启 */
 async function onUpgrade() {
+  /* 动作锚定打开对话框时的主机：确认前切换主机，也不把升级命令
+   * 下到当前选中的另一台主机上 */
+  const aid = props.agentId;
   const dlg = DialogPlugin.confirm({
-    header: `远程升级 · ${props.meta?.hostname || props.agentId}`,
+    header: `远程升级 · ${props.meta?.hostname || aid}`,
     body: '将从服务端拉取最新版本的 agent 并替换，升级后客户端会自动重启。确认继续？',
     onConfirm: async () => {
       dlg.destroy();
       upgrading.value = true;
       try {
-        await http.post(`/agents/${props.agentId}/upgrade`, {});
+        await http.post(`/agents/${aid}/upgrade`, {});
         MessagePlugin.success('升级命令已下发');
         emit('refresh');
       } catch (e: any) {
@@ -88,8 +96,11 @@ async function onUpgrade() {
 
 /** 远程卸载：删列表 + 清客户端文件，不可恢复 */
 async function onUninstall() {
+  /* 卸载不可恢复：动作锚定打开对话框时的主机，确认前切换主机也
+   * 不会把另一台主机卸载掉 */
+  const aid = props.agentId;
   const dlg = DialogPlugin.confirm({
-    header: `远程卸载 · ${props.meta?.hostname || props.agentId}`,
+    header: `远程卸载 · ${props.meta?.hostname || aid}`,
     body: '此操作将删除该主机并清除客户端上全部 agent 文件，不可恢复！确认继续？',
     theme: 'danger',
     confirmBtn: { content: '确认卸载', theme: 'danger' },
@@ -97,7 +108,7 @@ async function onUninstall() {
       dlg.destroy();
       uninstalling.value = true;
       try {
-        await http.post(`/agents/${props.agentId}/remote-uninstall`, {});
+        await http.post(`/agents/${aid}/remote-uninstall`, {});
         MessagePlugin.success('卸载命令已下发，客户端将被清除');
         // 主机即将被删除，稍后跳回主机列表
         setTimeout(() => router.push('/monitor/agents'), 2000);

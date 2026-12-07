@@ -79,17 +79,28 @@ function humanDur(sec?: number): string {
 
 async function fetchLog() {
   if (!props.agentId) return;
+  /* 目标捕获：响应落地前主机可能已切换，迟到的旧主机响应整份丢弃 */
+  const aid = props.agentId;
   loading.value = true;
   try {
-    const res = await getRebootLog(props.agentId);
+    const res = await getRebootLog(aid);
+    if (aid !== props.agentId) return;
     boots.value = res.boots || [];
     current.value = res.current || null;
+  } catch {
+    /* 拉取失败保留现有展示，由下一次显式刷新重试 */
   } finally {
-    loading.value = false;
+    /* 旧主机的收尾不得清掉新主机的加载态 */
+    if (aid === props.agentId) loading.value = false;
   }
 }
 
-watch(() => props.agentId, () => fetchLog());
+watch(() => props.agentId, () => {
+  /* 切换即清空：旧主机开机状态与重启历史不滞留 */
+  boots.value = [];
+  current.value = null;
+  fetchLog();
+});
 onMounted(() => fetchLog());
 </script>
 

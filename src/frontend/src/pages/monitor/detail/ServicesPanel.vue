@@ -73,17 +73,25 @@ function subTheme(sub: string) {
 
 async function fetchServices() {
   if (!props.agentId) return;
+  /* 目标捕获：响应落地前主机可能已切换，迟到的旧主机响应整份丢弃 */
+  const aid = props.agentId;
   loading.value = true;
   try {
-    services.value = await listServices(props.agentId, filter.value);
+    const res = await listServices(aid, filter.value);
+    if (aid !== props.agentId) return;
+    services.value = res;
   } catch (e: any) {
+    if (aid !== props.agentId) return; // 迟到的失败同样丢弃，不打扰新主机
     MessagePlugin.error(e.message || '查询失败');
   } finally {
-    loading.value = false;
+    /* 旧主机的收尾不得清掉新主机的加载态 */
+    if (aid === props.agentId) loading.value = false;
   }
 }
 
 function onAction(row: ServiceEntry, action: string) {
+  /* 动作锚定点击时的主机：确认前切换主机也不把启停命令下到别的主机上 */
+  const aid = props.agentId;
   const actionText = { start: '启动', stop: '停止', restart: '重启' }[action] || action;
   const dlg = DialogPlugin.confirm({
     header: `${actionText}服务`,
@@ -91,7 +99,7 @@ function onAction(row: ServiceEntry, action: string) {
     theme: action === 'stop' ? ('warning' as const) : undefined,
     onConfirm: async () => {
       try {
-        await serviceAction(props.agentId, row.name, action);
+        await serviceAction(aid, row.name, action);
         MessagePlugin.success(`${actionText}成功`);
         fetchServices();
       } catch (e: any) {
