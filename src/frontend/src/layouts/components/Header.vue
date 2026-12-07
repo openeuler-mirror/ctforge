@@ -39,7 +39,7 @@
               <template #icon>
                 <t-icon class="header-user-avatar" name="user-circle" />
               </template>
-              <div class="header-user-account">{{ user.userInfo.name }}</div>
+              <div class="header-user-account">{{ authAccount?.username || user.userInfo.name }}</div>
               <template #suffix><chevron-down-icon /></template>
             </t-button>
           </t-dropdown>
@@ -74,7 +74,7 @@
           <div class="ndu-line">
             <t-icon name="user-circle" class="ndu-avatar" />
             <div class="ndu-meta">
-              <div class="ndu-name">{{ user.userInfo.name }}</div>
+              <div class="ndu-name">{{ authAccount?.username || '未登录' }}</div>
               <t-tag class="ndu-role" size="small" variant="light" theme="primary">{{ roleText }}</t-tag>
             </div>
           </div>
@@ -239,9 +239,11 @@ function goHomeFromDrawer() {
   router.push('/monitor/dashboard');
 }
 
-/* 抽屉用户卡：角色徽标文案（与账户页 roleText 同款映射） */
+/* 抽屉用户卡：登录名/角色取本地凭据（user store 的 userInfo 是脚手架
+ * mock，从未被真实数据填充——header 用户名同样依赖它，一并修正） */
+const authAccount = computed(() => loadAuth());
 const roleText = computed(() => {
-  const r = loadAuth()?.role || 'viewer';
+  const r = authAccount.value?.role || 'viewer';
   return { admin: '管理员', operator: '运维', viewer: '只读' }[r] || r;
 });
 
