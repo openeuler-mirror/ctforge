@@ -49,25 +49,47 @@
 
     <!-- 手机端导航抽屉：隐藏侧栏后的菜单入口（与侧栏同款 MenuContent）。
      * 品牌头与侧栏 logo 同源；分组展开受控——打开时自动展开当前页
-     * 所在分组（与侧栏 autoCollapsed 语义对齐），点品牌回首页 -->
-    <t-drawer v-model:visible="showNavDrawer" placement="left" size="240px" :footer="false">
+     * 所在分组；底部用户卡承载修改密码/退出登录（移动端一步直达，
+     * 不必去 header 头像下拉里找）；菜单行高 44px 触屏最小触达目标 -->
+    <t-drawer v-model:visible="showNavDrawer" placement="left" size="260px" :footer="false">
       <template #header>
         <div class="nav-drawer-brand" @click="goHomeFromDrawer">
           <img class="nav-drawer-logo" :src="logoUrl" alt="CTForge" />
           <span class="nav-drawer-name">CTForge</span>
         </div>
       </template>
-      <t-menu
-        :value="active"
-        :expanded="navExpanded"
-        theme="light"
-        style="height: calc(100% - 36px)"
-        @change="showNavDrawer = false"
-        @expand="onNavExpand"
-        @click.capture="onDrawerMenuClick"
-      >
-        <menu-content :nav-data="menu" />
-      </t-menu>
+      <div class="nav-drawer-body">
+        <t-menu
+          class="nav-drawer-menu"
+          :value="active"
+          :expanded="navExpanded"
+          theme="light"
+          @change="showNavDrawer = false"
+          @expand="onNavExpand"
+          @click.capture="onDrawerMenuClick"
+        >
+          <menu-content :nav-data="menu" />
+        </t-menu>
+        <div class="nav-drawer-user">
+          <div class="ndu-line">
+            <t-icon name="user-circle" class="ndu-avatar" />
+            <div class="ndu-meta">
+              <div class="ndu-name">{{ user.userInfo.name }}</div>
+              <t-tag class="ndu-role" size="small" variant="light" theme="primary">{{ roleText }}</t-tag>
+            </div>
+          </div>
+          <div class="ndu-actions">
+            <t-button variant="text" size="small" @click="onDrawerPwd">
+              <template #icon><t-icon name="lock-on" /></template>
+              修改密码
+            </t-button>
+            <t-button variant="text" size="small" theme="danger" @click="onDrawerLogout">
+              <template #icon><t-icon name="poweroff" /></template>
+              退出登录
+            </t-button>
+          </div>
+        </div>
+      </div>
     </t-drawer>
 
     <!-- 修改密码 -->
@@ -129,7 +151,7 @@ import { t } from '@/locales';
 import { getActive } from '@/router';
 import { useUserStore } from '@/store';
 import type { MenuRoute, ModeType } from '@/types/interface';
-import { clearAuth, getToken } from '@/utils/auth';
+import { clearAuth, getToken, loadAuth } from '@/utils/auth';
 
 import MenuContent from './MenuContent.vue';
 import Notice from './Notice.vue';
@@ -215,6 +237,24 @@ function onNavExpand(value: unknown) {
 function goHomeFromDrawer() {
   showNavDrawer.value = false;
   router.push('/monitor/dashboard');
+}
+
+/* 抽屉用户卡：角色徽标文案（与账户页 roleText 同款映射） */
+const roleText = computed(() => {
+  const r = loadAuth()?.role || 'viewer';
+  return { admin: '管理员', operator: '运维', viewer: '只读' }[r] || r;
+});
+
+/* 抽屉内修改密码：先关门再弹密码框（弹窗不被抽屉遮罩压住） */
+function onDrawerPwd() {
+  showNavDrawer.value = false;
+  showPwd.value = true;
+}
+
+/* 抽屉内退出：与 header 头像下拉同一条退出链路 */
+function onDrawerLogout() {
+  showNavDrawer.value = false;
+  handleLogout();
 }
 
 /* 兜底：点击「当前页」菜单项路由不变、t-menu change 不触发——
@@ -524,5 +564,58 @@ const handleLogout = (silent = false) => {
   width: 26px;
   height: 26px;
   flex-shrink: 0;
+}
+/* 抽屉内容：菜单滚动区（flex 撑满）+ 用户卡贴底 */
+.nav-drawer-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.nav-drawer-menu {
+  flex: 1 1 auto;
+  overflow-y: auto;
+
+  /* 触屏可点性：行高抬到 44px 最小触达目标（TDesign flex 对齐，只改高度） */
+  .t-menu__item,
+  .t-submenu .t-submenu__title {
+    height: 44px;
+  }
+}
+/* 底部用户卡：当前登录人 + 修改密码/退出登录一步直达 */
+.nav-drawer-user {
+  flex: none;
+  border-top: 1px solid var(--td-component-stroke);
+  padding: 12px 16px 10px;
+}
+.ndu-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ndu-avatar {
+  font-size: 34px;
+  color: var(--td-brand-color);
+  flex-shrink: 0;
+}
+.ndu-meta {
+  min-width: 0;
+}
+.ndu-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+  line-height: 1.3;
+}
+.ndu-role {
+  margin-top: 2px;
+}
+.ndu-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+
+  .t-button {
+    flex: 1;
+  }
 }
 </style>
