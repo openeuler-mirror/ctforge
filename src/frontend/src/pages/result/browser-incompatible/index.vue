@@ -54,7 +54,7 @@ const router = useRouter();
   align-items: center;
   justify-content: space-between;
   padding: var(--td-comp-paddingTB-xl) var(--td-comp-paddingLR-xxl);
-  width: 640px;
+  width: min(640px, 100%);
   background: var(--td-bg-color-container);
   box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
   border-radius: var(--td-radius-medium);
