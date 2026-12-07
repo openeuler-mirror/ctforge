@@ -9,9 +9,7 @@
 
     <!-- 时序库不可用降级提示 -->
     <t-alert v-if="tsdbDown" theme="warning" style="margin-bottom: 12px">
-      <template #message>
-        时序库未启用或不可达，已回退为 4 分钟内存环形数据——仅 CPU/内存可用
-      </template>
+      <template #message> 时序库未启用或不可达，已回退为 4 分钟内存环形数据——仅 CPU/内存可用 </template>
     </t-alert>
 
     <!-- 实时快照：数值瓦片 + 迷你进度条 -->
@@ -32,13 +30,7 @@
     </t-card>
 
     <!-- 历史趋势：六图独立板块，全宽纵排；每板块独立时间粒度下拉（实时/预设/自定义事件区间） -->
-    <t-card
-      v-for="c in chartDefs"
-      :key="c.key"
-      :title="c.title"
-      :bordered="false"
-      class="mp-trend-card"
-    >
+    <t-card v-for="c in chartDefs" :key="c.key" :title="c.title" :bordered="false" class="mp-trend-card">
       <template #actions>
         <div class="mp-range-bar">
           <t-select
@@ -97,8 +89,17 @@ const props = defineProps<{ agentId: string; meta?: Agent | null }>();
 
 const RANGES = ['live', '1m', '3m', '5m', '10m', '1h', '6h', '12h', '24h', '7d', '30d'];
 const RANGE_LABELS: Record<string, string> = {
-  live: '实时', '1m': '1 分钟', '3m': '3 分钟', '5m': '5 分钟', '10m': '10 分钟',
-  '1h': '1 小时', '6h': '6 小时', '12h': '12 小时', '24h': '24 小时', '7d': '7 天', '30d': '30 天',
+  live: '实时',
+  '1m': '1 分钟',
+  '3m': '3 分钟',
+  '5m': '5 分钟',
+  '10m': '10 分钟',
+  '1h': '1 小时',
+  '6h': '6 小时',
+  '12h': '12 小时',
+  '24h': '24 小时',
+  '7d': '7 天',
+  '30d': '30 天',
 };
 const DEFAULT_RANGE = '3m';
 const tsdbDown = ref(false);
@@ -135,13 +136,41 @@ const tiles = computed<Tile[]>(() => {
   if (!m) return [];
   const f1 = (v: number) => v.toFixed(1);
   const out: Tile[] = [
-    { label: 'CPU', value: f1(m.cpu_percent), unit: '%', pct: m.cpu_percent, level: levelOf(m.cpu_percent), color: levelColor(levelOf(m.cpu_percent)) },
-    { label: '内存', value: f1(m.mem_percent), unit: '%', pct: m.mem_percent, level: levelOf(m.mem_percent), color: levelColor(levelOf(m.mem_percent)) },
-    { label: '磁盘', value: f1(m.disk_percent), unit: '%', pct: m.disk_percent, level: levelOf(m.disk_percent), color: levelColor(levelOf(m.disk_percent)) },
+    {
+      label: 'CPU',
+      value: f1(m.cpu_percent),
+      unit: '%',
+      pct: m.cpu_percent,
+      level: levelOf(m.cpu_percent),
+      color: levelColor(levelOf(m.cpu_percent)),
+    },
+    {
+      label: '内存',
+      value: f1(m.mem_percent),
+      unit: '%',
+      pct: m.mem_percent,
+      level: levelOf(m.mem_percent),
+      color: levelColor(levelOf(m.mem_percent)),
+    },
+    {
+      label: '磁盘',
+      value: f1(m.disk_percent),
+      unit: '%',
+      pct: m.disk_percent,
+      level: levelOf(m.disk_percent),
+      color: levelColor(levelOf(m.disk_percent)),
+    },
     { label: '负载', value: (m.load1 ?? 0).toFixed(2) },
   ];
   if ((m.swap_total_kb ?? 0) > 0)
-    out.push({ label: 'Swap', value: f1(m.swap_percent ?? 0), unit: '%', pct: m.swap_percent ?? 0, level: (m.swap_percent ?? 0) >= 80 ? 3 : 0, color: (m.swap_percent ?? 0) >= 80 ? '#D9494B' : '' });
+    out.push({
+      label: 'Swap',
+      value: f1(m.swap_percent ?? 0),
+      unit: '%',
+      pct: m.swap_percent ?? 0,
+      level: (m.swap_percent ?? 0) >= 80 ? 3 : 0,
+      color: (m.swap_percent ?? 0) >= 80 ? '#D9494B' : '',
+    });
   return out;
 });
 
@@ -185,8 +214,22 @@ const MULTI_PALETTE = ['#0594FA', '#00A870', '#E37318', '#D9494B', '#834EC2', '#
 const chartDefs: ChartDef[] = [
   { key: 'cpu', title: 'CPU 使用率', unit: '%', families: ['cpu'], colors: ['#0052D9'], yMax: 100 },
   { key: 'mem', title: '内存使用率', unit: '%', families: ['mem'], colors: ['#00A870'], yMax: 100 },
-  { key: 'net', title: '网络吞吐', unit: 'B/s', families: ['net_rx', 'net_tx'], colors: ['#0052D9', '#00A870'], bytes: true },
-  { key: 'disk_io', title: '磁盘 IO', unit: 'B/s', families: ['disk_r', 'disk_w'], colors: ['#0052D9', '#00A870'], bytes: true },
+  {
+    key: 'net',
+    title: '网络吞吐',
+    unit: 'B/s',
+    families: ['net_rx', 'net_tx'],
+    colors: ['#0052D9', '#00A870'],
+    bytes: true,
+  },
+  {
+    key: 'disk_io',
+    title: '磁盘 IO',
+    unit: 'B/s',
+    families: ['disk_r', 'disk_w'],
+    colors: ['#0052D9', '#00A870'],
+    bytes: true,
+  },
   { key: 'tcp', title: 'TCP 连接状态', unit: '个', families: ['tcp'], colors: MULTI_PALETTE },
   { key: 'temp', title: '硬件温度', unit: '°C', families: ['temp'], colors: MULTI_PALETTE },
 ];
@@ -259,7 +302,7 @@ function binToSlots(points: { t: number; v: number }[]): { t: number; v: number 
   return out;
 }
 
-/** 泛化渲染：渐变面积 + 稀疏虚线网格 + 色点 tooltip（配色与全站图表一致） */function renderChart(c: ChartDef) {
+/** 泛化渲染：渐变面积 + 稀疏虚线网格 + 色点 tooltip（配色与全站图表一致） */ function renderChart(c: ChartDef) {
   const el = chartEls[c.key];
   if (!el) return;
   let chart = charts.get(c.key);
@@ -298,7 +341,10 @@ function binToSlots(points: { t: number; v: number }[]): { t: number; v: number 
     let list = s[f] || [];
     if (tsdbDown.value) {
       list = legacySeries(c.key) || [];
-      if (!list.length) { familyIdx++; continue; }
+      if (!list.length) {
+        familyIdx++;
+        continue;
+      }
     }
     for (const one of list) {
       const name = legendName(c.key, f, one.name);
@@ -361,7 +407,7 @@ function binToSlots(points: { t: number; v: number }[]): { t: number; v: number 
           const head = `<div style="font-family:monospace;font-size:10px;opacity:.65;margin-bottom:3px">${dayjs(ps[0].data[0] as number).format(tipTimeFmt(c))}</div>`;
           const rows = ps
             .map((p: any) => {
-              const v = c.bytes ? bytesFmt(p.data[1]) : (c.yMax === 100 ? `${Number(p.data[1]).toFixed(1)}%` : p.data[1]);
+              const v = c.bytes ? bytesFmt(p.data[1]) : c.yMax === 100 ? `${Number(p.data[1]).toFixed(1)}%` : p.data[1];
               return `<div style="display:flex;align-items:center;gap:6px;margin-top:2px"><span style="width:6px;height:6px;border-radius:50%;background:${p.color}"></span><span style="flex:1">${p.seriesName}</span><span style="font-family:monospace">${v}</span></div>`;
             })
             .join('');
@@ -441,8 +487,9 @@ async function fetchAll() {
   /* 同查询去重：默认全部 3m 时仅一次请求；不同板块切到不同粒度/不同
    * 自定义窗口后按去重结果数请求。live 档全部板块同 key（一次请求），
    * 服务端从内存快照环直出，右端天然跟随服务端时钟 */
-  const uniq = [...new Set(chartDefs.map((c) => rangeReqOf(c.key).q))]
-    .map((q) => chartDefs.map((c) => rangeReqOf(c.key)).find((r) => r.q === q)!);
+  const uniq = [...new Set(chartDefs.map((c) => rangeReqOf(c.key).q))].map((q) =>
+    chartDefs.map((c) => rangeReqOf(c.key)).find((r) => r.q === q)!,
+  );
   const tPromises = uniq.map((rq) => {
     /* 慢窗口节流：live 节奏（1s 一拍）下，非 live 查询沿用 ≤4s 的新鲜
      * 缓存，避免大区间窗口（如 30d）跟着 1Hz 空转；live 本身每拍必须
@@ -550,8 +597,16 @@ function onResize() {
 /** 预设跨度（秒）：轴标格式按窗口跨度选紧凑程度用 */
 const PRESET_SPAN_SEC: Record<string, number> = {
   live: 60,
-  '1m': 60, '3m': 180, '5m': 300, '10m': 600, '1h': 3600, '6h': 21600,
-  '12h': 43200, '24h': 86400, '7d': 604800, '30d': 2592000,
+  '1m': 60,
+  '3m': 180,
+  '5m': 300,
+  '10m': 600,
+  '1h': 3600,
+  '6h': 21600,
+  '12h': 43200,
+  '24h': 86400,
+  '7d': 604800,
+  '30d': 2592000,
 };
 
 /** 板块窗口跨度（秒）：live/自定义取实际窗口，预设查表；未知返回 0 */
@@ -606,7 +661,8 @@ const { lastRefreshAt, refresh } = useAutoRefresh(fetchAll, trendIntervalSec);
 const trendRateText = computed(() => (trendIntervalSec.value === 1 ? '趋势每秒' : '趋势每 5 秒'));
 
 const lastUpdateText = computed(() =>
-  (snapAt.value || lastRefreshAt.value) ? dayjs(snapAt.value || lastRefreshAt.value).format('HH:mm:ss') : '—');
+  snapAt.value || lastRefreshAt.value ? dayjs(snapAt.value || lastRefreshAt.value).format('HH:mm:ss') : '—',
+);
 
 onMounted(() => window.addEventListener('resize', onResize));
 onUnmounted(() => {
@@ -635,8 +691,13 @@ defineExpose({ refresh });
   animation: live-pulse 2s ease-in-out infinite;
 }
 @keyframes live-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
 }
 
 /* ---- 快照瓦片 ---- */
@@ -681,8 +742,12 @@ defineExpose({ refresh });
   transition: width 0.6s ease;
   background: var(--td-brand-color);
 }
-.mp-tile-fill.lv-2 { background: var(--td-warning-color); }
-.mp-tile-fill.lv-3 { background: var(--td-error-color); }
+.mp-tile-fill.lv-2 {
+  background: var(--td-warning-color);
+}
+.mp-tile-fill.lv-3 {
+  background: var(--td-error-color);
+}
 .mp-tile-nobar {
   height: 5px;
   margin-top: 2px;
@@ -702,6 +767,8 @@ defineExpose({ refresh });
   display: flex;
   align-items: center;
   gap: 10px;
+  /* 手机端：区间选择 + 自定义日期区间（330px）一行放不下时换行 */
+  flex-wrap: wrap;
 }
 .mp-range-select {
   width: 118px;
