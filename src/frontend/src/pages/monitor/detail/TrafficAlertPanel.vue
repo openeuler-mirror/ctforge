@@ -136,28 +136,39 @@ const rxMB = ref(0);
 const txMB = ref(0);
 
 async function fetchAll() {
+  /* 目标捕获：响应落地前主机可能已切换。迟到的旧主机响应若照常
+   * 写回，rule/rxMB/txMB/alerts 会被打回旧主机数据，保存时还会把
+   * 旧主机的 traffic_* 阈值经 read-merge-write 写上当前主机——
+   * 落地前校验目标，已切换则整份丢弃 */
+  const aid = props.agentId;
   try {
-    const [rr, al] = await Promise.all([getAlertRules(props.agentId), listAgentAlerts(props.agentId)]);
+    const [rr, al] = await Promise.all([getAlertRules(aid), listAgentAlerts(aid)]);
+    if (aid !== props.agentId) return;
     if (!editing.value) {
       rule.value = rr.rule;
       rxMB.value = +(rr.rule.traffic_rx_bps / 1024 / 1024).toFixed(1);
       txMB.value = +(rr.rule.traffic_tx_bps / 1024 / 1024).toFixed(1);
     }
     alerts.value = (al || []).filter((a) => a.kind.startsWith('net_'));
+  } catch {
+    /* 拉取失败保留现有展示，等下一轮轮询；迟到的失败同样丢弃 */
   } finally {
-    loading.value = false;
+    /* 旧主机的收尾不得清掉新主机的加载态 */
+    if (aid === props.agentId) loading.value = false;
   }
 }
 
 async function save() {
   if (!rule.value) return;
+  /* 读取-提交全程锚定同一主机：中途切走也不把规则写到别的主机上 */
+  const aid = props.agentId;
   saving.value = true;
   try {
     /* 编辑期间轮询冻结了本地副本（见 fetchAll 的 editing 保护）：若把它
      * 原样整份提交，另一会话刚保存的 ssh_* 变更会被编辑开始前的
      * 陈旧值静默回滚。先取服务端当前规则，只覆盖本面板所属的流量
      * 字段——丢更新窗口从「轮询周期+编辑时长」缩到取回-提交的间隙。 */
-    const cur = await getAlertRules(props.agentId);
+    const cur = await getAlertRules(aid);
     const body: AlertRule = {
       ...cur.rule,
       traffic_enabled: rule.value.traffic_enabled,
@@ -165,7 +176,8 @@ async function save() {
       traffic_tx_bps: Math.round(txMB.value * 1024 * 1024),
       traffic_sec: rule.value.traffic_sec,
     };
-    await setAlertRules(props.agentId, body);
+    await setAlertRules(aid, body);
+    if (aid !== props.agentId) return; // 已切走：保存落在原主机，不回填当前面板
     rule.value = { ...body };
     rxMB.value = +(body.traffic_rx_bps / 1024 / 1024).toFixed(1);
     txMB.value = +(body.traffic_tx_bps / 1024 / 1024).toFixed(1);
@@ -189,8 +201,10 @@ async function discard() {
 }
 
 async function resolve(a: AlertItem) {
+  /* 记录属于点击时的主机：提交期间切走也不落到别的主机上 */
+  const aid = props.agentId;
   try {
-    await resolveAlert(props.agentId, a.kind, a.id);
+    await resolveAlert(aid, a.kind, a.id);
     MessagePlugin.success('已标记解决');
     fetchAll();
   } catch (e: any) {
@@ -216,7 +230,17 @@ function fmtTime(ms: number): string {
 }
 
 /* 告警记录 5s 轮询（编辑保护见 fetchAll；解决状态要跟手） */
-watch(() => props.agentId, () => { loading.value = true; editing.value = false; fetchAll(); });
+watch(() => props.agentId, () => {
+  /* 切换即清空：旧主机的规则/阈值/记录立即下架，加载态遮住
+   * 残影；在途的旧响应由 fetchAll 的目标校验兜底丢弃 */
+  rule.value = null;
+  rxMB.value = 0;
+  txMB.value = 0;
+  alerts.value = [];
+  loading.value = true;
+  editing.value = false;
+  fetchAll();
+});
 useAutoRefresh(fetchAll, 5);
 </script>
 
