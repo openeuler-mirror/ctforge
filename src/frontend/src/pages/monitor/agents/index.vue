@@ -12,8 +12,12 @@
       <t-space :size="8" align="center" break-line>
         <!-- 视图切换：卡片（默认）/ 表格 -->
         <t-radio-group v-model="viewMode" variant="default-filled" size="medium">
-          <t-radio-button value="card"><template #label><t-icon name="view-list" style="vertical-align: -2px" /> 卡片</template></t-radio-button>
-          <t-radio-button value="table"><template #label><t-icon name="table" style="vertical-align: -2px" /> 表格</template></t-radio-button>
+          <t-radio-button value="card"
+            ><template #label><t-icon name="view-list" style="vertical-align: -2px" /> 卡片</template></t-radio-button
+          >
+          <t-radio-button value="table"
+            ><template #label><t-icon name="table" style="vertical-align: -2px" /> 表格</template></t-radio-button
+          >
         </t-radio-group>
         <!-- 多维度检索：维度选择 + 关键字 -->
         <t-select v-model="searchField" class="search-field" :borderless="false">
@@ -58,12 +62,7 @@
     </div>
     <!-- 卡片视图：HUD 卡网格（默认；点击进详情） -->
     <div v-if="viewMode === 'card'" class="card-grid">
-      <AgentCard
-        v-for="a in filteredAgents"
-        :key="a.agent_id"
-        :agent="a"
-        @open="goDetail(a)"
-      />
+      <AgentCard v-for="a in filteredAgents" :key="a.agent_id" :agent="a" @open="goDetail(a)" />
       <div v-if="!loading && !filteredAgents.length" class="dim" style="padding: 40px; text-align: center">
         没有符合条件的主机
       </div>
@@ -96,22 +95,16 @@
       </template>
       <template #ip="{ row }">
         <t-tooltip :content="`连接来源 ${row.source_ip || '—'}（agent 自报 ${row.ip || '—'}）`">
-          <span
-            v-if="row.ip"
-            class="copy-cell"
-            title="点击复制"
-            @click.stop="copyText(row.ip, 'IP')"
-          >{{ row.ip }}<t-icon name="copy" size="12px" class="copy-icon" /></span>
+          <span v-if="row.ip" class="copy-cell" title="点击复制" @click.stop="copyText(row.ip, 'IP')"
+            >{{ row.ip }}<t-icon name="copy" size="12px" class="copy-icon"
+          /></span>
           <span v-else class="dim">-</span>
         </t-tooltip>
       </template>
       <template #machineid="{ row }">
-        <span
-          v-if="row.machineid"
-          class="machineid copy-cell"
-          :title="row.machineid"
-          @click.stop="copyMachineid(row)"
-        >{{ shortMachineid(row) }}<t-icon name="copy" size="12px" class="copy-icon" /></span>
+        <span v-if="row.machineid" class="machineid copy-cell" :title="row.machineid" @click.stop="copyMachineid(row)"
+          >{{ shortMachineid(row) }}<t-icon name="copy" size="12px" class="copy-icon"
+        /></span>
         <span v-else class="dim">-</span>
       </template>
       <template #online="{ row }">
@@ -128,12 +121,7 @@
       </template>
       <template #hb="{ row }">
         <div class="hb-bar" :title="hbTitle(row)">
-          <span
-            v-for="(state, i) in hbStates(row)"
-            :key="i"
-            class="hb-cell"
-            :class="state"
-          ></span>
+          <span v-for="(state, i) in hbStates(row)" :key="i" class="hb-cell" :class="state"></span>
         </div>
       </template>
       <template #op="{ row }">
@@ -152,7 +140,15 @@
           <t-descriptions :column="3" layout="horizontal" size="small" class="expand-desc">
             <t-descriptions-item label="MachineID">
               <span class="expand-mid" :title="row.machineid">{{ row.machineid || '-' }}</span>
-              <t-link v-if="row.machineid" theme="primary" hover="color" size="small" style="margin-left: 6px" @click.stop="copyText(row.machineid, 'MachineID')">复制</t-link>
+              <t-link
+                v-if="row.machineid"
+                theme="primary"
+                hover="color"
+                size="small"
+                style="margin-left: 6px"
+                @click.stop="copyText(row.machineid, 'MachineID')"
+                >复制</t-link
+              >
             </t-descriptions-item>
             <t-descriptions-item v-if="row.agent_id && row.agent_id !== row.machineid" label="AgentID">
               <span class="expand-mid">{{ row.agent_id }}</span>
@@ -161,11 +157,15 @@
             <t-descriptions-item label="Agent 版本">{{ row.version || '-' }}</t-descriptions-item>
             <t-descriptions-item label="操作系统" :span="2">{{ osTooltip(row) || '-' }}</t-descriptions-item>
             <t-descriptions-item label="责任人">
-              <t-tag :theme="assetOwner(row) === 'admin' ? 'warning' : 'primary'" variant="light" size="small">{{ assetOwner(row) }}</t-tag>
+              <t-tag :theme="assetOwner(row) === 'admin' ? 'warning' : 'primary'" variant="light" size="small">{{
+                assetOwner(row)
+              }}</t-tag>
             </t-descriptions-item>
             <t-descriptions-item label="归属部门">{{ assetOrg(row) || '-' }}</t-descriptions-item>
             <t-descriptions-item label="环境">{{ row.asset?.env || '-' }}</t-descriptions-item>
-            <t-descriptions-item label="延迟">{{ row.online && row.latency_ms != null ? row.latency_ms.toFixed(0) + 'ms' : '-' }}</t-descriptions-item>
+            <t-descriptions-item label="延迟">{{
+              row.online && row.latency_ms != null ? row.latency_ms.toFixed(0) + 'ms' : '-'
+            }}</t-descriptions-item>
             <t-descriptions-item label="网络">{{ netSummary(row) }}</t-descriptions-item>
             <t-descriptions-item label="心跳">{{ hbTitle(row) }}</t-descriptions-item>
             <t-descriptions-item label="最后在线">{{ formatTime(row.last_seen) }}</t-descriptions-item>
@@ -176,10 +176,7 @@
       </template>
       <!-- 空态区分：过滤无结果 vs 尚无主机 -->
       <template #empty>
-        <t-empty
-          v-if="searching"
-          description="没有匹配的主机：调整状态筛选或检索关键字试试"
-        />
+        <t-empty v-if="searching" description="没有匹配的主机：调整状态筛选或检索关键字试试" />
         <t-empty v-else description="暂无主机，等待 agent 接入后自动出现" />
       </template>
     </t-table>
@@ -202,9 +199,7 @@ const isAdmin = computed(() => getRole() === 'admin');
 
 /** ==================== 视图模式（卡片/表格） ==================== */
 const VIEW_KEY = 'ctf-agent-view';
-const viewMode = ref<'card' | 'table'>(
-  (localStorage.getItem(VIEW_KEY) as 'card' | 'table') || 'card',
-);
+const viewMode = ref<'card' | 'table'>((localStorage.getItem(VIEW_KEY) as 'card' | 'table') || 'card');
 watch(viewMode, (v) => localStorage.setItem(VIEW_KEY, v));
 
 // 组织架构（资产归属部门名称展示）
@@ -262,20 +257,39 @@ function fieldMatch(a: Agent, field: string, kw: string): boolean {
   const k = kw.toLowerCase();
   const has = (v?: string) => !!v && v.toLowerCase().includes(k);
   switch (field) {
-    case 'hostname': return has(a.hostname) || has(a.remark) || has(a.name);
-    case 'ip': return has(a.ip);
-    case 'machineid': return has(a.machineid) || has(a.agent_id);
-    case 'os': return has(a.os) || has(a.os_version) || has(a.kernel);
-    case 'arch': return has(a.arch);
-    case 'version': return has(a.version);
-    case 'owner': return has(a.asset?.owner);
-    case 'env': return has(a.asset?.env);
+    case 'hostname':
+      return has(a.hostname) || has(a.remark) || has(a.name);
+    case 'ip':
+      return has(a.ip);
+    case 'machineid':
+      return has(a.machineid) || has(a.agent_id);
+    case 'os':
+      return has(a.os) || has(a.os_version) || has(a.kernel);
+    case 'arch':
+      return has(a.arch);
+    case 'version':
+      return has(a.version);
+    case 'owner':
+      return has(a.asset?.owner);
+    case 'env':
+      return has(a.asset?.env);
     // 全部：常用维度一次搜
     case 'all':
     default:
-      return has(a.hostname) || has(a.remark) || has(a.name) || has(a.ip)
-        || has(a.machineid) || has(a.agent_id) || has(a.os) || has(a.os_version)
-        || has(a.arch) || has(a.version) || has(a.asset?.owner) || has(a.asset?.env);
+      return (
+        has(a.hostname) ||
+        has(a.remark) ||
+        has(a.name) ||
+        has(a.ip) ||
+        has(a.machineid) ||
+        has(a.agent_id) ||
+        has(a.os) ||
+        has(a.os_version) ||
+        has(a.arch) ||
+        has(a.version) ||
+        has(a.asset?.owner) ||
+        has(a.asset?.env)
+      );
   }
 }
 
@@ -302,7 +316,8 @@ const filteredAgents = computed<Agent[]>(() => {
 /** ==================== 表格与展开 ==================== */
 
 /** 固定精简列（次要信息折叠进行内展开面板：架构/延迟/网络/版本/最后在线等） */
-const columns: PrimaryTableCol[] = [  { colKey: 'online', title: '状态', width: 88 },
+const columns: PrimaryTableCol[] = [
+  { colKey: 'online', title: '状态', width: 88 },
   { colKey: 'hostname', title: '主机名/备注', width: 210, ellipsis: true },
   { colKey: 'machineid', title: 'MachineID', width: 150 },
   { colKey: 'ip', title: 'IP', width: 140 },
@@ -412,11 +427,14 @@ function netSummary(row: any): string {
   return parts.join(' · ') || '-';
 }
 
-function osDisplay(row: any): string {  const full = row.os_version;
+function osDisplay(row: any): string {
+  const full = row.os_version;
   if (full) {
     // 从 "Fedora Linux 44 (Server Edition)" 提取 "Fedora 44 Server"
     // openEuler（本项目主打系统）此前漏收，走短格式失败只能粗暴截断
-    const m = full.match(/^(Fedora|Ubuntu|CTyunOS|CentOS|Rocky|AlmaLinux|Debian|openSUSE|SLES|Alpine|Kylin|UOS|openEuler|EulerOS|Anolis|OpenCloudOS)(?:\s+Linux)?\s*([\d.]+)?/i);
+    const m = full.match(
+      /^(Fedora|Ubuntu|CTyunOS|CentOS|Rocky|AlmaLinux|Debian|openSUSE|SLES|Alpine|Kylin|UOS|openEuler|EulerOS|Anolis|OpenCloudOS)(?:\s+Linux)?\s*([\d.]+)?/i,
+    );
     if (m) {
       const distro = m[1];
       const ver = m[2] || '';
@@ -467,7 +485,11 @@ onMounted(() => {
   fetchData();
   timer = window.setInterval(fetchData, 10000);
   // 组织架构：资产归属部门名称展示（失败静默——展示降级为 ID）
-  listOrgs().then((os) => { orgs.value = os; }).catch(() => {});
+  listOrgs()
+    .then((os) => {
+      orgs.value = os;
+    })
+    .catch(() => {});
 });
 onUnmounted(() => window.clearInterval(timer));
 </script>
@@ -536,10 +558,21 @@ onUnmounted(() => window.clearInterval(timer));
   text-overflow: ellipsis;
   display: block;
 }
-.host-cell { display: flex; flex-direction: column; line-height: 1.3; }
-.host-remark { font-weight: 600; }
-.host-plain { font-weight: 600; }
-.host-real { font-size: 11px; color: var(--td-text-color-secondary); }
+.host-cell {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.host-remark {
+  font-weight: 600;
+}
+.host-plain {
+  font-weight: 600;
+}
+.host-real {
+  font-size: 11px;
+  color: var(--td-text-color-secondary);
+}
 /* 离线行：文本淡出（tag/进度条等组件保持原色） */
 :deep(.row-offline) td {
   color: var(--td-text-color-placeholder);
@@ -565,9 +598,15 @@ onUnmounted(() => window.clearInterval(timer));
   background: #e5e5e5;
   flex: none; /* 不被列宽挤压收缩（16 槽 × 7px 已按列宽预排） */
 }
-.hb-cell.ok { background: #2ba471; }
-.hb-cell.miss { background: #e34d59; }
-.hb-cell.pending { background: #dcdcdc; }
+.hb-cell.ok {
+  background: #2ba471;
+}
+.hb-cell.miss {
+  background: #e34d59;
+}
+.hb-cell.pending {
+  background: #dcdcdc;
+}
 /* ---- 行内展开面板（解锁折叠信息 + 快捷操作） ---- */
 .expand-panel {
   padding: 4px 12px 8px;
@@ -614,5 +653,19 @@ onUnmounted(() => window.clearInterval(timer));
 }
 .dim {
   color: var(--td-text-color-placeholder);
+}
+
+/* 手机端：检索输入收窄（320px 定宽撑破窄屏），卡片网格改单列满宽
+ * （PC auto-fill 320px 起步的视觉不变；卡片内部设计不动） */
+@media (max-width: 639px) {
+  .search-input {
+    width: 180px;
+  }
+  .search-field {
+    width: 92px;
+  }
+  .card-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
