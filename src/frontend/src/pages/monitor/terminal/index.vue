@@ -2433,6 +2433,9 @@ onUnmounted(() => {
   font-size: 11px;
   color: #9d9d9d;
   flex-shrink: 0;
+  /* 手机端：主机选择器与右侧状态/控制簇一行放不下时换行，不再互相挤压 */
+  flex-wrap: wrap;
+  row-gap: 4px;
 }
 .pane-state.st-open {
   color: #4ec9b0;
