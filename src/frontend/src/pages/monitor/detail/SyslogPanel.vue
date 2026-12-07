@@ -86,17 +86,29 @@ function formatTime(ts: number) {
 
 async function fetchLogs() {
   if (!props.agentId) return;
+  /* 目标捕获：响应落地前主机可能已切换，迟到的旧主机响应整份
+   * 丢弃，否则会把新主机的查询结果打回旧主机数据 */
+  const aid = props.agentId;
   loading.value = true;
   try {
-    const res = await querySysLog(props.agentId, query.value);
+    const res = await querySysLog(aid, query.value);
+    if (aid !== props.agentId) return;
     logs.value = res.entries;
     total.value = res.total;
+  } catch {
+    /* 拉取失败保留现有展示，由下一次显式查询重试 */
   } finally {
-    loading.value = false;
+    /* 旧主机的收尾不得清掉新主机的加载态 */
+    if (aid === props.agentId) loading.value = false;
   }
 }
 
-watch(() => props.agentId, () => fetchLogs());
+watch(() => props.agentId, () => {
+  /* 切换即清空：旧主机记录与计数不滞留在表格里 */
+  logs.value = [];
+  total.value = 0;
+  fetchLogs();
+});
 
 onMounted(() => fetchLogs());
 </script>
