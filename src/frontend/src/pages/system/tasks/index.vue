@@ -17,7 +17,9 @@
           <span class="mono">{{ row.cron }}</span>
         </template>
         <template #command="{ row }">
-          <t-tooltip :content="row.command"><span class="mono cmd">{{ row.command }}</span></t-tooltip>
+          <t-tooltip :content="row.command"
+            ><span class="mono cmd">{{ row.command }}</span></t-tooltip
+          >
         </template>
         <template #agents="{ row }">
           <t-tag v-if="!row.agents || !row.agents.length" variant="outline" size="small">全部主机</t-tag>
@@ -40,14 +42,22 @@
     </t-card>
 
     <!-- 新建/编辑 -->
-    <t-dialog v-model:visible="showEdit" :header="editing ? `编辑任务 ${editing.name}` : '新建任务'" width="640px" :on-confirm="doSave" :confirm-btn="{ loading: saving }">
+    <t-dialog
+      v-model:visible="showEdit"
+      :header="editing ? `编辑任务 ${editing.name}` : '新建任务'"
+      width="640px"
+      :on-confirm="doSave"
+      :confirm-btn="{ loading: saving }"
+    >
       <t-form :data="form" label-width="110px">
         <t-form-item label="任务名称"><t-input v-model="form.name" placeholder="如：每日磁盘清理" /></t-form-item>
         <t-form-item label="Cron 表达式">
           <t-input v-model="form.cron" placeholder="分 时 日 月 周，如 0 3 * * *" />
           <div class="hint">常用：*/5 * * * *（每5分钟）| 0 * * * *（每小时）| 0 3 * * *（每天3点）</div>
         </t-form-item>
-        <t-form-item label="命令"><t-textarea v-model="form.command" placeholder="要执行的 shell 命令" :autosize="{ minRows: 3 }" /></t-form-item>
+        <t-form-item label="命令"
+          ><t-textarea v-model="form.command" placeholder="要执行的 shell 命令" :autosize="{ minRows: 3 }"
+        /></t-form-item>
         <t-form-item label="超时（秒）"><t-input-number v-model="form.timeout_sec" :min="10" :max="300" /></t-form-item>
         <t-form-item label="目标主机">
           <t-transfer
@@ -66,7 +76,9 @@
       <t-table :data="records" :columns="recordColumns" row-key="started_at" size="small" :max-height="520">
         <template #time="{ row }">{{ formatMs(row.finished_at) }}</template>
         <template #ok="{ row }">
-          <t-tag :theme="row.ok ? 'success' : 'danger'" variant="light" size="small">{{ row.ok ? '成功' : '失败' }}</t-tag>
+          <t-tag :theme="row.ok ? 'success' : 'danger'" variant="light" size="small">{{
+            row.ok ? '成功' : '失败'
+          }}</t-tag>
         </template>
         <template #out="{ row }">
           <t-tooltip v-if="row.stdout" :content="row.stdout.slice(0, 2000)">
@@ -86,7 +98,13 @@ import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
 import {
-  createTask, deleteTask, listAgents, listTaskRecords, listTasks, runTaskNow, updateTask,
+  createTask,
+  deleteTask,
+  listAgents,
+  listTaskRecords,
+  listTasks,
+  runTaskNow,
+  updateTask,
   type CronTask,
 } from '@/api/agent';
 
@@ -124,9 +142,7 @@ const recordColumns: PrimaryTableCol[] = [
   { colKey: 'out', title: '输出', ellipsis: true },
 ];
 
-const transferData = computed(() =>
-  agents.value.map((a) => ({ label: a.label, value: a.value })),
-);
+const transferData = computed(() => agents.value.map((a) => ({ label: a.label, value: a.value })));
 
 function formatMs(ms?: number) {
   return ms ? dayjs(ms).format('MM-DD HH:mm:ss') : '-';
@@ -148,7 +164,9 @@ async function fetchTasks() {
 async function fetchRecords() {
   try {
     records.value = await listTaskRecords(100);
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 
 async function loadAgents() {
@@ -249,15 +267,44 @@ onMounted(async () => {
   await loadAgents();
   fetchTasks();
   fetchRecords();
-  timer = window.setInterval(() => { fetchTasks(); fetchRecords(); }, 15000);
+  timer = window.setInterval(() => {
+    fetchTasks();
+    fetchRecords();
+  }, 15000);
 });
 onUnmounted(() => window.clearInterval(timer));
 </script>
 
 <style scoped>
-.mono { font-family: monospace; font-size: 12px; }
-.cmd { display: inline-block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hint { font-size: 12px; color: var(--td-text-color-placeholder); margin-top: 4px; }
-.out { font-size: 12px; }
-.err { color: #e34d59; font-size: 12px; }
+.mono {
+  font-family: monospace;
+  font-size: 12px;
+}
+.cmd {
+  display: inline-block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 手机端：命令文本截断后无 hover 可看，放行换行完整展示 */
+@media (max-width: 639px) {
+  .cmd {
+    max-width: none;
+    white-space: normal;
+    word-break: break-all;
+  }
+}
+.hint {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+  margin-top: 4px;
+}
+.out {
+  font-size: 12px;
+}
+.err {
+  color: #e34d59;
+  font-size: 12px;
+}
 </style>
