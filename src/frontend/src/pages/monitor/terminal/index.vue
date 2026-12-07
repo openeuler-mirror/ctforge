@@ -12,16 +12,14 @@
         <t-button :theme="layout === '4' ? 'primary' : 'default'" @click="setLayout('4')">四分</t-button>
       </t-button-group>
       <t-divider layout="vertical" />
-      <t-button size="small" theme="default" @click="showSuspended = true">
-        挂起会话（{{ suspendedCount }}）
-      </t-button>
+      <t-button size="small" theme="default" @click="showSuspended = true"> 挂起会话（{{ suspendedCount }}） </t-button>
       <t-divider layout="vertical" />
       <t-dropdown trigger="click" placement="bottom">
         <t-button size="small" theme="default">风格</t-button>
         <template #dropdown>
           <t-dropdown-item v-for="(cfg, key) in TERM_STYLES" :key="key" @click="setTermStyle(key)">
-            <t-icon v-if="key === termStyle" name="check" size="14" style="margin-right:6px" />
-            <span v-else style="display:inline-block;width:20px"></span>
+            <t-icon v-if="key === termStyle" name="check" size="14" style="margin-right: 6px" />
+            <span v-else style="display: inline-block; width: 20px"></span>
             {{ cfg.name }}
           </t-dropdown-item>
         </template>
@@ -31,19 +29,9 @@
         {{ isFullscreen ? '退出全屏' : '全屏' }}
       </t-button>
       <t-divider layout="vertical" />
-      <t-button size="small" theme="default" @click="showHistory = !showHistory">
-        命令历史
-      </t-button>
-      <t-button
-        size="small"
-        :theme="showMonitor ? 'primary' : 'default'"
-        @click="toggleMonitor"
-      >资源监控</t-button>
-      <t-button
-        size="small"
-        :theme="showTransfer ? 'primary' : 'default'"
-        @click="toggleTransfer"
-      >文件传输</t-button>
+      <t-button size="small" theme="default" @click="showHistory = !showHistory"> 命令历史 </t-button>
+      <t-button size="small" :theme="showMonitor ? 'primary' : 'default'" @click="toggleMonitor">资源监控</t-button>
+      <t-button size="small" :theme="showTransfer ? 'primary' : 'default'" @click="toggleTransfer">文件传输</t-button>
       <t-tooltip content="快捷键帮助">
         <t-button theme="default" size="small" variant="text" @click="showShortcuts = true">
           <t-icon name="help-circle" />
@@ -58,13 +46,17 @@
         :key="tab.id"
         class="tab-item"
         :class="{ active: tab.id === activeTabId }"
-        @click="activeTabId = tab.id; nextTick(() => { refreshSidePanels(); rebuildActiveTerminals(); })"
+        @click="
+          activeTabId = tab.id;
+          nextTick(() => {
+            refreshSidePanels();
+            rebuildActiveTerminals();
+          });
+        "
       >
-        <span
-          class="tab-title"
-          :title="'双击改名'"
-          @dblclick.stop="renameTab(tab)"
-        >{{ tab.customTitle || tab.title }}</span>
+        <span class="tab-title" :title="'双击改名'" @dblclick.stop="renameTab(tab)">{{
+          tab.customTitle || tab.title
+        }}</span>
         <span
           class="tab-close"
           title="关闭标签"
@@ -72,7 +64,8 @@
           aria-label="关闭标签"
           @click.stop="confirmCloseTab(tab.id)"
           @mousedown.stop
-        >&times;</span>
+          >&times;</span
+        >
       </div>
     </div>
 
@@ -80,282 +73,382 @@
     <div class="work-area" :class="{ 'inline-panels': isSinglePane }">
       <!-- 终端网格 -->
       <div ref="gridEl" class="term-grid" :class="`layout-${layout}`">
-      <!-- 所有 pane 常驻渲染，v-show 按 tab 显示/隐藏（切 tab 不销毁 DOM，xterm 文本保留） -->
-      <div
-        v-for="(pane, idx) in allPanes"
-        :key="pane.id"
-        v-show="activeTab?.panes.includes(pane.id)"
-        class="pane"
-        :class="{ focused: pane.id === focusedPaneId }"
-        :style="paneStyle(idx)"
-      >
-        <div class="pane-bar">
-          <!-- 独立页可切换目标主机；嵌入详情页时主机已绑定，仅显示标题 -->
-          <t-select
-            v-if="!props.agentId"
-            :model-value="paneSelectValue(pane)"
-            :options="paneSelectOptions"
-            placeholder="主机或挂起会话"
-            size="small"
-            style="width: 300px"
-            @change="(v: any) => onPaneTargetChange(pane, String(v))"
-          >
-            <template #valueDisplay="{ value }">
-              <span class="pane-title" :title="'双击改备注名'" @dblclick.stop="renamePane(pane)">{{ paneTitle(pane) }}</span>
-            </template>
-          </t-select>
-          <span v-else class="pane-title pane-title-plain" :title="'双击改备注名'" @dblclick.stop="renamePane(pane)">{{ paneTitle(pane) }}</span>
-          <t-space :size="4">
-            <t-checkbox
-              :model-value="pane.suspend"
+        <!-- 所有 pane 常驻渲染，v-show 按 tab 显示/隐藏（切 tab 不销毁 DOM，xterm 文本保留） -->
+        <div
+          v-for="(pane, idx) in allPanes"
+          :key="pane.id"
+          v-show="activeTab?.panes.includes(pane.id)"
+          class="pane"
+          :class="{ focused: pane.id === focusedPaneId }"
+          :style="paneStyle(idx)"
+        >
+          <div class="pane-bar">
+            <!-- 独立页可切换目标主机；嵌入详情页时主机已绑定，仅显示标题 -->
+            <t-select
+              v-if="!props.agentId"
+              :model-value="paneSelectValue(pane)"
+              :options="paneSelectOptions"
+              placeholder="主机或挂起会话"
               size="small"
-              class="suspend-white"
-              @change="(v: any) => toggleSuspend(pane, !!v)"
-            >挂起</t-checkbox>
-            <span class="pane-state" :class="`st-${pane.state}`">
-              {{ pane.state === 'open' ? '●' : pane.state === 'connecting' ? '○…' : '○' }}
-            </span>
-            <t-icon name="edit-1" class="pane-ico" :title="'改备注名'" @click="renamePane(pane)" />
-            <t-icon name="refresh" class="pane-ico" @click="reconnectPane(pane)" />
-            <t-icon name="fullscreen" class="pane-ico" @click="fullscreenPane(pane)" />
-          </t-space>
+              style="width: min(300px, 60vw)"
+              @change="(v: any) => onPaneTargetChange(pane, String(v))"
+            >
+              <template #valueDisplay="{ value }">
+                <span class="pane-title" :title="'双击改备注名'" @dblclick.stop="renamePane(pane)">{{
+                  paneTitle(pane)
+                }}</span>
+              </template>
+            </t-select>
+            <span
+              v-else
+              class="pane-title pane-title-plain"
+              :title="'双击改备注名'"
+              @dblclick.stop="renamePane(pane)"
+              >{{ paneTitle(pane) }}</span
+            >
+            <t-space :size="4">
+              <t-checkbox
+                :model-value="pane.suspend"
+                size="small"
+                class="suspend-white"
+                @change="(v: any) => toggleSuspend(pane, !!v)"
+                >挂起</t-checkbox
+              >
+              <span class="pane-state" :class="`st-${pane.state}`">
+                {{ pane.state === 'open' ? '●' : pane.state === 'connecting' ? '○…' : '○' }}
+              </span>
+              <t-icon name="edit-1" class="pane-ico" :title="'改备注名'" @click="renamePane(pane)" />
+              <t-icon name="refresh" class="pane-ico" @click="reconnectPane(pane)" />
+              <t-icon name="fullscreen" class="pane-ico" @click="fullscreenPane(pane)" />
+            </t-space>
+          </div>
+          <div :ref="(el) => setTermEl(pane.id, el as HTMLElement)" class="pane-body" @click="focusPane(pane)"></div>
         </div>
-        <div :ref="(el) => setTermEl(pane.id, el as HTMLElement)" class="pane-body" @click="focusPane(pane)"></div>
-      </div>
       </div>
 
       <!-- 内嵌右侧栏（单窗口：文件传输） -->
       <!-- 文件传输侧栏 -->
-    <div v-if="showTransfer" class="tsp transfer-panel inline-bottom">
-      <div class="side-head">
-        <span>文件传输 · {{ transferPath }}</span>
-        <t-tooltip content="同步终端工作目录">
-          <t-icon name="refresh" style="cursor:pointer;margin-right:8px" @click="syncCwd" />
-        </t-tooltip>
-        <t-icon name="close" @click="showTransfer = false" />
-      </div>
-      <div class="side-toolbar">
-        <t-button size="small" variant="outline" @click="tGoUp" :disabled="transferPath === '/'">上级</t-button>
-        <t-button size="small" theme="primary" @click="tUpload">上传</t-button>
-        <t-button-group size="small" variant="outline">
-          <t-button :theme="transferView === 'list' ? 'primary' : 'default'" @click="setTransferView('list')">
-            <t-icon name="view-list" />
-          </t-button>
-          <t-button :theme="transferView === 'icon' ? 'primary' : 'default'" @click="setTransferView('icon')">
-            <t-icon name="view-module" />
-          </t-button>
-        </t-button-group>
-        <input ref="tFileInput" type="file" style="display:none" @change="tOnPick" multiple />
-      </div>
-      <t-progress v-if="transferUploading" :percentage="uploadProgress" size="small" style="padding: 0 10px" />
-      <div class="side-body" :class="{ 'icon-mode': transferView === 'icon' }">
-        <t-loading :loading="transferLoading" size="small">
-          <!-- 列表模式 -->
-          <template v-if="transferView === 'list'">
-            <div
-              v-for="f in transferFiles"
-              :key="f.path"
-              class="tf-item"
-              @click="tEnter(f)"
-              :title="f.name"
-            >
-              <t-icon :name="f.is_dir ? 'folder' : tfIcon(f)" :class="f.is_dir ? 'tf-dir' : 'tf-file'" />
-              <span class="tf-name">{{ f.name }}</span>
-              <span class="tf-size">{{ f.is_dir ? '' : fmtSize(f.size) }}</span>
-              <t-icon v-if="!f.is_dir" name="edit" class="tf-dl" @click.stop="tEditFile(f)" />
-              <t-icon v-if="!f.is_dir" name="download" class="tf-dl" @click.stop="tDownload(f)" />
-            </div>
-          </template>
-          <!-- 图标模式 -->
-          <div v-else class="tf-icon-grid">
-            <div
-              v-for="f in transferFiles"
-              :key="f.path"
-              class="tf-icon-item"
-              :title="f.name"
-              @dblclick="tEnter(f)"
-              @click="selectedTfPath = f.path"
-              @contextmenu.prevent.stop="onTfCtxMenu($event, f)"
-              :class="{ selected: selectedTfPath === f.path }"
-            >
-              <t-icon :name="f.is_dir ? 'folder' : tfIcon(f)" size="36px"
-                      :class="f.is_dir ? 'tf-dir' : 'tf-file'" />
-              <div class="tf-icon-name">{{ f.name }}</div>
-              <div class="tf-icon-size">{{ f.is_dir ? '' : fmtSize(f.size) }}</div>
-            </div>
-          </div>
-          <div v-if="!transferFiles.length && !transferLoading" class="tf-empty">空目录</div>
-        </t-loading>
-      </div>
-    </div>
-
-    <!-- 文件传输右键菜单（fullscreen 时挂载到 .term-page，避免被全屏层叠上下文遮挡） -->
-    <Teleport :to="ctxMenuTarget">
-      <div v-if="tfCtxMenu.show" class="tf-ctx-menu" :style="{ left: tfCtxMenu.x + 'px', top: tfCtxMenu.y + 'px' }" @click.stop>
-        <template v-if="tfCtxMenu.file">
-          <div v-if="!tfCtxMenu.file.is_dir" class="tf-ctx-item" @click="tEditFile(tfCtxMenu.file); hideTfCtxMenu()">
-            <t-icon name="edit" /> 编辑
-          </div>
-          <div v-if="!tfCtxMenu.file.is_dir" class="tf-ctx-item" @click="tDownload(tfCtxMenu.file); hideTfCtxMenu()">
-            <t-icon name="download" /> 下载
-          </div>
-          <div class="tf-ctx-item danger" @click="tDeleteFile(tfCtxMenu.file); hideTfCtxMenu()">
-            <t-icon name="delete" /> 删除
-          </div>
-        </template>
-      </div>
-    </Teleport>
-
-    <!-- 快捷键帮助对话框 -->
-    <t-dialog v-model:visible="showShortcuts" header="终端快捷键" width="520px" :footer="false">
-      <div class="shortcut-list">
-        <div class="shortcut-row"><span class="keys"><kbd>Ctrl</kbd>+<kbd>`</kbd></span><span>切换到下一个窗口</span></div>
-        <div class="shortcut-row"><span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>`</kbd></span><span>切换到上一个窗口</span></div>
-        <div class="shortcut-row"><span class="keys"><kbd>Ctrl</kbd>+<kbd>1</kbd>~<kbd>9</kbd></span><span>直接定位到第 N 个窗口</span></div>
-        <div class="shortcut-row"><span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></span><span>按方向切换（四分屏上下左右均可）</span></div>
-        <div class="shortcut-row"><span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></span><span>当前窗口全屏 / 还原</span></div>
-        <div class="shortcut-row"><span class="keys"><kbd>Ctrl</kbd>+<kbd>V</kbd></span><span>粘贴剪贴板内容</span></div>
-        <div class="shortcut-row"><span class="keys"><kbd>右键</kbd></span><span>选中复制 / 无选中粘贴</span></div>
-        <div class="shortcut-hint">文件管理 / 资源监控自动跟随当前聚焦窗口的路径与主机</div>
-      </div>
-    </t-dialog>
-
-    <!-- 文件编辑对话框 -->
-    <t-dialog v-model:visible="tShowEditor" :header="`编辑：${tEditPath}`" width="900px" :footer="false">
-      <div v-if="tEditBinary" class="editor-binary">二进制文件无法在线编辑，请下载后修改。</div>
-      <template v-else>
-        <div class="editor-toolbar">
-          <span class="editor-info">{{ tEditPath }}</span>
-          <t-input v-model="tSearchQuery" placeholder="查找" size="small" clearable style="width:160px" @enter="tFindNext" @change="tFindNext" />
-          <t-button size="small" variant="outline" @click="tFindNext">查找</t-button>
-          <t-checkbox v-model="tEditMarkdown" size="small" @change="tInitEditor">Markdown</t-checkbox>
-          <t-radio-group v-model="tEditMode" size="small" @change="tInitEditor">
-            <t-radio-button value="view">查看</t-radio-button>
-            <t-radio-button value="edit">编辑</t-radio-button>
-          </t-radio-group>
-          <t-button size="small" theme="primary" :loading="tEditSaving" :disabled="tEditBinary || tEditTruncated" @click="tSaveFile">保存</t-button>
+      <div v-if="showTransfer" class="tsp transfer-panel inline-bottom">
+        <div class="side-head">
+          <span>文件传输 · {{ transferPath }}</span>
+          <t-tooltip content="同步终端工作目录">
+            <t-icon name="refresh" style="cursor: pointer; margin-right: 8px" @click="syncCwd" />
+          </t-tooltip>
+          <t-icon name="close" @click="showTransfer = false" />
         </div>
-        <div ref="tEditorEl" class="editor-wrap"></div>
-        <div v-if="tEditTruncated" class="editor-truncated">文件过大已截断显示，保存将覆盖完整文件。</div>
-      </template>
-    </t-dialog>
-
-    <!-- 内嵌下方面板（单窗口：资源监控） -->
-    <!-- 资源监控侧栏（动态仪表盘） -->
-    <div v-if="showMonitor" class="tsp monitor-panel inline-right">
-      <div class="side-head">
-        <span>资源监控 · {{ currentPaneAgent || '未连接' }}</span>
-        <t-icon name="close" @click="showMonitor = false" />
+        <div class="side-toolbar">
+          <t-button size="small" variant="outline" @click="tGoUp" :disabled="transferPath === '/'">上级</t-button>
+          <t-button size="small" theme="primary" @click="tUpload">上传</t-button>
+          <t-button-group size="small" variant="outline">
+            <t-button :theme="transferView === 'list' ? 'primary' : 'default'" @click="setTransferView('list')">
+              <t-icon name="view-list" />
+            </t-button>
+            <t-button :theme="transferView === 'icon' ? 'primary' : 'default'" @click="setTransferView('icon')">
+              <t-icon name="view-module" />
+            </t-button>
+          </t-button-group>
+          <input ref="tFileInput" type="file" style="display: none" @change="tOnPick" multiple />
+        </div>
+        <t-progress v-if="transferUploading" :percentage="uploadProgress" size="small" style="padding: 0 10px" />
+        <div class="side-body" :class="{ 'icon-mode': transferView === 'icon' }">
+          <t-loading :loading="transferLoading" size="small">
+            <!-- 列表模式 -->
+            <template v-if="transferView === 'list'">
+              <div v-for="f in transferFiles" :key="f.path" class="tf-item" @click="tEnter(f)" :title="f.name">
+                <t-icon :name="f.is_dir ? 'folder' : tfIcon(f)" :class="f.is_dir ? 'tf-dir' : 'tf-file'" />
+                <span class="tf-name">{{ f.name }}</span>
+                <span class="tf-size">{{ f.is_dir ? '' : fmtSize(f.size) }}</span>
+                <t-icon v-if="!f.is_dir" name="edit" class="tf-dl" @click.stop="tEditFile(f)" />
+                <t-icon v-if="!f.is_dir" name="download" class="tf-dl" @click.stop="tDownload(f)" />
+              </div>
+            </template>
+            <!-- 图标模式 -->
+            <div v-else class="tf-icon-grid">
+              <div
+                v-for="f in transferFiles"
+                :key="f.path"
+                class="tf-icon-item"
+                :title="f.name"
+                @dblclick="tEnter(f)"
+                @click="selectedTfPath = f.path"
+                @contextmenu.prevent.stop="onTfCtxMenu($event, f)"
+                :class="{ selected: selectedTfPath === f.path }"
+              >
+                <t-icon :name="f.is_dir ? 'folder' : tfIcon(f)" size="36px" :class="f.is_dir ? 'tf-dir' : 'tf-file'" />
+                <div class="tf-icon-name">{{ f.name }}</div>
+                <div class="tf-icon-size">{{ f.is_dir ? '' : fmtSize(f.size) }}</div>
+              </div>
+            </div>
+            <div v-if="!transferFiles.length && !transferLoading" class="tf-empty">空目录</div>
+          </t-loading>
+        </div>
       </div>
-      <div class="side-body dash-body">
-        <t-loading :loading="monLoading" size="small">
-          <template v-if="monData">
-            <!-- 系统信息 -->
-            <div class="dash-section sys-info">
-              <div class="sys-hostname">{{ monData.hostname || currentPaneAgent }}</div>
-              <div class="sys-meta">
-                <span class="sys-tag">{{ monData.os || '-' }}</span>
-                <span class="sys-tag ip">{{ monData.ip || '-' }}</span>
-              </div>
-            </div>
 
-            <!-- CPU 占用 -->
-            <div class="dash-section">
-              <div class="dash-title">CPU <span class="dash-val">{{ pct(monData.cpu_percent) }}%</span></div>
-              <div class="bar-wrap">
-                <div class="bar-fill" :style="{ width: Math.min(100, monData.cpu_percent || 0) + '%', background: barColor(monData.cpu_percent || 0) }"></div>
-              </div>
-              <div class="mon-sub" v-if="monData.cpu_count">共 {{ monData.cpu_count }} 核 · 负载 {{ num(monData.load1) }}/{{ num(monData.load5) }}/{{ num(monData.load15) }}</div>
+      <!-- 文件传输右键菜单（fullscreen 时挂载到 .term-page，避免被全屏层叠上下文遮挡） -->
+      <Teleport :to="ctxMenuTarget">
+        <div
+          v-if="tfCtxMenu.show"
+          class="tf-ctx-menu"
+          :style="{ left: tfCtxMenu.x + 'px', top: tfCtxMenu.y + 'px' }"
+          @click.stop
+        >
+          <template v-if="tfCtxMenu.file">
+            <div
+              v-if="!tfCtxMenu.file.is_dir"
+              class="tf-ctx-item"
+              @click="
+                tEditFile(tfCtxMenu.file);
+                hideTfCtxMenu();
+              "
+            >
+              <t-icon name="edit" /> 编辑
             </div>
-
-            <!-- 内存 -->
-            <div class="dash-section">
-              <div class="dash-title">内存 <span class="dash-val">{{ pct(monData.mem_percent) }}%</span></div>
-              <div class="bar-wrap mem">
-                <div class="bar-fill used" :style="{ width: memUsedPct + '%' }"></div>
-                <div class="bar-fill cached" :style="{ width: memCachedPct + '%', left: memUsedPct + '%' }" v-if="memCachedPct > 0"></div>
-              </div>
-              <div class="mem-legend">
-                <span><i class="dot used"></i>已用 {{ fmtKB(monData.mem_used_kb) }}</span>
-                <span v-if="monData.mem_cached_kb"><i class="dot cached"></i>缓存 {{ fmtKB(monData.mem_cached_kb) }}</span>
-                <span><i class="dot free"></i>空闲 {{ fmtKB((monData.mem_total_kb || 0) - (monData.mem_used_kb || 0)) }}</span>
-              </div>
-              <div class="mon-sub">总计 {{ fmtKB(monData.mem_total_kb) }}</div>
+            <div
+              v-if="!tfCtxMenu.file.is_dir"
+              class="tf-ctx-item"
+              @click="
+                tDownload(tfCtxMenu.file);
+                hideTfCtxMenu();
+              "
+            >
+              <t-icon name="download" /> 下载
             </div>
-
-            <!-- 网络：速率 + 流量曲线图 -->
-            <div class="dash-section">
-              <div class="dash-title">网络</div>
-              <div class="net-now">
-                <div class="net-cell">
-                  <div class="net-label">↓ 下载</div>
-                  <div class="net-val rx">{{ fmtRate(monData.net_rx) }}</div>
-                </div>
-                <div class="net-cell">
-                  <div class="net-label">↑ 上传</div>
-                  <div class="net-val tx">{{ fmtRate(monData.net_tx) }}</div>
-                </div>
-              </div>
-              <!-- 流量迷你曲线图（SVG） -->
-              <div class="spark-chart" v-if="netHist.length > 1">
-                <svg :viewBox="`0 0 ${netHist.length} 30`" preserveAspectRatio="none">
-                  <polyline :points="netRxPoints" fill="none" stroke="#00b42a" stroke-width="1.5" />
-                  <polyline :points="netTxPoints" fill="none" stroke="#3491fa" stroke-width="1.5" />
-                </svg>
-                <div class="spark-legend">
-                  <span><i class="dot rx"></i>下载</span>
-                  <span><i class="dot tx"></i>上传</span>
-                  <span class="total">累计 ↓{{ fmtKB(monData.net_rx_total_kb || 0) }} ↑{{ fmtKB(monData.net_tx_total_kb || 0) }}</span>
-                </div>
-              </div>
-              <div class="mon-kv"><span>TCP 连接</span><b>{{ monData.net_conns ?? '-' }}</b></div>
-            </div>
-
-            <!-- 磁盘：占用 + 读写速率 -->
-            <div class="dash-section">
-              <div class="dash-title">磁盘 <span class="dash-val">{{ pct(monData.disk_percent) }}%</span></div>
-              <div class="bar-wrap">
-                <div class="bar-fill" :style="{ width: Math.min(100, monData.disk_percent || 0) + '%', background: barColor(monData.disk_percent || 0) }"></div>
-              </div>
-              <div class="mon-sub">{{ fmtKB(monData.disk_used_kb) }} / {{ fmtKB(monData.disk_total_kb) }}</div>
-              <div class="disk-io" v-if="monData.disk_read_rate != null || monData.disk_write_rate != null">
-                <span>读 {{ fmtRate(monData.disk_read_rate) }}</span>
-                <span>写 {{ fmtRate(monData.disk_write_rate) }}</span>
-              </div>
-            </div>
-
-            <!-- 进程 -->
-            <div class="dash-section">
-              <div class="dash-title">进程</div>
-              <div class="proc-grid">
-                <div class="proc-item">
-                  <div class="proc-val">{{ monData.procs ?? '-' }}</div>
-                  <div class="proc-label">总进程</div>
-                </div>
-                <div class="proc-item">
-                  <div class="proc-val">{{ monData.running_procs ?? '-' }}</div>
-                  <div class="proc-label">运行中</div>
-                </div>
-                <div class="proc-item">
-                  <div class="proc-val">{{ monData.blocked_procs ?? '-' }}</div>
-                  <div class="proc-label">阻塞</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 运行状态 -->
-            <div class="dash-section">
-              <div class="mon-kv"><span>运行时长</span><b>{{ uptime(monData.uptime_sec) }}</b></div>
-              <div class="mon-kv"><span>延迟</span><b>{{ monData.latency_ms != null ? monData.latency_ms.toFixed(0) + 'ms' : '-' }}</b></div>
+            <div
+              class="tf-ctx-item danger"
+              @click="
+                tDeleteFile(tfCtxMenu.file);
+                hideTfCtxMenu();
+              "
+            >
+              <t-icon name="delete" /> 删除
             </div>
           </template>
-          <t-empty v-else description="暂无数据" />
-        </t-loading>
+        </div>
+      </Teleport>
+
+      <!-- 快捷键帮助对话框 -->
+      <t-dialog v-model:visible="showShortcuts" header="终端快捷键" width="520px" :footer="false">
+        <div class="shortcut-list">
+          <div class="shortcut-row">
+            <span class="keys"><kbd>Ctrl</kbd>+<kbd>`</kbd></span
+            ><span>切换到下一个窗口</span>
+          </div>
+          <div class="shortcut-row">
+            <span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>`</kbd></span
+            ><span>切换到上一个窗口</span>
+          </div>
+          <div class="shortcut-row">
+            <span class="keys"><kbd>Ctrl</kbd>+<kbd>1</kbd>~<kbd>9</kbd></span
+            ><span>直接定位到第 N 个窗口</span>
+          </div>
+          <div class="shortcut-row">
+            <span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></span
+            ><span>按方向切换（四分屏上下左右均可）</span>
+          </div>
+          <div class="shortcut-row">
+            <span class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></span
+            ><span>当前窗口全屏 / 还原</span>
+          </div>
+          <div class="shortcut-row">
+            <span class="keys"><kbd>Ctrl</kbd>+<kbd>V</kbd></span
+            ><span>粘贴剪贴板内容</span>
+          </div>
+          <div class="shortcut-row">
+            <span class="keys"><kbd>右键</kbd></span
+            ><span>选中复制 / 无选中粘贴</span>
+          </div>
+          <div class="shortcut-hint">文件管理 / 资源监控自动跟随当前聚焦窗口的路径与主机</div>
+        </div>
+      </t-dialog>
+
+      <!-- 文件编辑对话框 -->
+      <t-dialog v-model:visible="tShowEditor" :header="`编辑：${tEditPath}`" width="900px" :footer="false">
+        <div v-if="tEditBinary" class="editor-binary">二进制文件无法在线编辑，请下载后修改。</div>
+        <template v-else>
+          <div class="editor-toolbar">
+            <span class="editor-info">{{ tEditPath }}</span>
+            <t-input
+              v-model="tSearchQuery"
+              placeholder="查找"
+              size="small"
+              clearable
+              style="width: 160px"
+              @enter="tFindNext"
+              @change="tFindNext"
+            />
+            <t-button size="small" variant="outline" @click="tFindNext">查找</t-button>
+            <t-checkbox v-model="tEditMarkdown" size="small" @change="tInitEditor">Markdown</t-checkbox>
+            <t-radio-group v-model="tEditMode" size="small" @change="tInitEditor">
+              <t-radio-button value="view">查看</t-radio-button>
+              <t-radio-button value="edit">编辑</t-radio-button>
+            </t-radio-group>
+            <t-button
+              size="small"
+              theme="primary"
+              :loading="tEditSaving"
+              :disabled="tEditBinary || tEditTruncated"
+              @click="tSaveFile"
+              >保存</t-button
+            >
+          </div>
+          <div ref="tEditorEl" class="editor-wrap"></div>
+          <div v-if="tEditTruncated" class="editor-truncated">文件过大已截断显示，保存将覆盖完整文件。</div>
+        </template>
+      </t-dialog>
+
+      <!-- 内嵌下方面板（单窗口：资源监控） -->
+      <!-- 资源监控侧栏（动态仪表盘） -->
+      <div v-if="showMonitor" class="tsp monitor-panel inline-right">
+        <div class="side-head">
+          <span>资源监控 · {{ currentPaneAgent || '未连接' }}</span>
+          <t-icon name="close" @click="showMonitor = false" />
+        </div>
+        <div class="side-body dash-body">
+          <t-loading :loading="monLoading" size="small">
+            <template v-if="monData">
+              <!-- 系统信息 -->
+              <div class="dash-section sys-info">
+                <div class="sys-hostname">{{ monData.hostname || currentPaneAgent }}</div>
+                <div class="sys-meta">
+                  <span class="sys-tag">{{ monData.os || '-' }}</span>
+                  <span class="sys-tag ip">{{ monData.ip || '-' }}</span>
+                </div>
+              </div>
+
+              <!-- CPU 占用 -->
+              <div class="dash-section">
+                <div class="dash-title">
+                  CPU <span class="dash-val">{{ pct(monData.cpu_percent) }}%</span>
+                </div>
+                <div class="bar-wrap">
+                  <div
+                    class="bar-fill"
+                    :style="{
+                      width: Math.min(100, monData.cpu_percent || 0) + '%',
+                      background: barColor(monData.cpu_percent || 0),
+                    }"
+                  ></div>
+                </div>
+                <div class="mon-sub" v-if="monData.cpu_count">
+                  共 {{ monData.cpu_count }} 核 · 负载 {{ num(monData.load1) }}/{{ num(monData.load5) }}/{{
+                    num(monData.load15)
+                  }}
+                </div>
+              </div>
+
+              <!-- 内存 -->
+              <div class="dash-section">
+                <div class="dash-title">
+                  内存 <span class="dash-val">{{ pct(monData.mem_percent) }}%</span>
+                </div>
+                <div class="bar-wrap mem">
+                  <div class="bar-fill used" :style="{ width: memUsedPct + '%' }"></div>
+                  <div
+                    class="bar-fill cached"
+                    :style="{ width: memCachedPct + '%', left: memUsedPct + '%' }"
+                    v-if="memCachedPct > 0"
+                  ></div>
+                </div>
+                <div class="mem-legend">
+                  <span><i class="dot used"></i>已用 {{ fmtKB(monData.mem_used_kb) }}</span>
+                  <span v-if="monData.mem_cached_kb"
+                    ><i class="dot cached"></i>缓存 {{ fmtKB(monData.mem_cached_kb) }}</span
+                  >
+                  <span
+                    ><i class="dot free"></i>空闲
+                    {{ fmtKB((monData.mem_total_kb || 0) - (monData.mem_used_kb || 0)) }}</span
+                  >
+                </div>
+                <div class="mon-sub">总计 {{ fmtKB(monData.mem_total_kb) }}</div>
+              </div>
+
+              <!-- 网络：速率 + 流量曲线图 -->
+              <div class="dash-section">
+                <div class="dash-title">网络</div>
+                <div class="net-now">
+                  <div class="net-cell">
+                    <div class="net-label">↓ 下载</div>
+                    <div class="net-val rx">{{ fmtRate(monData.net_rx) }}</div>
+                  </div>
+                  <div class="net-cell">
+                    <div class="net-label">↑ 上传</div>
+                    <div class="net-val tx">{{ fmtRate(monData.net_tx) }}</div>
+                  </div>
+                </div>
+                <!-- 流量迷你曲线图（SVG） -->
+                <div class="spark-chart" v-if="netHist.length > 1">
+                  <svg :viewBox="`0 0 ${netHist.length} 30`" preserveAspectRatio="none">
+                    <polyline :points="netRxPoints" fill="none" stroke="#00b42a" stroke-width="1.5" />
+                    <polyline :points="netTxPoints" fill="none" stroke="#3491fa" stroke-width="1.5" />
+                  </svg>
+                  <div class="spark-legend">
+                    <span><i class="dot rx"></i>下载</span>
+                    <span><i class="dot tx"></i>上传</span>
+                    <span class="total"
+                      >累计 ↓{{ fmtKB(monData.net_rx_total_kb || 0) }} ↑{{ fmtKB(monData.net_tx_total_kb || 0) }}</span
+                    >
+                  </div>
+                </div>
+                <div class="mon-kv">
+                  <span>TCP 连接</span><b>{{ monData.net_conns ?? '-' }}</b>
+                </div>
+              </div>
+
+              <!-- 磁盘：占用 + 读写速率 -->
+              <div class="dash-section">
+                <div class="dash-title">
+                  磁盘 <span class="dash-val">{{ pct(monData.disk_percent) }}%</span>
+                </div>
+                <div class="bar-wrap">
+                  <div
+                    class="bar-fill"
+                    :style="{
+                      width: Math.min(100, monData.disk_percent || 0) + '%',
+                      background: barColor(monData.disk_percent || 0),
+                    }"
+                  ></div>
+                </div>
+                <div class="mon-sub">{{ fmtKB(monData.disk_used_kb) }} / {{ fmtKB(monData.disk_total_kb) }}</div>
+                <div class="disk-io" v-if="monData.disk_read_rate != null || monData.disk_write_rate != null">
+                  <span>读 {{ fmtRate(monData.disk_read_rate) }}</span>
+                  <span>写 {{ fmtRate(monData.disk_write_rate) }}</span>
+                </div>
+              </div>
+
+              <!-- 进程 -->
+              <div class="dash-section">
+                <div class="dash-title">进程</div>
+                <div class="proc-grid">
+                  <div class="proc-item">
+                    <div class="proc-val">{{ monData.procs ?? '-' }}</div>
+                    <div class="proc-label">总进程</div>
+                  </div>
+                  <div class="proc-item">
+                    <div class="proc-val">{{ monData.running_procs ?? '-' }}</div>
+                    <div class="proc-label">运行中</div>
+                  </div>
+                  <div class="proc-item">
+                    <div class="proc-val">{{ monData.blocked_procs ?? '-' }}</div>
+                    <div class="proc-label">阻塞</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 运行状态 -->
+              <div class="dash-section">
+                <div class="mon-kv">
+                  <span>运行时长</span><b>{{ uptime(monData.uptime_sec) }}</b>
+                </div>
+                <div class="mon-kv">
+                  <span>延迟</span><b>{{ monData.latency_ms != null ? monData.latency_ms.toFixed(0) + 'ms' : '-' }}</b>
+                </div>
+              </div>
+            </template>
+            <t-empty v-else description="暂无数据" />
+          </t-loading>
+        </div>
       </div>
     </div>
-    </div>
-
-    
 
     <!-- 命令历史面板（单窗口模式显示在右侧） -->
     <div v-if="layout === '1' && showHistory" class="cmd-history">
@@ -364,13 +457,9 @@
         <t-icon name="close" @click="showHistory = false" />
       </div>
       <div class="cmd-history-list">
-        <div
-          v-for="(cmd, i) in cmdHistory"
-          :key="i"
-          class="cmd-history-item"
-          @click="insertCmd(cmd)"
-          :title="cmd"
-        >{{ cmd }}</div>
+        <div v-for="(cmd, i) in cmdHistory" :key="i" class="cmd-history-item" @click="insertCmd(cmd)" :title="cmd">
+          {{ cmd }}
+        </div>
         <div v-if="cmdHistory.length === 0" class="cmd-empty">暂无命令记录</div>
       </div>
       <div class="cmd-history-foot">
@@ -402,8 +491,20 @@
     </t-dialog>
 
     <!-- 关闭标签确认 -->
-    <t-dialog v-model:visible="showCloseConfirm" header="关闭标签" @confirm="doCloseTab" @cancel="() => { showCloseConfirm = false; pendingCloseTabId = ''; }">
-      <p>确定关闭标签 <b>{{ closingTabTitle }}</b> 吗？</p>
+    <t-dialog
+      v-model:visible="showCloseConfirm"
+      header="关闭标签"
+      @confirm="doCloseTab"
+      @cancel="
+        () => {
+          showCloseConfirm = false;
+          pendingCloseTabId = '';
+        }
+      "
+    >
+      <p>
+        确定关闭标签 <b>{{ closingTabTitle }}</b> 吗？
+      </p>
       <p class="warn-text" v-if="closingTabPanes > 0">
         该标签内有 {{ closingTabPanes }} 个活跃终端会话，关闭后其中的进程将被终止。
       </p>
@@ -441,10 +542,20 @@ interface Pane {
   displayName?: string; // 缓存的主机名(ip)，连接后固定显示，避免反查失败回退 SHA
   remark?: string; // 用户自定义备注名，优先显示
 }
-interface Tab { id: string; title: string; panes: string[]; customTitle?: string }
+interface Tab {
+  id: string;
+  title: string;
+  panes: string[];
+  customTitle?: string;
+}
 interface SuspendedItem {
-  id: string; agent_id: string; created_at: number; updated_at: number;
-  suspended: boolean; attached: boolean; buffered: number;
+  id: string;
+  agent_id: string;
+  created_at: number;
+  updated_at: number;
+  suspended: boolean;
+  attached: boolean;
+  buffered: number;
   remark?: string; // 用户备注名
 }
 
@@ -548,7 +659,10 @@ function onTfCtxMenu(e: MouseEvent, f: any) {
   tfCtxMenu.y = e.clientY;
   tfCtxMenu.file = f;
 }
-function hideTfCtxMenu() { tfCtxMenu.show = false; tfCtxMenu.file = null; }
+function hideTfCtxMenu() {
+  tfCtxMenu.show = false;
+  tfCtxMenu.file = null;
+}
 
 /* 文件传输侧栏 */
 const showTransfer = ref(false);
@@ -693,14 +807,16 @@ async function loadAgents() {
 
 async function fetchSuspended() {
   try {
-  const tk = readTk();
+    const tk = readTk();
     const r = await fetch('/api/terminals', { headers: { Authorization: 'Bearer ' + tk } });
     const d = await r.json();
     suspendedSessions.value = d.data || [];
     const m = new Map<string, SuspendedItem>();
     for (const item of suspendedSessions.value) m.set(item.id, item);
     suspendedMap.value = m;
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 
 function paneStyle(idx: number) {
@@ -745,9 +861,10 @@ function makeResizable() {
 function addDivider(grid: HTMLElement, dir: 'vertical' | 'horizontal', onDrag: (delta: number) => void) {
   const d = document.createElement('div');
   d.className = `grid-divider grid-divider-${dir}`;
-  d.style.cssText = dir === 'vertical'
-    ? 'position:absolute;left:50%;top:0;bottom:0;width:2px;cursor:col-resize;background:rgba(255,255,255,0.06);z-index:10;opacity:0.5;'
-    : 'position:absolute;left:0;right:0;top:50%;height:2px;cursor:row-resize;background:rgba(255,255,255,0.06);z-index:10;opacity:0.5;';
+  d.style.cssText =
+    dir === 'vertical'
+      ? 'position:absolute;left:50%;top:0;bottom:0;width:2px;cursor:col-resize;background:rgba(255,255,255,0.06);z-index:10;opacity:0.5;'
+      : 'position:absolute;left:0;right:0;top:50%;height:2px;cursor:row-resize;background:rgba(255,255,255,0.06);z-index:10;opacity:0.5;';
   d.addEventListener('mousedown', (e) => {
     e.preventDefault();
     const start = dir === 'vertical' ? e.clientX : e.clientY;
@@ -830,10 +947,7 @@ function setTermEl(id: string, el: HTMLElement) {
 async function ensureXterm(pane: Pane) {
   // DOM 常驻不销毁，term 存在即返回
   if (pane.term) return;
-  const [{ Terminal }, { FitAddon }] = await Promise.all([
-    import('@xterm/xterm'),
-    import('@xterm/addon-fit'),
-  ]);
+  const [{ Terminal }, { FitAddon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]);
   await import('@xterm/xterm/css/xterm.css');
   const styleCfg = TERM_STYLES[termStyle.value] || TERM_STYLES.default;
   const t = new Terminal({
@@ -857,9 +971,12 @@ async function ensureXterm(pane: Pane) {
       if (sel) {
         // 有选中时先复制
         if (navigator.clipboard && window.isSecureContext) {
-          navigator.clipboard.writeText(sel).then(() => {
-            MessagePlugin.success('已复制 ' + sel.length + ' 字符');
-          }).catch(() => {});
+          navigator.clipboard
+            .writeText(sel)
+            .then(() => {
+              MessagePlugin.success('已复制 ' + sel.length + ' 字符');
+            })
+            .catch(() => {});
         }
         return;
       }
@@ -895,9 +1012,12 @@ async function ensureXterm(pane: Pane) {
     e.stopPropagation();
     const sel = t.getSelection?.() || '';
     if (sel) {
-      navigator.clipboard.writeText(sel).then(() => {
-        MessagePlugin.success('已复制 ' + sel.length + ' 字符');
-      }).catch(() => {});
+      navigator.clipboard
+        .writeText(sel)
+        .then(() => {
+          MessagePlugin.success('已复制 ' + sel.length + ' 字符');
+        })
+        .catch(() => {});
     } else {
       doPasteFromClipboard(pane);
     }
@@ -913,8 +1033,14 @@ async function ensureXterm(pane: Pane) {
     }
     // Ctrl+数字：在 xterm 层直接切换窗格并阻止浏览器默认（Chrome 会用 Ctrl+1-9 切标签页，
     // 必须 preventDefault + return false 才能到达切换逻辑，解决 Ctrl+3/4 切不到下方窗格）
-    if (event.type === 'keydown' && event.ctrlKey && !event.shiftKey && !event.altKey
-        && event.key >= '1' && event.key <= '9') {
+    if (
+      event.type === 'keydown' &&
+      event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key >= '1' &&
+      event.key <= '9'
+    ) {
       event.preventDefault();
       event.stopPropagation();
       const panes = panesForRender.value;
@@ -923,8 +1049,12 @@ async function ensureXterm(pane: Pane) {
       return false;
     }
     // Ctrl+`：xterm 层循环切换（更可靠，不被浏览器拦截）
-    if (event.type === 'keydown' && event.ctrlKey && !event.altKey
-        && (event.key === '`' || event.code === 'Backquote')) {
+    if (
+      event.type === 'keydown' &&
+      event.ctrlKey &&
+      !event.altKey &&
+      (event.key === '`' || event.code === 'Backquote')
+    ) {
       event.preventDefault();
       event.stopPropagation();
       const panes = panesForRender.value;
@@ -949,7 +1079,17 @@ async function ensureXterm(pane: Pane) {
 
 function makePane(agentId: string): Pane {
   const id = nextId('pane');
-  const p: Pane = { id, agentId, state: 'closed', ws: null, term: null, fit: null, suspend: false, sessionId: '', cwd: '/' };
+  const p: Pane = {
+    id,
+    agentId,
+    state: 'closed',
+    ws: null,
+    term: null,
+    fit: null,
+    suspend: false,
+    sessionId: '',
+    cwd: '/',
+  };
   panes.value.push(p);
   return p;
 }
@@ -978,14 +1118,20 @@ async function connectPane(pane: Pane) {
           pane.sessionId = m.session_id;
           return;
         }
-      } catch { /* 非 JSON，作为终端输出 */ }
+      } catch {
+        /* 非 JSON，作为终端输出 */
+      }
       pane.term?.write(ev.data);
       trackCwd(pane, ev.data);
     } else {
       const bytes = new Uint8Array(ev.data as ArrayBuffer);
       pane.term?.write(bytes);
       // 解析提示符，同步工作目录到文件传输面板
-      try { trackCwd(pane, new TextDecoder().decode(bytes)); } catch { /* ignore */ }
+      try {
+        trackCwd(pane, new TextDecoder().decode(bytes));
+      } catch {
+        /* ignore */
+      }
     }
   };
   ws.onclose = () => {
@@ -994,7 +1140,9 @@ async function connectPane(pane: Pane) {
       pane.term?.writeln('\r\n\x1b[33m[连接已关闭]\x1b[0m');
     }
   };
-  ws.onerror = () => { pane.state = 'closed'; };
+  ws.onerror = () => {
+    pane.state = 'closed';
+  };
 }
 
 async function disconnectPane(pane: Pane) {
@@ -1005,7 +1153,9 @@ async function disconnectPane(pane: Pane) {
         pane.ws.send(JSON.stringify({ type: 'suspend', cols: 1, rows: 1, remark: pane.remark || '' }));
       }
       pane.ws.close();
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
     pane.ws = null;
   }
   pane.state = 'closed';
@@ -1032,7 +1182,9 @@ const paneSelectOptions = computed(() => {
   return opts;
 });
 
-function shortSid(id: string) { return id.slice(0, 8); }
+function shortSid(id: string) {
+  return id.slice(0, 8);
+}
 
 /** pane 标题显示：agentId 反查主机名(ip)，而非 SHA */
 /** 下拉框选中值：与 options 的 agent:/sess: 前缀格式对齐（否则匹配不到显示原始 SHA） */
@@ -1099,7 +1251,9 @@ async function toggleSuspend(pane: Pane, on: boolean) {
   if (pane.ws && pane.ws.readyState === WebSocket.OPEN) {
     try {
       pane.ws.send(JSON.stringify({ type: 'suspend', cols: on ? 1 : 0, rows: 0, remark: pane.remark || '' }));
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   }
   MessagePlugin.info(on ? '已挂起（断开后进程继续运行）' : '已取消挂起');
 }
@@ -1107,9 +1261,10 @@ async function toggleSuspend(pane: Pane, on: boolean) {
 function addTab(preferAgent?: string) {
   const id = nextId('tab');
   // 指定主机优先（?agent= 直达，如主机列表终端按钮），其次第一台在线，最后列表首个
-  const def = (preferAgent && agents.value.find((a: any) => a.value === preferAgent))
-    || agents.value.find((a: any) => a.online)
-    || agents.value[0];
+  const def =
+    (preferAgent && agents.value.find((a: any) => a.value === preferAgent)) ||
+    agents.value.find((a: any) => a.online) ||
+    agents.value[0];
   const defaultAgent = def?.value || '';
   const ids: string[] = [];
   for (let i = 0; i < Math.max(paneCount.value, 1); i++) {
@@ -1188,8 +1343,16 @@ function doCloseTab() {
       if (closeKeepRunning.value) {
         p.suspend = true;
       }
-      try { disconnectPane(p); } catch (e) { /* ignore */ }
-      try { p.term?.dispose(); } catch (e) { /* ignore */ }
+      try {
+        disconnectPane(p);
+      } catch (e) {
+        /* ignore */
+      }
+      try {
+        p.term?.dispose();
+      } catch (e) {
+        /* ignore */
+      }
     }
   });
   panes.value = panes.value.filter((p) => !tab.panes.includes(p.id));
@@ -1226,11 +1389,17 @@ function setLayout(l: '1' | '2v' | '2h' | '4') {
 
 function fitAll() {
   panesForRender.value.forEach((p) => {
-    try { p.fit?.fit(); } catch { /* ignore */ }
+    try {
+      p.fit?.fit();
+    } catch {
+      /* ignore */
+    }
   });
 }
 
-function onResize() { fitAll(); }
+function onResize() {
+  fitAll();
+}
 
 async function resumeSession(item: SuspendedItem) {
   // 新开一个标签并附着到该会话
@@ -1264,15 +1433,20 @@ function toggleFullscreen() {
   const el = document.querySelector('.term-page') as HTMLElement | null;
   if (!el) return;
   if (!document.fullscreenElement) {
-    el.requestFullscreen?.().then(() => {
-      isFullscreen.value = true;
-      setTimeout(fitAll, 150);
-    }).catch(() => {});
+    el.requestFullscreen?.()
+      .then(() => {
+        isFullscreen.value = true;
+        setTimeout(fitAll, 150);
+      })
+      .catch(() => {});
   } else {
-    document.exitFullscreen?.().then(() => {
-      isFullscreen.value = false;
-      setTimeout(fitAll, 150);
-    }).catch(() => {});
+    document
+      .exitFullscreen?.()
+      .then(() => {
+        isFullscreen.value = false;
+        setTimeout(fitAll, 150);
+      })
+      .catch(() => {});
   }
 }
 
@@ -1281,11 +1455,19 @@ function fullscreenPane(pane: Pane) {
   const el = pane.el?.closest('.pane') as HTMLElement | null;
   if (!el) return;
   if (!document.fullscreenElement) {
-    el.requestFullscreen?.().then(() => {
-      setTimeout(() => { pane.fit?.fit(); pane.term?.focus(); }, 150);
-    }).catch(() => {});
+    el.requestFullscreen?.()
+      .then(() => {
+        setTimeout(() => {
+          pane.fit?.fit();
+          pane.term?.focus();
+        }, 150);
+      })
+      .catch(() => {});
   } else {
-    document.exitFullscreen?.().then(() => setTimeout(fitAll, 150)).catch(() => {});
+    document
+      .exitFullscreen?.()
+      .then(() => setTimeout(fitAll, 150))
+      .catch(() => {});
   }
 }
 
@@ -1305,7 +1487,7 @@ function insertCmd(cmd: string) {
  * 提示符形态多样：
  *   [root@host /path]#     （带方括号）
  *   root@host:/path#       （不带）
- *   root@host:/path $ 
+ *   root@host:/path $
  *   root@host ~ #
  * 用 ANSI 转义剥离后按最后一个空格前的段取路径。
  */
@@ -1378,7 +1560,9 @@ async function doPasteFromClipboard(pane: Pane) {
         MessagePlugin.success('已粘贴 ' + txt.length + ' 字符');
       }
       return;
-    } catch { /* 降级 */ }
+    } catch {
+      /* 降级 */
+    }
   }
   // HTTP 环境：execCommand('paste') 降级
   try {
@@ -1396,7 +1580,9 @@ async function doPasteFromClipboard(pane: Pane) {
       MessagePlugin.success('已粘贴 ' + txt.length + ' 字符');
       return;
     }
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
   // 最终提示
   MessagePlugin.warning('HTTP 环境浏览器限制自动粘贴，请用 Ctrl+V');
   pane.term?.focus();
@@ -1418,7 +1604,9 @@ function attachCopyMenu(pane: Pane) {
         const txt = await navigator.clipboard.readText();
         if (txt) sendPaste(pane, txt);
         return;
-      } catch { /* 降级 */ }
+      } catch {
+        /* 降级 */
+      }
     }
     // HTTP 环境：execCommand('paste') 被禁用，改为提示用户用 Ctrl+V
     // 但先尝试从 window 读剪贴板（某些浏览器允许）
@@ -1437,7 +1625,9 @@ function attachCopyMenu(pane: Pane) {
         MessagePlugin.success('已粘贴 ' + txt.length + ' 字符');
         return;
       }
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
 
     // 最终降级：显示提示，引导用户用 Ctrl+V
     MessagePlugin.warning('HTTP 环境浏览器限制自动粘贴，请用 Ctrl+V 粘贴');
@@ -1454,7 +1644,9 @@ function attachCopyMenu(pane: Pane) {
         await navigator.clipboard.writeText(sel);
         MessagePlugin.success('已复制 ' + sel.length + ' 字符');
         return true;
-      } catch { /* 降级 */ }
+      } catch {
+        /* 降级 */
+      }
     }
     // 降级：临时 textarea + execCommand('copy')
     const ta = document.createElement('textarea');
@@ -1470,24 +1662,32 @@ function attachCopyMenu(pane: Pane) {
   }
 
   // 右键菜单：绑定到 pane 容器（canvas 会阻止冒泡，需要 capture 阶段）
-  el.addEventListener('contextmenu', (e: MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const sel = pane.term?.getSelection?.() || '';
-    if (sel) doCopy();
-    else doPaste();
-  }, true); // capture 阶段，确保 xterm canvas 不拦截
-
-  // 同时绑定到 xterm 的 textarea（输入区域右键）
-  const textEl = el.querySelector('.xterm-helper-textarea') as HTMLElement | null;
-  if (textEl) {
-    textEl.addEventListener('contextmenu', (e: MouseEvent) => {
+  el.addEventListener(
+    'contextmenu',
+    (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
       const sel = pane.term?.getSelection?.() || '';
       if (sel) doCopy();
       else doPaste();
-    }, true);
+    },
+    true,
+  ); // capture 阶段，确保 xterm canvas 不拦截
+
+  // 同时绑定到 xterm 的 textarea（输入区域右键）
+  const textEl = el.querySelector('.xterm-helper-textarea') as HTMLElement | null;
+  if (textEl) {
+    textEl.addEventListener(
+      'contextmenu',
+      (e: MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const sel = pane.term?.getSelection?.() || '';
+        if (sel) doCopy();
+        else doPaste();
+      },
+      true,
+    );
   }
 }
 
@@ -1539,8 +1739,12 @@ const currentPaneAgent = computed(() => {
   return (focused || list[0])?.agentId || '';
 });
 
-function pct(v: any) { return v == null ? '-' : Number(v).toFixed(1); }
-function num(v: any) { return v == null ? '-' : Number(v).toFixed(2); }
+function pct(v: any) {
+  return v == null ? '-' : Number(v).toFixed(1);
+}
+function num(v: any) {
+  return v == null ? '-' : Number(v).toFixed(2);
+}
 function barColor(v: any) {
   const n = Number(v) || 0;
   if (n >= 90) return '#e34d59';
@@ -1561,7 +1765,9 @@ function fmtRate(bps: any) {
 }
 function uptime(sec: any) {
   const s0 = Number(sec) || 0;
-  const d = Math.floor(s0 / 86400), h = Math.floor((s0 % 86400) / 3600), m = Math.floor((s0 % 3600) / 60);
+  const d = Math.floor(s0 / 86400),
+    h = Math.floor((s0 % 86400) / 3600),
+    m = Math.floor((s0 % 3600) / 60);
   if (d) return `${d}天${h}时`;
   if (h) return `${h}时${m}分`;
   return `${m}分`;
@@ -1607,8 +1813,14 @@ function toggleMonitor() {
     if (monTimer) window.clearInterval(monTimer);
     monTimer = window.setInterval(fetchMonitor, 2000);
   } else {
-    if (netHistTimer) { window.clearInterval(netHistTimer); netHistTimer = undefined; }
-    if (monTimer) { window.clearInterval(monTimer); monTimer = undefined; }
+    if (netHistTimer) {
+      window.clearInterval(netHistTimer);
+      netHistTimer = undefined;
+    }
+    if (monTimer) {
+      window.clearInterval(monTimer);
+      monTimer = undefined;
+    }
   }
 }
 
@@ -1617,7 +1829,12 @@ function toggleMonitor() {
 function rebuildActiveTerminals() {
   nextTick(() => {
     for (const pane of panesForRender.value) {
-      try { pane.fit?.fit(); pane.term?.focus(); } catch { /* ignore */ }
+      try {
+        pane.fit?.fit();
+        pane.term?.focus();
+      } catch {
+        /* ignore */
+      }
     }
   });
 }
@@ -1636,19 +1853,59 @@ function refreshSidePanels() {
 function tfIcon(f: any): string {
   const ext = (f.name.split('.').pop() || '').toLowerCase();
   const map: Record<string, string> = {
-    md: 'file-word', txt: 'file', log: 'file',
-    js: 'file-code', jsx: 'file-code', ts: 'file-code', tsx: 'file-code',
-    py: 'file-code', go: 'file-code', c: 'file-code', h: 'file-code',
-    cpp: 'file-code', java: 'file-code', sh: 'file-code', bash: 'file-code',
-    json: 'file-code', yaml: 'file-code', yml: 'file-code', xml: 'file-code', toml: 'file-code',
-    html: 'file-code', css: 'file-code', scss: 'file-code', less: 'file-code', vue: 'file-code',
-    png: 'image', jpg: 'image', jpeg: 'image', gif: 'image', svg: 'image', webp: 'image',
-    zip: 'file-zip', tar: 'file-zip', gz: 'file-zip', '7z': 'file-zip', rar: 'file-zip',
-    pdf: 'file-pdf', doc: 'file-word', docx: 'file-word',
-    xls: 'file-excel', xlsx: 'file-excel', csv: 'file-excel',
-    mp4: 'video', mkv: 'video', mp3: 'sound', wav: 'sound', flac: 'sound',
-    service: 'setting', conf: 'setting', ini: 'setting', env: 'setting',
-    dockerfile: 'layers', 'docker-compose': 'layers',
+    md: 'file-word',
+    txt: 'file',
+    log: 'file',
+    js: 'file-code',
+    jsx: 'file-code',
+    ts: 'file-code',
+    tsx: 'file-code',
+    py: 'file-code',
+    go: 'file-code',
+    c: 'file-code',
+    h: 'file-code',
+    cpp: 'file-code',
+    java: 'file-code',
+    sh: 'file-code',
+    bash: 'file-code',
+    json: 'file-code',
+    yaml: 'file-code',
+    yml: 'file-code',
+    xml: 'file-code',
+    toml: 'file-code',
+    html: 'file-code',
+    css: 'file-code',
+    scss: 'file-code',
+    less: 'file-code',
+    vue: 'file-code',
+    png: 'image',
+    jpg: 'image',
+    jpeg: 'image',
+    gif: 'image',
+    svg: 'image',
+    webp: 'image',
+    zip: 'file-zip',
+    tar: 'file-zip',
+    gz: 'file-zip',
+    '7z': 'file-zip',
+    rar: 'file-zip',
+    pdf: 'file-pdf',
+    doc: 'file-word',
+    docx: 'file-word',
+    xls: 'file-excel',
+    xlsx: 'file-excel',
+    csv: 'file-excel',
+    mp4: 'video',
+    mkv: 'video',
+    mp3: 'sound',
+    wav: 'sound',
+    flac: 'sound',
+    service: 'setting',
+    conf: 'setting',
+    ini: 'setting',
+    env: 'setting',
+    dockerfile: 'layers',
+    'docker-compose': 'layers',
   };
   return map[ext] || 'file';
 }
@@ -1752,9 +2009,16 @@ async function tEditFile(f: any) {
       const dlg = DialogPlugin.confirm({
         header: '二进制文件',
         body: `${f.name} 是二进制文件，无法在线编辑。是否下载？`,
-        confirmBtn: '下载', cancelBtn: '取消',
-        onConfirm: async () => { dlg.destroy(); await tDownload(f); },
-        onCancel: () => { dlg.destroy(); tShowEditor.value = false; },
+        confirmBtn: '下载',
+        cancelBtn: '取消',
+        onConfirm: async () => {
+          dlg.destroy();
+          await tDownload(f);
+        },
+        onCancel: () => {
+          dlg.destroy();
+          tShowEditor.value = false;
+        },
       });
     } else {
       tEditContent.value = r.content;
@@ -1803,7 +2067,10 @@ async function tInitEditor() {
 }
 
 function tDestroyEditor() {
-  if (tCmView) { tCmView.destroy(); tCmView = null; }
+  if (tCmView) {
+    tCmView.destroy();
+    tCmView = null;
+  }
 }
 
 /** 编辑器内查找下一个匹配 */
@@ -1814,7 +2081,10 @@ function tFindNext() {
   const doc = tCmView.state.doc.toString();
   let idx = doc.indexOf(q, cur);
   if (idx < 0) idx = doc.indexOf(q); // 回绕到开头
-  if (idx < 0) { MessagePlugin.info('未找到: ' + q); return; }
+  if (idx < 0) {
+    MessagePlugin.info('未找到: ' + q);
+    return;
+  }
   tCmView.dispatch({
     selection: { anchor: idx, head: idx + q.length },
     effects: EditorView.scrollIntoView(idx, { y: 'center' }),
@@ -1954,14 +2224,15 @@ function onKeydown(e: KeyboardEvent) {
   if (e.ctrlKey && e.shiftKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
     e.preventDefault();
     const pos = paneGridPos(cur, panes.length);
-    let dc = 0, dr = 0;
+    let dc = 0,
+      dr = 0;
     if (e.key === 'ArrowLeft') dc = -1;
     if (e.key === 'ArrowRight') dc = 1;
     if (e.key === 'ArrowUp') dr = -1;
     if (e.key === 'ArrowDown') dr = 1;
     // 目标行列（环绕）
-    const nc = ((pos.col + dc) % pos.cols + pos.cols) % pos.cols;
-    const nr = ((pos.row + dr) % pos.rows + pos.rows) % pos.rows;
+    const nc = (((pos.col + dc) % pos.cols) + pos.cols) % pos.cols;
+    const nr = (((pos.row + dr) % pos.rows) + pos.rows) % pos.rows;
     // 反查索引：布局决定映射
     let target: number;
     if (layout.value === '2v') target = nc;
@@ -1988,12 +2259,12 @@ onMounted(async () => {
   if (tabs.value.length === 0) {
     const defaultAgent = props.agentId || (route.query.agent as string) || agents.value[0]?.value || '';
     if (defaultAgent) {
-    addTab(defaultAgent);
-    // 单窗格模式默认聚焦第一个
-    nextTick(() => {
-      focusPane(panesForRender.value[0]);
-    });
-  }
+      addTab(defaultAgent);
+      // 单窗格模式默认聚焦第一个
+      nextTick(() => {
+        focusPane(panesForRender.value[0]);
+      });
+    }
   }
   window.addEventListener('resize', onResize);
   window.addEventListener('keydown', onKeydown);
@@ -2048,16 +2319,33 @@ onUnmounted(() => {
   border-radius: 6px;
   flex-wrap: wrap;
 }
-.hint { font-size: 12px; color: var(--td-text-color-secondary); }
-.tab-bar { display: flex; gap: 2px; padding: 6px 12px 0; overflow-x: auto; }
+.hint {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+}
+.tab-bar {
+  display: flex;
+  gap: 2px;
+  padding: 6px 12px 0;
+  overflow-x: auto;
+}
 .tab-item {
-  display: flex; align-items: center; gap: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 12px;
   background: var(--td-bg-color-container);
   border-radius: 6px 6px 0 0;
-  cursor: pointer; font-size: 13px; opacity: 0.65; white-space: nowrap;
+  cursor: pointer;
+  font-size: 13px;
+  opacity: 0.65;
+  white-space: nowrap;
 }
-.tab-item.active { opacity: 1; background: #1e1e1e; color: #d4d4d4; }
+.tab-item.active {
+  opacity: 1;
+  background: #1e1e1e;
+  color: #d4d4d4;
+}
 .tab-close {
   position: relative;
   cursor: pointer;
@@ -2075,20 +2363,46 @@ onUnmounted(() => {
   border-radius: 3px;
   user-select: none;
 }
-.tab-close:hover { color: #e34d59; opacity: 1; background: rgba(255, 255, 255, 0.08); }
+.tab-close:hover {
+  color: #e34d59;
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
 .term-grid {
   flex: 1;
-  margin-right: 0; display: grid; gap: 4px; min-height: 0; padding: 4px;
-  background: #141414; border-radius: 0 6px 6px 6px;
+  margin-right: 0;
+  display: grid;
+  gap: 4px;
+  min-height: 0;
+  padding: 4px;
+  background: #141414;
+  border-radius: 0 6px 6px 6px;
 }
-.layout-1 { grid-template-columns: 1fr; grid-template-rows: 1fr; }
-.layout-2v { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
-.layout-2h { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
-.layout-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.layout-1 {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+.layout-2v {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr;
+}
+.layout-2h {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.layout-4 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
 
 .pane {
-  display: flex; flex-direction: column; min-width: 0; min-height: 0;
-  background: #1e1e1e; border-radius: 4px; overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #1e1e1e;
+  border-radius: 4px;
+  overflow: hidden;
 }
 .pane.focused {
   box-shadow: inset 3px 0 0 0 #00ff41; /* 仅左侧亮绿色，避免四边产生误解 */
@@ -2111,16 +2425,39 @@ onUnmounted(() => {
   font-size: 13px;
 }
 .pane-bar {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 3px 8px; background: #252526; font-size: 11px; color: #9d9d9d; flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 8px;
+  background: #252526;
+  font-size: 11px;
+  color: #9d9d9d;
+  flex-shrink: 0;
 }
-.pane-state.st-open { color: #4ec9b0; }
-.pane-state.st-connecting { color: #dcdcaa; }
-.pane-state.st-closed { color: #f48771; }
-.pane-ico { cursor: pointer; }
-.pane-ico:hover { color: #fff; }
-.pane-body { flex: 1; min-height: 0; padding: 2px; }
-.warn-text { color: #ed7b2f; font-size: 13px; }
+.pane-state.st-open {
+  color: #4ec9b0;
+}
+.pane-state.st-connecting {
+  color: #dcdcaa;
+}
+.pane-state.st-closed {
+  color: #f48771;
+}
+.pane-ico {
+  cursor: pointer;
+}
+.pane-ico:hover {
+  color: #fff;
+}
+.pane-body {
+  flex: 1;
+  min-height: 0;
+  padding: 2px;
+}
+.warn-text {
+  color: #ed7b2f;
+  font-size: 13px;
+}
 
 /* 挂起文字在深色 pane 上用白色 */
 .pane-bar :deep(.suspend-white .t-checkbox__label) {
@@ -2156,7 +2493,9 @@ onUnmounted(() => {
   font-weight: 600;
   border-bottom: 1px solid var(--td-component-stroke);
 }
-.cmd-history-head .t-icon { cursor: pointer; }
+.cmd-history-head .t-icon {
+  cursor: pointer;
+}
 .cmd-history-list {
   flex: 1;
   overflow-y: auto;
@@ -2190,24 +2529,59 @@ onUnmounted(() => {
 }
 
 /* ===== 侧栏（监控/传输）===== */
-.tsp{position:relative;display:flex;flex-direction:column;background:var(--td-bg-color-container);border-left:1px solid var(--td-component-stroke);z-index:100}
+.tsp {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--td-bg-color-container);
+  border-left: 1px solid var(--td-component-stroke);
+  z-index: 100;
+}
 /* 多窗口：恢复浮层定位 */
-.work-area:not(.inline-panels) .tsp{position:fixed;right:0;top:96px;bottom:0;width:300px;box-shadow:-2px 0 8px rgba(0,0,0,0.08)}
+.work-area:not(.inline-panels) .tsp {
+  position: fixed;
+  right: 0;
+  top: 96px;
+  bottom: 0;
+  width: 300px;
+  box-shadow: -2px 0 8px rgba(0, 0, 0, 0.08);
+}
 /* 单屏嵌入：监控在右、文件在下（覆盖 position:fixed，强制嵌入布局） */
 .work-area.inline-panels .tsp.monitor-panel,
-.work-area.inline-panels .monitor-panel.inline-right{position:static !important;width:260px !important;flex-shrink:0;border-left:1px solid var(--td-component-stroke);align-self:stretch;max-height:none !important;box-shadow:none !important;top:auto !important;bottom:auto !important;right:auto !important;left:auto !important}
-.work-area.inline-panels .tsp.transfer-panel{width:100% !important;height:320px;max-height:320px;border-left:none;border-top:1px solid var(--td-component-stroke);flex-shrink:0;flex-basis:100%;order:999}
+.work-area.inline-panels .monitor-panel.inline-right {
+  position: static !important;
+  width: 260px !important;
+  flex-shrink: 0;
+  border-left: 1px solid var(--td-component-stroke);
+  align-self: stretch;
+  max-height: none !important;
+  box-shadow: none !important;
+  top: auto !important;
+  bottom: auto !important;
+  right: auto !important;
+  left: auto !important;
+}
+.work-area.inline-panels .tsp.transfer-panel {
+  width: 100% !important;
+  height: 320px;
+  max-height: 320px;
+  border-left: none;
+  border-top: 1px solid var(--td-component-stroke);
+  flex-shrink: 0;
+  flex-basis: 100%;
+  order: 999;
+}
 .work-area.inline-panels .term-grid {
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
-  background: var(--td-bg-color-container);
-  border-left: 1px solid var(--td-component-stroke);
-  display: flex;
-  flex-direction: column;
-  z-index: 100;
-  box-shadow: -2px 0 8px rgba(0, 0, 0, 0.08);
+background: var(--td-bg-color-container);
+border-left: 1px solid var(--td-component-stroke);
+display: flex;
+flex-direction: column;
+z-index: 100;
+box-shadow: -2px 0 8px rgba(0, 0, 0, 0.08);
 .side-head {
   display: flex;
   justify-content: space-between;
@@ -2217,7 +2591,9 @@ onUnmounted(() => {
   font-weight: 600;
   border-bottom: 1px solid var(--td-component-stroke);
 }
-.side-head .t-icon { cursor: pointer; }
+.side-head .t-icon {
+  cursor: pointer;
+}
 .side-toolbar {
   display: flex;
   gap: 8px;
@@ -2231,7 +2607,9 @@ onUnmounted(() => {
 }
 
 /* 监控面板 */
-.mon-item { margin-bottom: 14px; }
+.mon-item {
+  margin-bottom: 14px;
+}
 .mon-label {
   display: flex;
   justify-content: space-between;
@@ -2239,8 +2617,15 @@ onUnmounted(() => {
   color: var(--td-text-color-secondary);
   margin-bottom: 6px;
 }
-.mon-label span { font-weight: 600; color: var(--td-text-color-primary); }
-.mon-sub { font-size: 11px; color: var(--td-text-color-placeholder); margin-top: 2px; }
+.mon-label span {
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.mon-sub {
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+  margin-top: 2px;
+}
 .mon-kv {
   display: flex;
   justify-content: space-between;
@@ -2248,8 +2633,13 @@ onUnmounted(() => {
   font-size: 12px;
   border-bottom: 1px dashed var(--td-component-stroke);
 }
-.mon-kv span { color: var(--td-text-color-secondary); }
-.mon-kv b { color: var(--td-text-color-primary); font-weight: 500; }
+.mon-kv span {
+  color: var(--td-text-color-secondary);
+}
+.mon-kv b {
+  color: var(--td-text-color-primary);
+  font-weight: 500;
+}
 
 /* 传输面板 */
 .tf-item {
@@ -2261,22 +2651,33 @@ onUnmounted(() => {
   cursor: pointer;
   font-size: 12px;
 }
-.tf-item:hover { background: var(--td-bg-color-container-hover); }
+.tf-item:hover {
+  background: var(--td-bg-color-container-hover);
+}
 .tf-name {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tf-size { color: var(--td-text-color-placeholder); font-size: 11px; }
-.tf-dir { color: #f5b041; }
-.tf-file { color: #5d9cec; }
+.tf-size {
+  color: var(--td-text-color-placeholder);
+  font-size: 11px;
+}
+.tf-dir {
+  color: #f5b041;
+}
+.tf-file {
+  color: #5d9cec;
+}
 .tf-dl {
   opacity: 0;
   cursor: pointer;
   color: var(--td-text-color-secondary);
 }
-.tf-item:hover .tf-dl { opacity: 1; }
+.tf-item:hover .tf-dl {
+  opacity: 1;
+}
 .tf-empty {
   text-align: center;
   padding: 40px 0;
@@ -2296,22 +2697,22 @@ onUnmounted(() => {
   display: grid !important;
   grid-template-columns: 1fr;
   grid-template-rows: 1fr;
-  grid-template-areas: "term";
+  grid-template-areas: 'term';
 }
 /* 有监控时加右列 */
 .work-area.inline-panels:has(.monitor-panel) {
   grid-template-columns: 1fr 260px;
-  grid-template-areas: "term mon";
+  grid-template-areas: 'term mon';
 }
 /* 有文件面板时加下行，文件面板占满整行 */
 .work-area.inline-panels:has(.transfer-panel) {
   grid-template-rows: 1fr auto;
-  grid-template-areas: "term" "files";
+  grid-template-areas: 'term' 'files';
 }
 .work-area.inline-panels:has(.monitor-panel):has(.transfer-panel) {
   grid-template-columns: 1fr 260px;
   grid-template-rows: 1fr auto;
-  grid-template-areas: "term mon" "files files";
+  grid-template-areas: 'term mon' 'files files';
 }
 .work-area.inline-panels .term-grid {
   grid-area: term;
@@ -2377,16 +2778,41 @@ onUnmounted(() => {
 }
 
 /* 快捷键帮助 */
-.shortcut-list { display: flex; flex-direction: column; gap: 10px; }
-.shortcut-row { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-.shortcut-row .keys { min-width: 170px; display: inline-flex; gap: 3px; align-items: center; }
-.shortcut-row span:last-child { color: var(--td-text-color-secondary); }
-.shortcut-row kbd {
-  padding: 2px 6px; border: 1px solid var(--td-component-stroke);
-  border-radius: 4px; background: var(--td-bg-color-page);
-  font-family: monospace; font-size: 12px;
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
-.shortcut-hint { margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--td-component-stroke); font-size: 12px; color: var(--td-text-color-secondary); }
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.shortcut-row .keys {
+  min-width: 170px;
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+.shortcut-row span:last-child {
+  color: var(--td-text-color-secondary);
+}
+.shortcut-row kbd {
+  padding: 2px 6px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: 4px;
+  background: var(--td-bg-color-page);
+  font-family: monospace;
+  font-size: 12px;
+}
+.shortcut-hint {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--td-component-stroke);
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+}
 
 /* 文件编辑对话框 */
 .editor-wrap {
@@ -2396,8 +2822,12 @@ onUnmounted(() => {
   height: 420px;
   max-height: 60vh;
 }
-.editor-wrap .cm-editor { height: 100%; }
-.editor-wrap .cm-scroller { overflow: auto; }
+.editor-wrap .cm-editor {
+  height: 100%;
+}
+.editor-wrap .cm-scroller {
+  overflow: auto;
+}
 .editor-toolbar {
   display: flex;
   align-items: center;
@@ -2429,7 +2859,7 @@ onUnmounted(() => {
   background: var(--td-bg-color-container);
   border: 1px solid var(--td-component-stroke);
   border-radius: 6px;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
   padding: 4px 0;
   min-width: 140px;
   z-index: 9999;
@@ -2444,8 +2874,12 @@ onUnmounted(() => {
   cursor: pointer;
   transition: background 0.15s;
 }
-.tf-ctx-item:hover { background: var(--td-bg-color-page); }
-.tf-ctx-item.danger { color: var(--td-error-color); }
+.tf-ctx-item:hover {
+  background: var(--td-bg-color-page);
+}
+.tf-ctx-item.danger {
+  color: var(--td-error-color);
+}
 
 /* 文件传输图标模式 */
 .tf-icon-grid {
@@ -2496,35 +2930,146 @@ onUnmounted(() => {
 
 /* ===== 仪表盘 ===== */
 /* 动态仪表盘 */
-.sys-info { padding-bottom: 4px; border-bottom: 1px solid var(--td-component-stroke); }
-.sys-hostname { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
-.sys-meta { display: flex; flex-wrap: wrap; gap: 4px; }
-.sys-tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--td-bg-color-page); color: var(--td-text-color-secondary); }
-.sys-tag.ip { font-family: monospace; }
-.dash-val { float: right; font-weight: 400; color: var(--td-text-color-secondary); font-size: 12px; }
-.bar-wrap { position: relative; height: 8px; background: var(--td-bg-color-page); border-radius: 4px; overflow: hidden; margin: 6px 0 4px; }
-.bar-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; transition: width 0.5s ease; }
-.bar-wrap.mem { display: flex; }
-.bar-fill.used { background: #3491fa; }
-.bar-fill.cached { background: #00b42a; }
-.mem-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--td-text-color-secondary); margin-bottom: 4px; }
-.mem-legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 3px; }
-.dot.used { background: #3491fa; }
-.dot.cached { background: #00b42a; }
-.dot.free { background: var(--td-bg-color-page); border: 1px solid var(--td-component-stroke); }
-.net-now { display: flex; gap: 12px; margin-bottom: 6px; }
-.spark-chart { margin: 6px 0; }
-.spark-chart svg { width: 100%; height: 30px; background: var(--td-bg-color-page); border-radius: 4px; }
-.spark-legend { display: flex; gap: 10px; font-size: 11px; color: var(--td-text-color-secondary); margin-top: 3px; }
-.spark-legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 2px; }
-.dot.rx { background: #00b42a; }
-.dot.tx { background: #3491fa; }
-.spark-legend .total { margin-left: auto; }
-.disk-io { display: flex; gap: 12px; font-size: 12px; color: var(--td-text-color-secondary); margin-top: 4px; }
-.proc-grid { display: flex; gap: 12px; }
-.proc-item { text-align: center; flex: 1; }
-.proc-val { font-size: 18px; font-weight: 600; }
-.proc-label { font-size: 11px; color: var(--td-text-color-secondary); }
+.sys-info {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--td-component-stroke);
+}
+.sys-hostname {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.sys-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.sys-tag {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--td-bg-color-page);
+  color: var(--td-text-color-secondary);
+}
+.sys-tag.ip {
+  font-family: monospace;
+}
+.dash-val {
+  float: right;
+  font-weight: 400;
+  color: var(--td-text-color-secondary);
+  font-size: 12px;
+}
+.bar-wrap {
+  position: relative;
+  height: 8px;
+  background: var(--td-bg-color-page);
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 6px 0 4px;
+}
+.bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 4px;
+  transition: width 0.5s ease;
+}
+.bar-wrap.mem {
+  display: flex;
+}
+.bar-fill.used {
+  background: #3491fa;
+}
+.bar-fill.cached {
+  background: #00b42a;
+}
+.mem-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--td-text-color-secondary);
+  margin-bottom: 4px;
+}
+.mem-legend .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 3px;
+}
+.dot.used {
+  background: #3491fa;
+}
+.dot.cached {
+  background: #00b42a;
+}
+.dot.free {
+  background: var(--td-bg-color-page);
+  border: 1px solid var(--td-component-stroke);
+}
+.net-now {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.spark-chart {
+  margin: 6px 0;
+}
+.spark-chart svg {
+  width: 100%;
+  height: 30px;
+  background: var(--td-bg-color-page);
+  border-radius: 4px;
+}
+.spark-legend {
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--td-text-color-secondary);
+  margin-top: 3px;
+}
+.spark-legend .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 2px;
+}
+.dot.rx {
+  background: #00b42a;
+}
+.dot.tx {
+  background: #3491fa;
+}
+.spark-legend .total {
+  margin-left: auto;
+}
+.disk-io {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  margin-top: 4px;
+}
+.proc-grid {
+  display: flex;
+  gap: 12px;
+}
+.proc-item {
+  text-align: center;
+  flex: 1;
+}
+.proc-val {
+  font-size: 18px;
+  font-weight: 600;
+}
+.proc-label {
+  font-size: 11px;
+  color: var(--td-text-color-secondary);
+}
 .monitor-panel.inline-right .side-body,
 .work-area.inline-panels .monitor-panel .side-body {
   overflow-y: auto;
@@ -2588,6 +3133,40 @@ onUnmounted(() => {
   font-weight: 600;
   font-family: Menlo, Monaco, monospace;
 }
-.net-val.rx { color: #4fc3f7; }
-.net-val.tx { color: #4caf50; }
+.net-val.rx {
+  color: #4fc3f7;
+}
+.net-val.tx {
+  color: #4caf50;
+}
+
+/* 手机端：左右分屏与四分屏降为单列顺排；fixed 侧栏（监控/命令历史）
+ * 收进视口；inline 模式监控右列改为终端下方整行，终端不再被挤成窄条 */
+@media (max-width: 639px) {
+  .term-grid.layout-2v,
+  .term-grid.layout-4 {
+    grid-template-columns: 1fr;
+  }
+  .work-area:not(.inline-panels) .tsp,
+  .work-area:not(.inline-panels) .monitor-panel,
+  .cmd-history {
+    max-width: calc(100vw - 12px);
+  }
+  .work-area.inline-panels:has(.monitor-panel) {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+    grid-template-areas: 'term' 'mon';
+  }
+  .work-area.inline-panels:has(.monitor-panel):has(.transfer-panel) {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto auto;
+    grid-template-areas: 'term' 'mon' 'files';
+  }
+  .work-area.inline-panels .tsp.monitor-panel,
+  .work-area.inline-panels .monitor-panel.inline-right {
+    width: 100% !important;
+    border-left: none;
+    border-top: 1px solid var(--td-component-stroke);
+  }
+}
 </style>
