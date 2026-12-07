@@ -88,6 +88,20 @@
     -webkit-overflow-scrolling: touch;
   }
 
+  /* 表格默认 width:100% + fixed 布局会把十几列硬压进窄屏，列成细条且无法展开。
+   * 给表体一个地板宽度：小表仍满宽，宽表自然溢出 → 容器内横滑查看全部列；
+   * 表头/固定列机制（sticky）不受影响 */
+  .t-table__content > table {
+    min-width: 640px;
+  }
+
+  /* ellipsis 单元格在触屏上没有 hover 提示，截断即不可见。
+   * 手机端放行换行，让被折叠的文本完整展开 */
+  .t-table .t-text-ellipsis {
+    white-space: normal;
+    word-break: break-all;
+  }
+
   .t-pagination {
     flex-wrap: wrap;
     gap: 8px;
