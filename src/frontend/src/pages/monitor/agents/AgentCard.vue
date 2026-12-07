@@ -86,9 +86,24 @@ function levelOf(pct: number): number {
 }
 
 const meters = computed(() => [
-  { label: 'CPU', pct: metrics.value?.cpu_percent ?? 0, text: `${(metrics.value?.cpu_percent ?? 0).toFixed(1)}`, level: levelOf(metrics.value?.cpu_percent ?? 0) },
-  { label: 'MEM', pct: metrics.value?.mem_percent ?? 0, text: `${(metrics.value?.mem_percent ?? 0).toFixed(1)}`, level: levelOf(metrics.value?.mem_percent ?? 0) },
-  { label: 'DSK', pct: metrics.value?.disk_percent ?? 0, text: `${(metrics.value?.disk_percent ?? 0).toFixed(1)}`, level: levelOf(metrics.value?.disk_percent ?? 0) },
+  {
+    label: 'CPU',
+    pct: metrics.value?.cpu_percent ?? 0,
+    text: `${(metrics.value?.cpu_percent ?? 0).toFixed(1)}`,
+    level: levelOf(metrics.value?.cpu_percent ?? 0),
+  },
+  {
+    label: 'MEM',
+    pct: metrics.value?.mem_percent ?? 0,
+    text: `${(metrics.value?.mem_percent ?? 0).toFixed(1)}`,
+    level: levelOf(metrics.value?.mem_percent ?? 0),
+  },
+  {
+    label: 'DSK',
+    pct: metrics.value?.disk_percent ?? 0,
+    text: `${(metrics.value?.disk_percent ?? 0).toFixed(1)}`,
+    level: levelOf(metrics.value?.disk_percent ?? 0),
+  },
 ]);
 
 /* ================= 元信息 ================= */
@@ -143,19 +158,21 @@ function render() {
     },
     xAxis: { type: 'time', show: false },
     yAxis: { show: false, max: 100 },
-    series: [{
-      type: 'line',
-      smooth: true,
-      showSymbol: false,
-      data: pts.map((p) => [p.timestamp, p.cpu]),
-      lineStyle: { width: 1.5, color: '#22d3ee', shadowColor: 'rgba(34,211,238,0.45)', shadowBlur: 6 },
-      areaStyle: {
-        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-          { offset: 0, color: 'rgba(34,211,238,0.28)' },
-          { offset: 1, color: 'rgba(34,211,238,0)' },
-        ]),
+    series: [
+      {
+        type: 'line',
+        smooth: true,
+        showSymbol: false,
+        data: pts.map((p) => [p.timestamp, p.cpu]),
+        lineStyle: { width: 1.5, color: '#22d3ee', shadowColor: 'rgba(34,211,238,0.45)', shadowBlur: 6 },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(34,211,238,0.28)' },
+            { offset: 1, color: 'rgba(34,211,238,0)' },
+          ]),
+        },
       },
-    }],
+    ],
   });
 }
 
@@ -288,9 +305,15 @@ watch(() => props.agent.agent_id, loadHistory);
 }
 
 @keyframes ac-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.5); }
-  70% { box-shadow: 0 0 0 5px rgba(52, 211, 153, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 5px rgba(52, 211, 153, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0);
+  }
 }
 
 /* ---------- 资源条 ---------- */
@@ -347,13 +370,30 @@ watch(() => props.agent.agent_id, loadHistory);
   transition: width 0.5s ease-out;
   z-index: 1;
   background-color: #2563eb;
-  background-image: linear-gradient(45deg, rgba(0, 0, 0, 0.18) 25%, transparent 25%, transparent 50%, rgba(0, 0, 0, 0.18) 50%, rgba(0, 0, 0, 0.18) 75%, transparent 75%, transparent);
+  background-image: linear-gradient(
+    45deg,
+    rgba(0, 0, 0, 0.18) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(0, 0, 0, 0.18) 50%,
+    rgba(0, 0, 0, 0.18) 75%,
+    transparent 75%,
+    transparent
+  );
   background-size: 4px 4px;
 
-  &.lv-0 { background-color: #2563eb; }
-  &.lv-1 { background-color: #8b5cf6; }
-  &.lv-2 { background-color: #f59e0b; }
-  &.lv-3 { background-color: #f43f5e; }
+  &.lv-0 {
+    background-color: #2563eb;
+  }
+  &.lv-1 {
+    background-color: #8b5cf6;
+  }
+  &.lv-2 {
+    background-color: #f59e0b;
+  }
+  &.lv-3 {
+    background-color: #f43f5e;
+  }
 
   /* 发光前缘（暗色下白光、亮色下红光） */
   &::after {
@@ -365,10 +405,18 @@ watch(() => props.agent.agent_id, loadHistory);
     width: 2px;
     background: currentColor;
   }
-  &.lv-0::after { color: #93c5fd; }
-  &.lv-1::after { color: #c4b5fd; }
-  &.lv-2::after { color: #fcd34d; }
-  &.lv-3::after { color: #fecdd3; }
+  &.lv-0::after {
+    color: #93c5fd;
+  }
+  &.lv-1::after {
+    color: #c4b5fd;
+  }
+  &.lv-2::after {
+    color: #fcd34d;
+  }
+  &.lv-3::after {
+    color: #fecdd3;
+  }
 }
 
 :root[theme-mode='dark'] .ac-bar-fill::after {
@@ -420,5 +468,18 @@ watch(() => props.agent.agent_id, loadHistory);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 手机端单列卡：走势线与元信息上下堆叠——元信息三行不再被 spark 挤压，
+ * SYS/VER/SEEN 横排平铺一列放不下时自动换行 */
+@media (max-width: 639px) {
+  .ac-foot {
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ac-meta {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
 }
 </style>
