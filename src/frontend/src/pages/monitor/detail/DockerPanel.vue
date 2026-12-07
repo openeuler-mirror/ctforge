@@ -597,12 +597,22 @@ defineExpose({ refresh: fetchAll });
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 手机端：镜像名（常带长哈希标签）截断后无 hover 可看，放行换行 */
+@media (max-width: 639px) {
+  .img {
+    max-width: none;
+    white-space: normal;
+    word-break: break-all;
+  }
+}
 .ports {
   font-size: 11px;
   color: var(--td-text-color-secondary);
 }
 .log-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 8px;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 10px;
