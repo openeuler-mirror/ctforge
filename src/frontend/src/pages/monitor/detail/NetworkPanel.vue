@@ -1,34 +1,40 @@
 <template>
   <t-loading :loading="loading">
     <div class="net">
-      <!-- 实时吞吐：总接收/发送大数字 + 各接口分速率点（总览横带语言） -->
+      <!-- 实时吞吐：双格大数字 + 60s 走势线（agent 源端采样，无中继差分抖动） -->
       <t-card :bordered="false">
         <template #title>
           <t-space :size="8" align="center">
             <t-icon name="swap" />
             <span>实时吞吐</span>
+            <span class="card-note">近 60 秒走势</span>
           </t-space>
         </template>
-        <div class="io-band">
-          <div class="io-cell">
-            <div class="io-value">
-              <t-icon name="download" size="18px" class="io-icon" />
-              {{ formatRate(traffic?.rx_rate) }}
+        <template v-if="netReady">
+          <div class="io-total">
+            <div class="io-total-cell">
+              <div class="io-value">
+                <t-icon name="download" size="18px" class="io-icon io-icon-rx" />
+                {{ formatRate(totalRx) }}
+              </div>
+              <svg class="io-spark" viewBox="0 0 120 28" preserveAspectRatio="none">
+                <polyline v-if="totalRxSpark" :points="totalRxSpark" class="spark-rx" />
+              </svg>
+              <div class="io-label">总接收 · 峰值 {{ formatRate(rxPeak) }}</div>
             </div>
-            <div class="io-label">总接收速率</div>
-          </div>
-          <div class="io-cell">
-            <div class="io-value">
-              <t-icon name="upload" size="18px" class="io-icon" />
-              {{ formatRate(traffic?.tx_rate) }}
+            <div class="io-total-cell">
+              <div class="io-value">
+                <t-icon name="upload" size="18px" class="io-icon io-icon-tx" />
+                {{ formatRate(totalTx) }}
+              </div>
+              <svg class="io-spark" viewBox="0 0 120 28" preserveAspectRatio="none">
+                <polyline v-if="totalTxSpark" :points="totalTxSpark" class="spark-tx" />
+              </svg>
+              <div class="io-label">总发送 · 峰值 {{ formatRate(txPeak) }}</div>
             </div>
-            <div class="io-label">总发送速率</div>
           </div>
-          <div v-for="nic in ifaceRateList" :key="nic.name" class="io-cell">
-            <div class="io-value io-value-sm">{{ formatRate(nic.rate) }}</div>
-            <div class="io-label" :title="nic.name">{{ nic.name }}</div>
-          </div>
-        </div>
+        </template>
+        <div v-else class="empty-hint">等待实时采样（agent 心跳约 1 秒内开始上报）…</div>
       </t-card>
 
       <!-- TCP 状态分布：总数大数字 + 全宽占比条 + 图例（总览 TCP 卡同款） -->
@@ -63,6 +69,30 @@
           </template>
           <div v-else class="empty-hint">暂无连接数据</div>
         </div>
+      </t-card>
+
+      <!-- 接口速率：每 UP 接口满宽一行，双色分段条（rx 品牌蓝 / tx 成功绿）
+           按窗口内最大接口速率等比伸缩；下方累计流量表保留不动 -->
+      <t-card :bordered="false">
+        <template #title>
+          <t-space :size="8" align="center">
+            <t-icon name="chart-bar" />
+            <span>接口速率</span>
+          </t-space>
+        </template>
+        <div v-if="ifaceRateRows.length" class="iface-rates">
+          <div v-for="row in ifaceRateRows" :key="row.name" class="iface-rate-row">
+            <span class="ir-name" :title="row.name">{{ row.name }}</span>
+            <div class="ir-bar">
+              <div class="ir-seg ir-rx" :style="{ width: row.rxCss }" />
+              <div class="ir-seg ir-tx" :style="{ width: row.txCss }" />
+            </div>
+            <span class="ir-vals mono"
+              >↓{{ formatRate(row.rx) }} <span class="ir-txv">↑{{ formatRate(row.tx) }}</span></span
+            >
+          </div>
+        </div>
+        <div v-else class="empty-hint">暂无 UP 接口</div>
       </t-card>
 
       <!-- 接口流量：满宽表格（收发分组列头 + UP/DOWN 状态 + 错包提示） -->
@@ -135,17 +165,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
-import { getNetTraffic, getNetConn, type NetConn } from '@/api/agent';
+import { getNetTraffic, getNetConn, getTSDb, type NetConn, type TSDbData } from '@/api/agent';
 import { useAutoRefresh } from '@/hooks';
 
 /**
- * 单机网络监控面板：实时吞吐 + TCP 状态分布 + 接口流量 + TOP 远端，
+ * 单机网络监控面板：实时吞吐 + TCP 状态分布 + 接口速率 + 接口流量 + TOP 远端，
  * 全部功能卡满宽上下罗列（与总览/硬件页同构，无左右并排）。
- * 集成于主机详情页「网络监控」页签；挂载后每秒自刷新（共享 hook：
- * 上一轮未结束跳过、后台标签页暂停、失败保留上次数据），卸载即停。
- * 加载遮罩仅首轮显示——轮询刷新不再整页闪烁。
- * 接口分速率由前端相邻快照差分（服务端只算总速率）；
- * TCP 状态分布沿用总览「总数 + 占比条 + 图例」横带语言，不再用饼图。
+ * 集成于主机详情页「网络监控」页签；卸载即停轮询，后台标签页暂停。
+ *
+ * 速率数据源（此前为前端相邻快照差分，HTTP 往返时延抖动导致数字跳变）：
+ * - 实时吞吐卡走 tsdb live 档（内存快照环直出）——agent 心跳在源端按
+ *   1s 窗口算好的每接口 RxBps/TxBps，服务端零差分、零落库延迟；
+ * - 总速率为各接口按时间戳对齐求和，走势线取环内 60s 窗口；
+ * - 接口计数器表降为 5s 轮询（慢变量不再占用 1s 节拍的 agent 往返）。
  */
 const props = defineProps<{ agentId: string }>();
 
@@ -192,33 +224,62 @@ const tcpSegs = computed(() => {
   ];
 });
 
-/** 接口分速率：相邻快照字节差 / 间隔秒（首轮无基线为 0；回绕/重建按 0） */
-const ifaceRates = ref<Record<string, number>>({});
-let prevSnap: { at: number; bytes: Record<string, number> } | null = null;
+/* ===== 实时吞吐数据源：tsdb live 档（内存环直出，agent 源端 1s 窗口速率） ===== */
+const SPARK_W = 120;
+const SPARK_H = 28;
+const live = ref<TSDbData | null>(null);
 
-/** 吞吐横带的接口分速率点：仅 UP 接口，DOWN 的不进横带 */
-const ifaceRateList = computed(() => {
-  const list: any[] = traffic.value?.interfaces || [];
-  return list.filter((n) => n.up).map((n) => ({ name: n.name, rate: ifaceRates.value[n.name] ?? 0 }));
-});
+const rxSeries = computed(() => live.value?.series?.net_rx || []);
+const txSeries = computed(() => live.value?.series?.net_tx || []);
+const netReady = computed(() => rxSeries.value.length > 0 || txSeries.value.length > 0);
 
-function computeIfaceRates(list: any[]) {
-  const now = Date.now();
-  const bytes: Record<string, number> = {};
-  for (const n of list) bytes[n.name] = (n.rx_bytes || 0) + (n.tx_bytes || 0);
-  const next: Record<string, number> = {};
-  if (prevSnap) {
-    const dt = (now - prevSnap.at) / 1000;
-    if (dt > 0.2) {
-      for (const [name, b] of Object.entries(bytes)) {
-        const d = b - (prevSnap.bytes[name] ?? b);
-        next[name] = d >= 0 ? d / dt : 0;
-      }
-    }
-  }
-  prevSnap = { at: now, bytes };
-  ifaceRates.value = next;
+/** 走势线点位：与总览资源面板同款 SVG 语言（viewBox 120×28） */
+function sparkPoints(vals: number[]): string {
+  if (!vals || vals.length < 2) return '';
+  const max = Math.max(...vals, 1);
+  const step = SPARK_W / (vals.length - 1);
+  return vals
+    .map((v, i) => `${(i * step).toFixed(1)},${(SPARK_H - 2 - (v / max) * (SPARK_H - 4)).toFixed(1)}`)
+    .join(' ');
 }
+
+/** 按时间戳对齐各接口采样求和：同一心跳报文时间戳一致，接口中途
+ * 上下线也只影响各自样本点，不会错位相加 */
+function sumByTimestamp(series: { name: string; points: { t: number; v: number }[] }[]): number[] {
+  const byT = new Map<number, number>();
+  for (const s of series) {
+    for (const p of s.points) byT.set(p.t, (byT.get(p.t) || 0) + p.v);
+  }
+  return [...byT.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+}
+
+const totalRxHist = computed(() => sumByTimestamp(rxSeries.value));
+const totalTxHist = computed(() => sumByTimestamp(txSeries.value));
+const totalRx = computed(() => totalRxHist.value.at(-1) ?? 0);
+const totalTx = computed(() => totalTxHist.value.at(-1) ?? 0);
+const totalRxSpark = computed(() => sparkPoints(totalRxHist.value));
+const totalTxSpark = computed(() => sparkPoints(totalTxHist.value));
+const rxPeak = computed(() => (totalRxHist.value.length ? Math.max(...totalRxHist.value) : 0));
+const txPeak = computed(() => (totalTxHist.value.length ? Math.max(...totalTxHist.value) : 0));
+
+/** 接口速率行：当前速率取各序列末样本；双色条按窗口内最大接口速率等比 */
+const ifaceRateRows = computed(() => {
+  const last = (arr: { t: number; v: number }[]) => arr.at(-1)?.v ?? 0;
+  const rows = new Map<string, { rx: number; tx: number }>();
+  for (const s of rxSeries.value) rows.set(s.name, { rx: last(s.points), tx: 0 });
+  for (const s of txSeries.value) {
+    const r = rows.get(s.name) || { rx: 0, tx: 0 };
+    r.tx = last(s.points);
+    rows.set(s.name, r);
+  }
+  const list = [...rows.entries()].map(([name, v]) => ({ name, ...v }));
+  const peak = Math.max(...list.map((r) => Math.max(r.rx, r.tx)), 1);
+  return list.map((r) => ({
+    ...r,
+    rxCss: ((r.rx / peak) * 100).toFixed(1) + '%',
+    txCss: ((r.tx / peak) * 100).toFixed(1) + '%',
+  }));
+});
 
 function formatBytes(n: number) {
   if (n > 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(1) + 'G';
@@ -234,23 +295,35 @@ function formatRate(bps?: number) {
   return bps.toFixed(0) + ' B/s';
 }
 
-async function fetchAll() {
+/** 实时吞吐：内存环直出（无 agent 往返，1s 节拍零压力） */
+async function fetchLive() {
+  if (!props.agentId) return;
+  live.value = await getTSDb(props.agentId, 'live');
+}
+
+/** TCP 分布 + TOP 远端：保持 1s 实时性（单次 agent 往返） */
+async function fetchConn() {
+  if (!props.agentId) return;
+  conn.value = await getNetConn(props.agentId);
+}
+
+/** 接口计数器表：慢变量降频 5s（省下每秒一次的 agent 往返） */
+async function fetchTraffic() {
   if (!props.agentId) return;
   const first = !traffic.value && !loading.value;
   if (first) loading.value = true;
   try {
-    const [t, c] = await Promise.all([getNetTraffic(props.agentId), getNetConn(props.agentId)]);
-    traffic.value = t;
-    conn.value = c;
-    computeIfaceRates(t.interfaces || []);
+    traffic.value = await getNetTraffic(props.agentId);
   } finally {
     /* 单轮失败不清数据（保留上一次）；首轮结束撤下遮罩 */
     if (first) loading.value = false;
   }
 }
 
-/** 每秒轮询：共享 hook 管理节拍/后台暂停/失败续流 */
-useAutoRefresh(fetchAll, 1);
+/* 三路轮询：共享 hook 管理节拍/防重入/后台暂停/失败续流，卸载即停 */
+useAutoRefresh(fetchLive, 1);
+useAutoRefresh(fetchConn, 1);
+useAutoRefresh(fetchTraffic, 5);
 </script>
 
 <style scoped>
@@ -261,15 +334,19 @@ useAutoRefresh(fetchAll, 1);
 .net > :last-child {
   margin-bottom: 0;
 }
-/* 实时吞吐横带：总速率大数字领跑，各接口分速率点随行（总览负载带同款） */
-.io-band {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 28px;
+/* 卡片标题旁的窗口说明（t-space 内自动换行） */
+.card-note {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
 }
-.io-cell {
-  min-width: 72px;
+/* 实时吞吐：双格大数字 + 60s 走势线 + 峰值注脚（总览资源面板同款语言） */
+.io-total {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+.io-total-cell {
+  min-width: 0;
 }
 .io-value {
   display: flex;
@@ -282,22 +359,101 @@ useAutoRefresh(fetchAll, 1);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.io-value-sm {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--td-text-color-secondary);
+.io-icon-rx {
+  color: var(--td-brand-color);
 }
-.io-icon {
-  color: var(--td-text-color-placeholder);
+.io-icon-tx {
+  color: var(--td-success-color);
+}
+.io-spark {
+  width: 100%;
+  height: 28px;
+  display: block;
+  margin: 6px 0 4px;
+}
+.spark-rx {
+  fill: none;
+  stroke: var(--td-brand-color);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.spark-tx {
+  fill: none;
+  stroke: var(--td-success-color);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
 }
 .io-label {
   font-size: 12px;
   color: var(--td-text-color-placeholder);
-  margin-top: 2px;
-  max-width: 140px;
+}
+/* 接口速率：每接口满宽一行，双色分段条按窗口峰值等比伸缩 */
+.iface-rates {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.iface-rate-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.ir-name {
+  flex: none;
+  width: 110px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ir-bar {
+  flex: 1 1 auto;
+  min-width: 60px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--td-bg-color-component);
+  display: flex;
+  overflow: hidden;
+}
+.ir-seg {
+  height: 100%;
+}
+.ir-rx {
+  background: var(--td-brand-color);
+  border-radius: 5px 0 0 5px;
+}
+.ir-tx {
+  background: var(--td-success-color);
+  border-radius: 0 5px 5px 0;
+}
+.ir-vals {
+  flex: none;
+  font-size: 12px;
+  color: var(--td-brand-color);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ir-txv {
+  color: var(--td-success-color);
+  margin-left: 6px;
+}
+/* 手机端：吞吐双格改单列满宽；接口速率行名称列收窄、速率值换行 */
+@media (max-width: 639px) {
+  .io-total {
+    grid-template-columns: 1fr;
+  }
+  .ir-name {
+    width: 84px;
+  }
+  .iface-rate-row {
+    flex-wrap: wrap;
+  }
+  .ir-vals {
+    margin-left: auto;
+  }
 }
 /* TCP 状态分布卡：总览 TCP 连接卡同款（总数 + 占比条 + 图例一条横带） */
 .tcp-band {
