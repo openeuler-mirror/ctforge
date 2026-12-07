@@ -115,12 +115,28 @@ const reportText = ref('');
 const reportVisible = ref(false);
 const propsItems = computed(() => props.items);
 
+/* 扫描代数：换主机/换清单即作废本次扫描，在飞批次不落表、不提示 */
+let scanGen = 0;
+
 watch(propsItems, () => {
   // 探测清单变化（勾选变更）即作废上一次的扫描结果
+  scanGen++;
+  scanning.value = false;
   outcomes.value = [];
   reportText.value = '';
+  reportVisible.value = false;
   done.value = 0;
 }, { deep: true });
+
+watch(() => props.agentId, () => {
+  // 换主机即作废上一次的扫描结果（父页保持挂载时由该 watch 兜底）
+  scanGen++;
+  scanning.value = false;
+  outcomes.value = [];
+  reportText.value = '';
+  reportVisible.value = false;
+  done.value = 0;
+});
 
 const count = computed(() => {
   const c = { pass: 0, warn: 0, fail: 0, info: 0 };
@@ -149,10 +165,11 @@ function statusLabel(s: ScanStatus): string {
   return ({ pass: '通过', warn: '警告', fail: '风险', info: '信息' } as const)[s];
 }
 
-/** 执行单项：任何执行异常都归为 fail（detail 带原因），不中断整体扫描 */
-async function execOne(item: ScanItem): Promise<ScanOutcome> {
+/** 执行单项：任何执行异常都归为 fail（detail 带原因），不中断整体扫描。
+ * aid 为本次扫描锚定的主机，不读 live prop（防扫中途切主机拆散到两台） */
+async function execOne(aid: string, item: ScanItem): Promise<ScanOutcome> {
   try {
-    const r = await execCommand(props.agentId, item.cmd, 45);
+    const r = await execCommand(aid, item.cmd, 45);
     const out = `${r.stdout || ''}${r.stderr ? `\n${r.stderr}` : ''}`;
     return { item, result: item.evaluate(out, r.exit_code) };
   } catch (e: any) {
@@ -170,6 +187,10 @@ async function runScan(): Promise<void> {
     MessagePlugin.warning('未选择任何扫描项');
     return;
   }
+  /* 锚定本次扫描的主机与清单；gen 不再匹配（中途换主机/换清单）即中止，
+   * 在飞结果不落入已作废的展示 */
+  const aid = props.agentId;
+  const gen = ++scanGen;
   scanning.value = true;
   outcomes.value = [];
   reportText.value = '';
@@ -180,18 +201,20 @@ async function runScan(): Promise<void> {
     for (let i = 0; i < targets.length; i += BATCH) {
       const batch = targets.slice(i, i + BATCH);
       // eslint-disable-next-line no-await-in-loop
-      const rs = await Promise.all(batch.map(execOne));
+      const rs = await Promise.all(batch.map((it) => execOne(aid, it)));
+      if (gen !== scanGen) return;
       outcomes.value.push(...rs);
       done.value += batch.length;
     }
     reportText.value = buildReport(
-      props.hostLabel || props.agentId.slice(0, 12), props.agentId, outcomes.value);
+      props.hostLabel || aid.slice(0, 12), aid, outcomes.value);
     const c = count.value;
     MessagePlugin.success(`扫描完成：${targets.length} 项，风险 ${c.fail}，警告 ${c.warn}`);
   } catch (e: any) {
+    if (gen !== scanGen) return;
     MessagePlugin.error(`扫描中断: ${e?.message || '未知错误'}`);
   } finally {
-    scanning.value = false;
+    if (gen === scanGen) scanning.value = false;
   }
 }
 
