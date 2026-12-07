@@ -37,7 +37,7 @@ type Manager struct {
 	mu       sync.RWMutex
 	path     string
 	cfg      *Config
-	lastSent map[string]time.Time // key: agentID|kind
+	lastSent map[string]time.Time // key: agentID|kind|ruleID（静默期按规则独立计时）
 }
 
 func NewManager(path string) (*Manager, error) {
@@ -207,6 +207,7 @@ func (m *Manager) DeleteRule(id string) error {
 }
 
 // Match 判断某事件应发往哪些渠道；返回 nil 表示不发送。
+// 静默期按规则独立计时：每条规则的时钟只被它自己命中渠道的发送推进。
 func (m *Manager) Match(agentID, kind, level string, now time.Time) []*notify.Channel {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -216,7 +217,6 @@ func (m *Manager) Match(agentID, kind, level string, now time.Time) []*notify.Ch
 
 	seen := map[string]bool{}
 	var out []*notify.Channel
-	key := agentID + "|" + kind
 
 	for _, r := range m.cfg.Rules {
 		if !r.Enabled {
@@ -241,13 +241,16 @@ func (m *Manager) Match(agentID, kind, level string, now time.Time) []*notify.Ch
 		if !inWindows(r.TimeWindows, now) {
 			continue
 		}
-		// 静默期
+		// 静默期：时钟按规则独立记（agent|kind|ruleID）。共享时钟会被
+		// 无冷却规则的每次命中持续刷新，带冷却规则的窗口永不到期。
+		key := agentID + "|" + kind + "|" + r.ID
 		if r.CooldownSec > 0 {
 			if last, ok := m.lastSent[key]; ok && now.Sub(last).Seconds() < float64(r.CooldownSec) {
 				continue
 			}
 		}
 		// 收集渠道
+		sent := false
 		for _, cid := range r.Channels {
 			if seen[cid] {
 				continue
@@ -258,12 +261,14 @@ func (m *Manager) Match(agentID, kind, level string, now time.Time) []*notify.Ch
 					// UpsertChannel 仍可能并发改写该渠道
 					out = append(out, cloneChannel(ch))
 					seen[cid] = true
+					sent = true
 				}
 			}
 		}
-	}
-	if len(out) > 0 {
-		m.lastSent[key] = now
+		// 本条规则确有渠道命中才推进它自己的静默时钟
+		if sent {
+			m.lastSent[key] = now
+		}
 	}
 	return out
 }
