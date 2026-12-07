@@ -84,13 +84,18 @@ const columns: PrimaryTableCol[] = [
 
 async function fetchConfig() {
   if (!props.agentId) return;
+  /* 捕获发起时的主机：迟到响应（已切主机）直接丢弃，不覆盖新主机配置 */
+  const aid = props.agentId;
   loading.value = true;
   try {
-    config.value = await getConfig(props.agentId);
+    const res = await getConfig(aid);
+    if (aid !== props.agentId) return;
+    config.value = res;
   } catch (e: any) {
+    if (aid !== props.agentId) return;
     MessagePlugin.error(e.message || '读取配置失败');
   } finally {
-    loading.value = false;
+    if (aid === props.agentId) loading.value = false;
   }
 }
 
@@ -116,7 +121,11 @@ async function doSave() {
   }
 }
 
-watch(() => props.agentId, () => fetchConfig(), { immediate: true });
+watch(() => props.agentId, () => {
+  /* 切主机先清旧配置，避免新数据回来前短暂显示旧主机行 */
+  config.value = {};
+  fetchConfig();
+}, { immediate: true });
 defineExpose({ refresh: fetchConfig });
 </script>
 
