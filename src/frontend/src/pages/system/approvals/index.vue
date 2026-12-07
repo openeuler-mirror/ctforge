@@ -9,9 +9,11 @@
             <t-switch v-model="autoApprove" :loading="savingSettings" @change="onAutoApproveChange" />
           </div>
           <div class="policy-desc">
-            {{ autoApprove
-              ? '已开启默认准入：新主机连接（握手）即自动批准并开始上报监控数据。已被明确拒绝的主机不受影响，仍需人工处理。'
-              : '已关闭默认准入：新主机将注册为待批准状态，需要管理员在下方列表中人工确认后才会接入。' }}
+            {{
+              autoApprove
+                ? '已开启默认准入：新主机连接（握手）即自动批准并开始上报监控数据。已被明确拒绝的主机不受影响，仍需人工处理。'
+                : '已关闭默认准入：新主机将注册为待批准状态，需要管理员在下方列表中人工确认后才会接入。'
+            }}
           </div>
         </div>
         <t-tag :theme="autoApprove ? 'success' : 'warning'" variant="light">
@@ -39,7 +41,13 @@
           </div>
         </template>
         <template #disk="{ row }">
-          <t-progress v-if="row.disk_percent != null" :percentage="Math.round(row.disk_percent)" size="small" :label="true" style="width: 100px" />
+          <t-progress
+            v-if="row.disk_percent != null"
+            :percentage="Math.round(row.disk_percent)"
+            size="small"
+            :label="true"
+            style="width: 100px"
+          />
           <span v-else>-</span>
         </template>
         <template #last_seen="{ row }">{{ formatTime(row.last_seen) }}</template>
@@ -107,26 +115,18 @@
           />
         </t-form-item>
         <t-form-item>
-          <t-button
-            theme="primary"
-            size="small"
-            :loading="savingDeploy"
-            @click="saveDeployConfig"
-          >保存</t-button>
+          <t-button theme="primary" size="small" :loading="savingDeploy" @click="saveDeployConfig">保存</t-button>
           <t-button
             v-if="deployForm.serverHost"
             theme="default"
             size="small"
             style="margin-left: 8px"
             @click="resetDeployConfig"
-          >恢复自动</t-button>
+            >恢复自动</t-button
+          >
         </t-form-item>
       </t-form>
-      <t-alert
-        v-if="serverIps.length > 1"
-        theme="info"
-        style="margin-bottom: 12px"
-      >
+      <t-alert v-if="serverIps.length > 1" theme="info" style="margin-bottom: 12px">
         检测到 {{ serverIps.length }} 个可用 IP，agent 将自动切换：{{ serverIps.join(' → ') }}
       </t-alert>
 
@@ -135,10 +135,12 @@
         <t-button theme="primary" size="small" @click="copyCmd">复制</t-button>
       </div>
       <div class="cmd-hint">
-        服务端 ID：{{ serverId }}<br>
-        {{ autoApprove
-          ? '默认批准已开启：新主机安装后会自动准入并开始上报监控数据。'
-          : '安装后 agent 会出现在"待批准"列表中，批准后自动上线。' }}
+        服务端 ID：{{ serverId }}<br />
+        {{
+          autoApprove
+            ? '默认批准已开启：新主机安装后会自动准入并开始上报监控数据。'
+            : '安装后 agent 会出现在"待批准"列表中，批准后自动上线。'
+        }}
       </div>
     </t-card>
   </div>
@@ -151,8 +153,18 @@ import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
 import {
-  approveAgent, rejectAgent, decideUninstall, getDeployInfo, getSettings, setAutoApprove, listAgents, listApprovals, listUninstallRequests,
-  type Agent, type PendingAgent, type UninstallReq,
+  approveAgent,
+  rejectAgent,
+  decideUninstall,
+  getDeployInfo,
+  getSettings,
+  setAutoApprove,
+  listAgents,
+  listApprovals,
+  listUninstallRequests,
+  type Agent,
+  type PendingAgent,
+  type UninstallReq,
 } from '@/api/agent';
 import { http } from '@/api/agent';
 
@@ -174,7 +186,9 @@ async function fetchSettings() {
   try {
     const res = await getSettings();
     autoApprove.value = !!res.auto_approve;
-  } catch { /* 静默失败，不影响主要功能 */ }
+  } catch {
+    /* 静默失败，不影响主要功能 */
+  }
 }
 
 async function onAutoApproveChange(v: unknown) {
@@ -195,15 +209,20 @@ async function onAutoApproveChange(v: unknown) {
 // ---------- 部署配置 ----------
 async function fetchDeployConfig() {
   try {
-    const res = await http.get<never, {
-      server_ips: string[];
-      custom_host: string;
-      auto_detect_host: string;
-      download_url: string;
-    }>('/deploy/config');
+    const res = await http.get<
+      never,
+      {
+        server_ips: string[];
+        custom_host: string;
+        auto_detect_host: string;
+        download_url: string;
+      }
+    >('/deploy/config');
     serverIps.value = res.server_ips || [];
     deployForm.serverHost = res.custom_host || '';
-  } catch { /* 静默失败，不影响主要功能 */ }
+  } catch {
+    /* 静默失败，不影响主要功能 */
+  }
 }
 
 async function saveDeployConfig() {
@@ -303,7 +322,9 @@ async function fetchDeploy() {
     const info = await getDeployInfo();
     deployCmd.value = info.command;
     if (info.server_id) serverId.value = info.server_id;
-  } catch { /* 忽略 */ }
+  } catch {
+    /* 忽略 */
+  }
 }
 
 function onApprove(row: PendingAgent) {
@@ -421,6 +442,8 @@ onUnmounted(() => window.clearInterval(timer));
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+  /* 手机端：右侧状态 tag 换到描述下方独占一行，不再挤压说明文字 */
+  flex-wrap: wrap;
 }
 .policy-main {
   flex: 1;
