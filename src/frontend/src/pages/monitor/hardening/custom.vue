@@ -6,7 +6,7 @@
           <!-- 独立页可切换主机；嵌入详情页时主机已绑定，标题由功能视图头提供 -->
           <template v-if="!props.agentId">
             <span>自定义扫描</span>
-            <HostSelect v-model="currentAgent" width="360px" @change="onHostChange" />
+            <HostSelect v-model="currentAgent" width="min(360px, 100%)" @change="onHostChange" />
           </template>
         </t-space>
       </template>
@@ -15,12 +15,9 @@
           <t-button theme="default" variant="outline" @click="toggleAll">
             {{ allChecked ? '全部取消' : `全选 ${SCAN_ITEMS.length} 项` }}
           </t-button>
-          <t-button
-            theme="default"
-            variant="outline"
-            :disabled="!selectedIds.length"
-            @click="selectedIds = []"
-          >清空已选</t-button>
+          <t-button theme="default" variant="outline" :disabled="!selectedIds.length" @click="selectedIds = []"
+            >清空已选</t-button
+          >
         </t-space>
       </template>
 
@@ -47,18 +44,14 @@
               :checked="catChecked(cat)"
               :indeterminate="catIndeterminate(cat)"
               @change="(v: any) => toggleCat(cat, !!v)"
-            >{{ cat }}</t-checkbox>
+              >{{ cat }}</t-checkbox
+            >
             <span class="cat-count" :class="{ active: countSelIn(cat) > 0 }">
               {{ countSelIn(cat) }}/{{ itemsIn(cat).length }}
             </span>
           </div>
           <t-checkbox-group v-model="selectedIds" class="cat-body">
-            <t-checkbox
-              v-for="it in itemsIn(cat)"
-              :key="it.id"
-              :value="it.id"
-              :label="it.name"
-            />
+            <t-checkbox v-for="it in itemsIn(cat)" :key="it.id" :value="it.id" :label="it.name" />
           </t-checkbox-group>
         </div>
       </div>
@@ -72,16 +65,12 @@
           size="large"
           :disabled="!currentAgent || !selectedIds.length"
           @click="scanVisible = true"
-        >扫描选中项</t-button>
+          >扫描选中项</t-button
+        >
       </div>
     </t-card>
 
-    <ScanPanel
-      v-if="scanVisible"
-      :agent-id="currentAgent"
-      :items="selectedItems"
-      :host-label="hostLabel"
-    />
+    <ScanPanel v-if="scanVisible" :agent-id="currentAgent" :items="selectedItems" :host-label="hostLabel" />
   </div>
 </template>
 
@@ -100,17 +89,16 @@ const hostBrief = ref<AgentBrief | null>(null);
 const selectedIds = ref<string[]>([]);
 const scanVisible = ref(false);
 
-const categories = computed(() =>
-  [...new Set(SCAN_ITEMS.map((i) => i.category))]);
+const categories = computed(() => [...new Set(SCAN_ITEMS.map((i) => i.category))]);
 const itemsIn = (cat: string) => SCAN_ITEMS.filter((i) => i.category === cat);
 
 const allChecked = computed(() => selectedIds.value.length === SCAN_ITEMS.length);
 
-const selectedItems = computed(() =>
-  SCAN_ITEMS.filter((i) => selectedIds.value.includes(i.id)));
+const selectedItems = computed(() => SCAN_ITEMS.filter((i) => selectedIds.value.includes(i.id)));
 
-const hostLabel = computed(() =>
-  hostBrief.value?.remark || hostBrief.value?.hostname || currentAgent.value.slice(0, 12));
+const hostLabel = computed(
+  () => hostBrief.value?.remark || hostBrief.value?.hostname || currentAgent.value.slice(0, 12),
+);
 
 function onHostChange(brief: AgentBrief | null): void {
   hostBrief.value = brief;
@@ -133,9 +121,9 @@ function catIndeterminate(cat: string): boolean {
 }
 function toggleCat(cat: string, checked: boolean): void {
   const ids = new Set(itemsIn(cat).map((i) => i.id));
-  selectedIds.value = SCAN_ITEMS
-    .filter((i) => ids.has(i.id) ? checked : selectedIds.value.includes(i.id))
-    .map((i) => i.id);
+  selectedIds.value = SCAN_ITEMS.filter((i) => (ids.has(i.id) ? checked : selectedIds.value.includes(i.id))).map(
+    (i) => i.id,
+  );
 }
 
 // 勾选变化时，ScanPanel 内部会自动作废上一次的结果（watch items）
