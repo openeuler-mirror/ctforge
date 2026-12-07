@@ -47,13 +47,23 @@
       </template>
     </t-head-menu>
 
-    <!-- 手机端导航抽屉：隐藏侧栏后的菜单入口（与侧栏同款 MenuContent） -->
-    <t-drawer v-model:visible="showNavDrawer" header="CTForge" placement="left" size="220px" :footer="false">
+    <!-- 手机端导航抽屉：隐藏侧栏后的菜单入口（与侧栏同款 MenuContent）。
+     * 品牌头与侧栏 logo 同源；分组展开受控——打开时自动展开当前页
+     * 所在分组（与侧栏 autoCollapsed 语义对齐），点品牌回首页 -->
+    <t-drawer v-model:visible="showNavDrawer" placement="left" size="240px" :footer="false">
+      <template #header>
+        <div class="nav-drawer-brand" @click="goHomeFromDrawer">
+          <img class="nav-drawer-logo" :src="logoUrl" alt="CTForge" />
+          <span class="nav-drawer-name">CTForge</span>
+        </div>
+      </template>
       <t-menu
         :value="active"
+        :expanded="navExpanded"
         theme="light"
-        style="height: calc(100% - 24px)"
+        style="height: calc(100% - 36px)"
         @change="showNavDrawer = false"
+        @expand="onNavExpand"
         @click.capture="onDrawerMenuClick"
       >
         <menu-content :nav-data="menu" />
@@ -182,15 +192,30 @@ const handleNav = (url: string) => {
 const showPwd = ref(false);
 const showAbout = ref(false);
 const showNavDrawer = ref(false);
-
-/* 抽屉内点菜单项（:to 导航）后路由变化：随手关门，避免抽屉盖住新页面 */
+/* 抽屉分组展开态：路由变化即重算（打开抽屉时当前页所在分组已展开），
+ * 路由跳转后随手关门 */
+const navExpanded = ref<string[]>([]);
 const route = useRoute();
 watch(
   () => route.fullPath,
   () => {
+    const parts = route.path.split('/').filter(Boolean);
+    navExpanded.value = parts.length > 1 ? [`/${parts[0]}`] : [];
     showNavDrawer.value = false;
   },
+  { immediate: true },
 );
+
+/* t-menu expand 受控同步：用户手动展开/收起分组 */
+function onNavExpand(value: unknown) {
+  navExpanded.value = value as string[];
+}
+
+/* 抽屉品牌头：回首页（与侧栏 logo 行为一致）并随手关门 */
+function goHomeFromDrawer() {
+  showNavDrawer.value = false;
+  router.push('/monitor/dashboard');
+}
 
 /* 兜底：点击「当前页」菜单项路由不变、t-menu change 不触发——
  * 事件委托按落点是否菜单项关门（submenu 标题的展开点击不受影响） */
@@ -467,20 +492,37 @@ const handleLogout = (silent = false) => {
   }
 }
 
-/* 手机端汉堡：与侧栏隐藏同一断点互斥控制显隐（不依赖特异性叠层——
+/* 手机/窄屏汉堡（≤991：侧栏在该断点整体隐藏，平板竖屏与手机横屏
+ * 与手机竖屏同走抽屉导航）；≥992 桌面有侧栏，汉堡不需要。
+ * 与侧栏隐藏用同一断点互斥控制显隐（不依赖特异性叠层——
  * scoped 块里的前缀选择器特异性更高，覆盖不可靠） */
 .nav-drawer-btn {
   margin-right: 4px;
   font-size: 20px;
 }
-@media (max-width: 639px) {
+@media (max-width: 991px) {
   .operations-container .nav-drawer-btn {
     display: inline-flex;
   }
 }
-@media (min-width: 640px) {
+@media (min-width: 992px) {
   .nav-drawer-btn {
     display: none;
   }
+}
+/* 抽屉品牌头：与侧栏 logo 同款视觉（图标 + 项目名） */
+.nav-drawer-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.nav-drawer-logo {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
 }
 </style>
