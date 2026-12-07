@@ -60,6 +60,9 @@ const config = ref<Record<string, string>>({});
 const showEdit = ref(false);
 const saving = ref(false);
 const editing = ref<ConfigRow | null>(null);
+/* 编辑对话框锚定的主机：打开时捕获，确认保存时不再读 live prop，
+ * 防止对话框开着切主机后把配置写到新选中的主机上 */
+const editAid = ref('');
 const editValue = ref('');
 
 const rows = computed<ConfigRow[]>(() => {
@@ -94,6 +97,7 @@ async function fetchConfig() {
 function onEdit(row: ConfigRow) {
   editing.value = row;
   editValue.value = row.value;
+  editAid.value = props.agentId;
   showEdit.value = true;
 }
 
@@ -101,7 +105,7 @@ async function doSave() {
   if (!editing.value) return;
   saving.value = true;
   try {
-    await setConfig(props.agentId, editing.value.key, editValue.value);
+    await setConfig(editAid.value, editing.value.key, editValue.value);
     MessagePlugin.success('已保存');
     showEdit.value = false;
     fetchConfig();

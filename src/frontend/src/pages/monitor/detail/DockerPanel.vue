@@ -254,6 +254,9 @@ const inspectData = ref<any>(null);
 
 /* 创建容器 */
 const showCreate = ref(false);
+/* 创建/Compose 对话框锚定的主机：打开时捕获，确认执行时不再读 live prop，
+ * 防止对话框开着切主机后把容器操作发到新选中的主机上 */
+const createAid = ref('');
 const creating = ref(false);
 const createOutput = ref('');
 const createForm = ref({
@@ -271,6 +274,7 @@ const createForm = ref({
 
 /* Compose */
 const showCompose = ref(false);
+const composeAid = ref('');
 const composing = ref(false);
 const composeOutput = ref('');
 const composeForm = ref({ action: 'up -d', work_dir: '', content: '' });
@@ -453,6 +457,7 @@ function openCreate() {
     auto_start: true,
   };
   createOutput.value = '';
+  createAid.value = props.agentId;
   showCreate.value = true;
 }
 
@@ -491,7 +496,7 @@ async function doCreate() {
         .map((l: string) => l.trim())
         .filter(Boolean);
 
-    const res = await dockerCreate(props.agentId, payload);
+    const res = await dockerCreate(createAid.value, payload);
     createOutput.value = res.output || '（无输出）';
     if (res.ok) {
       MessagePlugin.success('创建成功');
@@ -514,6 +519,7 @@ async function doCreate() {
 function openCompose() {
   composeForm.value = { action: 'up -d', work_dir: '', content: '' };
   composeOutput.value = '';
+  composeAid.value = props.agentId;
   showCompose.value = true;
 }
 
@@ -531,7 +537,7 @@ async function doCompose() {
   composing.value = true;
   composeOutput.value = '';
   try {
-    const res = await dockerCompose(props.agentId, {
+    const res = await dockerCompose(composeAid.value, {
       action: f.action,
       work_dir: f.work_dir,
       content: f.content,
