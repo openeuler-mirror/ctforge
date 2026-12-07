@@ -67,13 +67,27 @@
       <t-row :gutter="12" style="margin-top: 12px">
         <t-col v-for="i in 4" :key="`sk-res-${i}`" :span="3">
           <t-card :bordered="false">
-            <t-skeleton :row-col="[{ width: '42%', size: 'small' }, { width: '100%', height: '10px' }, { width: '28%', size: 'small' }]" animation="gradient" />
+            <t-skeleton
+              :row-col="[
+                { width: '42%', size: 'small' },
+                { width: '100%', height: '10px' },
+                { width: '28%', size: 'small' },
+              ]"
+              animation="gradient"
+            />
           </t-card>
         </t-col>
       </t-row>
       <div class="dist-row">
         <t-card v-for="i in 4" :key="`sk-dist-${i}`" :bordered="false" class="dist-card">
-          <t-skeleton :row-col="[{ width: '42%', size: 'small' }, { width: '100%', height: '6px' }, { width: '70%', height: '6px' }]" animation="gradient" />
+          <t-skeleton
+            :row-col="[
+              { width: '42%', size: 'small' },
+              { width: '100%', height: '6px' },
+              { width: '70%', height: '6px' },
+            ]"
+            animation="gradient"
+          />
         </t-card>
       </div>
     </div>
@@ -101,13 +115,20 @@
           <t-tag theme="danger" variant="light" size="small">{{ alertsList.length }} 条待处理</t-tag>
         </t-space>
       </template>
-      <div v-for="(a, i) in alertsList.slice(0, 6)" :key="a.id || i" class="alert-row" @click="goDetail({ agent_id: a.agent_id })">
+      <div
+        v-for="(a, i) in alertsList.slice(0, 6)"
+        :key="a.id || i"
+        class="alert-row"
+        @click="goDetail({ agent_id: a.agent_id })"
+      >
         <t-tag :theme="alertTheme(a.level)" variant="light" size="small" class="alert-kind">{{ a.kind }}</t-tag>
         <span class="alert-host">{{ hostName(a.agent_id) }}</span>
         <span class="alert-title">{{ a.title }}</span>
         <span class="dim alert-at">{{ fmtTime(a.created_at) }}</span>
       </div>
-      <div v-if="alertsList.length > 6" class="dim alert-more">还有 {{ alertsList.length - 6 }} 条未展示，主机侧处理后将自动消失</div>
+      <div v-if="alertsList.length > 6" class="dim alert-more">
+        还有 {{ alertsList.length - 6 }} 条未展示，主机侧处理后将自动消失
+      </div>
     </t-card>
 
     <!-- Row2：资源聚合（4 卡等高 flex；延迟卡无进度条） -->
@@ -117,7 +138,14 @@
           <span class="res-title">{{ r.label }}</span>
           <span class="res-val" :style="{ color: r.color }">{{ r.text }}</span>
         </div>
-        <t-progress v-if="r.pct != null" :percentage="r.pct" :color="r.color" :label="false" :stroke-width="8" style="margin-top: 14px" />
+        <t-progress
+          v-if="r.pct != null"
+          :percentage="r.pct"
+          :color="r.color"
+          :label="false"
+          :stroke-width="8"
+          style="margin-top: 14px"
+        />
         <div class="dim res-sub">{{ r.sub }}</div>
       </t-card>
     </div>
@@ -147,7 +175,12 @@
     </div>
 
     <!-- Row4：资源占用 Top 5（整行卡） -->
-    <t-card v-if="!firstLoad && agents.length" :bordered="false" class="top-card" :title="`资源占用 Top 5（按${topSortLabel}）`">
+    <t-card
+      v-if="!firstLoad && agents.length"
+      :bordered="false"
+      class="top-card"
+      :title="`资源占用 Top 5（按${topSortLabel}）`"
+    >
       <template #actions>
         <t-space :size="12" align="center">
           <t-radio-group v-model="topSort" size="small">
@@ -164,19 +197,37 @@
         </template>
         <template #cpu="{ row }">
           <div class="top-usage">
-            <t-progress class="top-usage-bar" :percentage="Math.min(100, Math.round(row.last_metrics?.cpu_percent || 0))" :color="pctColor(row.last_metrics?.cpu_percent)" size="small" :label="false" />
+            <t-progress
+              class="top-usage-bar"
+              :percentage="Math.min(100, Math.round(row.last_metrics?.cpu_percent || 0))"
+              :color="pctColor(row.last_metrics?.cpu_percent)"
+              size="small"
+              :label="false"
+            />
             <span class="mono top-usage-val">{{ (row.last_metrics?.cpu_percent ?? 0).toFixed(1) }}</span>
           </div>
         </template>
         <template #mem="{ row }">
           <div class="top-usage">
-            <t-progress class="top-usage-bar" :percentage="Math.min(100, Math.round(row.last_metrics?.mem_percent || 0))" :color="pctColor(row.last_metrics?.mem_percent)" size="small" :label="false" />
+            <t-progress
+              class="top-usage-bar"
+              :percentage="Math.min(100, Math.round(row.last_metrics?.mem_percent || 0))"
+              :color="pctColor(row.last_metrics?.mem_percent)"
+              size="small"
+              :label="false"
+            />
             <span class="mono top-usage-val">{{ (row.last_metrics?.mem_percent ?? 0).toFixed(1) }}</span>
           </div>
         </template>
         <template #disk="{ row }">
           <div class="top-usage">
-            <t-progress class="top-usage-bar" :percentage="Math.min(100, Math.round(row.last_metrics?.disk_percent || 0))" :color="pctColor(row.last_metrics?.disk_percent)" size="small" :label="false" />
+            <t-progress
+              class="top-usage-bar"
+              :percentage="Math.min(100, Math.round(row.last_metrics?.disk_percent || 0))"
+              :color="pctColor(row.last_metrics?.disk_percent)"
+              size="small"
+              :label="false"
+            />
             <span class="mono top-usage-val">{{ (row.last_metrics?.disk_percent ?? 0).toFixed(1) }}</span>
           </div>
         </template>
@@ -194,8 +245,13 @@ import relativeTime from 'dayjs/plugin/relativeTime';
 import 'dayjs/locale/zh-cn';
 
 import {
-  listAgents, listAlerts, listOrgs, getStatsOverview,
-  type Agent, type AlertItem, type OrgUnit,
+  listAgents,
+  listAlerts,
+  listOrgs,
+  getStatsOverview,
+  type Agent,
+  type AlertItem,
+  type OrgUnit,
 } from '@/api/agent';
 
 const router = useRouter();
@@ -223,7 +279,7 @@ const orgName = (id?: string) => (id ? orgs.value.find((o) => o.id === id)?.name
 // ---------- 告警明细 ----------
 const hostName = (id: string) => {
   const a = agents.value.find((x) => x.agent_id === id);
-  return a ? (a.remark || a.hostname || id) : id;
+  return a ? a.remark || a.hostname || id : id;
 };
 function alertTheme(level?: string): 'danger' | 'warning' {
   return level === 'warn' || level === 'warning' ? 'warning' : 'danger';
@@ -237,7 +293,7 @@ async function fetchAll() {
   try {
     const [as, o, al, os] = await Promise.all([
       listAgents(),
-      getStatsOverview().catch(() => ({} as Record<string, number>)),
+      getStatsOverview().catch(() => ({}) as Record<string, number>),
       listAlerts().catch(() => [] as any[]),
       listOrgs().catch(() => [] as OrgUnit[]),
     ]);
@@ -298,16 +354,21 @@ const health = computed(() => {
 // ---------- 自动刷新：间隔可调；后台标签页暂停，回来立即补一次 ----------
 function restartTimer() {
   if (timer) window.clearInterval(timer);
-  timer = refreshSec.value > 0
-    ? window.setInterval(() => {
-        if (document.hidden) return; // 后台标签页不刷，省服务端与本机开销
-        fetchAll();
-      }, refreshSec.value * 1000)
-    : undefined;
+  timer =
+    refreshSec.value > 0
+      ? window.setInterval(() => {
+          if (document.hidden) return; // 后台标签页不刷，省服务端与本机开销
+          fetchAll();
+        }, refreshSec.value * 1000)
+      : undefined;
 }
 function onVisible() {
-  if (!document.hidden && refreshSec.value > 0 && lastRefreshAt.value
-      && Date.now() - lastRefreshAt.value > refreshSec.value * 1000) {
+  if (
+    !document.hidden &&
+    refreshSec.value > 0 &&
+    lastRefreshAt.value &&
+    Date.now() - lastRefreshAt.value > refreshSec.value * 1000
+  ) {
     fetchAll(); // 切回来时数据已过期 → 立即补一次
   }
 }
@@ -321,10 +382,18 @@ const lastRefreshRel = computed(() => {
   return lastRefreshAt.value ? dayjs(lastRefreshAt.value).fromNow() : '-';
 });
 const lastRefreshAbs = computed(() =>
-  lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('YYYY-MM-DD HH:mm:ss') : '');
+  lastRefreshAt.value ? dayjs(lastRefreshAt.value).format('YYYY-MM-DD HH:mm:ss') : '',
+);
 
 // ---------- 统计卡 ----------
-type StatCard = { label: string; value: number | string; color: string; sub: string; icon: string; tone: 'cyan' | 'emerald' | 'rose' | 'amber' };
+type StatCard = {
+  label: string;
+  value: number | string;
+  color: string;
+  sub: string;
+  icon: string;
+  tone: 'cyan' | 'emerald' | 'rose' | 'amber';
+};
 const statCards = computed<StatCard[]>(() => {
   const o = ov.value || {};
   const online = o.online ?? agents.value.filter((a) => a.online && !a.discovered).length;
@@ -332,22 +401,57 @@ const statCards = computed<StatCard[]>(() => {
   const pending = o.pending ?? agents.value.filter((a) => !!a.discovered).length;
   const avail = o.availability ?? 0;
   return [
-    { label: '主机总数', value: agents.value.length, color: 'var(--td-brand-color)', sub: `已接入 ${agents.value.length - pending} 台`, icon: 'server', tone: 'cyan' },
-    { label: '在线', value: online, color: '#2BA471', sub: online + offline > 0 ? `占比 ${Math.round((online / (online + offline)) * 100)}%` : '-', icon: 'check-circle', tone: 'emerald' },
-    { label: '离线', value: offline, color: '#D9494B', sub: `累计离线 ${o.offline_total || 0} 次`, icon: 'poweroff', tone: 'rose' },
-    { label: '未恢复告警', value: alertsOpen.value, color: alertsOpen.value > 0 ? '#D9494B' : '#2BA471', sub: alertsOpen.value > 0 ? '需关注' : '一切正常', icon: 'error-circle', tone: alertsOpen.value > 0 ? 'rose' : 'emerald' },
-    { label: '可用率', value: `${avail}%`, color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B', sub: '在线 / 已接入', icon: 'chart-pie', tone: avail >= 99 ? 'emerald' : 'amber' },
+    {
+      label: '主机总数',
+      value: agents.value.length,
+      color: 'var(--td-brand-color)',
+      sub: `已接入 ${agents.value.length - pending} 台`,
+      icon: 'server',
+      tone: 'cyan',
+    },
+    {
+      label: '在线',
+      value: online,
+      color: '#2BA471',
+      sub: online + offline > 0 ? `占比 ${Math.round((online / (online + offline)) * 100)}%` : '-',
+      icon: 'check-circle',
+      tone: 'emerald',
+    },
+    {
+      label: '离线',
+      value: offline,
+      color: '#D9494B',
+      sub: `累计离线 ${o.offline_total || 0} 次`,
+      icon: 'poweroff',
+      tone: 'rose',
+    },
+    {
+      label: '未恢复告警',
+      value: alertsOpen.value,
+      color: alertsOpen.value > 0 ? '#D9494B' : '#2BA471',
+      sub: alertsOpen.value > 0 ? '需关注' : '一切正常',
+      icon: 'error-circle',
+      tone: alertsOpen.value > 0 ? 'rose' : 'emerald',
+    },
+    {
+      label: '可用率',
+      value: `${avail}%`,
+      color: avail >= 99 ? '#2BA471' : avail >= 90 ? '#E37318' : '#D9494B',
+      sub: '在线 / 已接入',
+      icon: 'chart-pie',
+      tone: avail >= 99 ? 'emerald' : 'amber',
+    },
   ];
 });
 
 // ---------- 统计卡数字 count-up ----------
-const reducedMotion = typeof matchMedia !== 'undefined'
-  && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const shown = reactive<Record<string, number>>({});
 let animFrame = 0;
 function animateStats() {
   if (animFrame) cancelAnimationFrame(animFrame);
-  const targets = statCards.value.filter((c) => typeof c.value === 'number')
+  const targets = statCards.value
+    .filter((c) => typeof c.value === 'number')
     .map((c) => ({ label: c.label as string, to: c.value as number }));
   if (!targets.length || reducedMotion) {
     targets.forEach((t) => (shown[t.label] = t.to));
@@ -416,19 +520,21 @@ function distCount(pick: (a: Agent) => string | undefined): { name: string; valu
   return Array.from(m, ([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
 }
 
-const distCards = computed(() => distDefs.map((d) => {
-  const all = distCount(d.pick);
-  const total = all.reduce((s, x) => s + x.value, 0);
-  // 类目过多时收敛为 Top 5 + 其他
-  const items = all.slice(0, 5);
-  const rest = all.slice(5).reduce((s, x) => s + x.value, 0);
-  if (rest > 0) items.push({ name: '其他', value: rest });
-  return {
-    ...d,
-    total,
-    items: items.map((x) => ({ ...x, pct: total ? Math.round((x.value / total) * 100) : 0 })),
-  };
-}));
+const distCards = computed(() =>
+  distDefs.map((d) => {
+    const all = distCount(d.pick);
+    const total = all.reduce((s, x) => s + x.value, 0);
+    // 类目过多时收敛为 Top 5 + 其他
+    const items = all.slice(0, 5);
+    const rest = all.slice(5).reduce((s, x) => s + x.value, 0);
+    if (rest > 0) items.push({ name: '其他', value: rest });
+    return {
+      ...d,
+      total,
+      items: items.map((x) => ({ ...x, pct: total ? Math.round((x.value / total) * 100) : 0 })),
+    };
+  }),
+);
 
 function distColor(i: number): string {
   return PALETTE[i % PALETTE.length];
@@ -554,23 +660,53 @@ onUnmounted(() => {
   animation: health-pulse 2s ease-out infinite;
 }
 @keyframes health-pulse {
-  0% { box-shadow: 0 0 0 0 currentColor; opacity: 1; }
-  70% { box-shadow: 0 0 0 6px transparent; opacity: 0.85; }
-  100% { box-shadow: 0 0 0 0 transparent; opacity: 1; }
+  0% {
+    box-shadow: 0 0 0 0 currentColor;
+    opacity: 1;
+  }
+  70% {
+    box-shadow: 0 0 0 6px transparent;
+    opacity: 0.85;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    opacity: 1;
+  }
 }
 /* 暗色：健康条微光面 + 状态色辉光 */
 :root[theme-mode='dark'] .health-strip {
   box-shadow: inset 0 0 24px rgba(6, 182, 212, 0.03);
 }
-.health-success { border-left-color: var(--td-success-color); }
-.health-success .health-dot { background: var(--td-success-color); color: var(--td-success-color); }
-.health-success .health-text { color: var(--td-success-color); }
-.health-warning { border-left-color: var(--td-warning-color); }
-.health-warning .health-dot { background: var(--td-warning-color); color: var(--td-warning-color); }
-.health-warning .health-text { color: var(--td-warning-color); }
-.health-danger { border-left-color: var(--td-error-color); }
-.health-danger .health-dot { background: var(--td-error-color); color: var(--td-error-color); }
-.health-danger .health-text { color: var(--td-error-color); }
+.health-success {
+  border-left-color: var(--td-success-color);
+}
+.health-success .health-dot {
+  background: var(--td-success-color);
+  color: var(--td-success-color);
+}
+.health-success .health-text {
+  color: var(--td-success-color);
+}
+.health-warning {
+  border-left-color: var(--td-warning-color);
+}
+.health-warning .health-dot {
+  background: var(--td-warning-color);
+  color: var(--td-warning-color);
+}
+.health-warning .health-text {
+  color: var(--td-warning-color);
+}
+.health-danger {
+  border-left-color: var(--td-error-color);
+}
+.health-danger .health-dot {
+  background: var(--td-error-color);
+  color: var(--td-error-color);
+}
+.health-danger .health-text {
+  color: var(--td-error-color);
+}
 .health-text {
   font-size: 13px;
   font-weight: 600;
@@ -587,8 +723,13 @@ onUnmounted(() => {
   animation: refresh-pulse 1.2s ease-in-out infinite;
 }
 @keyframes refresh-pulse {
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 1; }
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 .refresh-select {
   width: 110px;
@@ -640,11 +781,21 @@ onUnmounted(() => {
 .dash-root > * {
   animation: dash-rise 0.4s ease both;
 }
-.dash-root > *:nth-child(2) { animation-delay: 0.04s; }
-.dash-root > *:nth-child(3) { animation-delay: 0.08s; }
-.dash-root > *:nth-child(4) { animation-delay: 0.12s; }
-.dash-root > *:nth-child(5) { animation-delay: 0.16s; }
-.dash-root > *:nth-child(6) { animation-delay: 0.2s; }
+.dash-root > *:nth-child(2) {
+  animation-delay: 0.04s;
+}
+.dash-root > *:nth-child(3) {
+  animation-delay: 0.08s;
+}
+.dash-root > *:nth-child(4) {
+  animation-delay: 0.12s;
+}
+.dash-root > *:nth-child(5) {
+  animation-delay: 0.16s;
+}
+.dash-root > *:nth-child(6) {
+  animation-delay: 0.2s;
+}
 @media (prefers-reduced-motion: reduce) {
   .dash-root > * {
     animation: none;
@@ -668,7 +819,6 @@ onUnmounted(() => {
 /* StatBlock：色系 tint 描边 + 幽灵图标 + 玻璃面 */
 .stat-row .stat-card {
   position: relative;
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   border-radius: 10px;
@@ -678,7 +828,10 @@ onUnmounted(() => {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
-  transition: border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
+  transition:
+    border-color 0.3s ease,
+    box-shadow 0.3s ease,
+    transform 0.3s ease;
 }
 .stat-row .stat-card:hover {
   transform: translateY(-2px);
@@ -691,14 +844,34 @@ onUnmounted(() => {
 }
 
 /* 色系族：亮色中性 tint，暗色荧光 tint（cyan/emerald/rose/amber） */
-.stat-card.tone-cyan { border-color: rgba(6, 182, 212, 0.35); }
-.stat-card.tone-emerald { border-color: rgba(16, 185, 129, 0.35); }
-.stat-card.tone-rose { border-color: rgba(244, 63, 94, 0.35); }
-.stat-card.tone-amber { border-color: rgba(245, 158, 11, 0.35); }
-:root[theme-mode='dark'] .stat-card.tone-cyan { border-color: rgba(6, 182, 212, 0.3); background: rgba(6, 182, 212, 0.04); }
-:root[theme-mode='dark'] .stat-card.tone-emerald { border-color: rgba(52, 211, 153, 0.3); background: rgba(52, 211, 153, 0.04); }
-:root[theme-mode='dark'] .stat-card.tone-rose { border-color: rgba(251, 113, 133, 0.3); background: rgba(251, 113, 133, 0.04); }
-:root[theme-mode='dark'] .stat-card.tone-amber { border-color: rgba(251, 191, 36, 0.3); background: rgba(251, 191, 36, 0.04); }
+.stat-card.tone-cyan {
+  border-color: rgba(6, 182, 212, 0.35);
+}
+.stat-card.tone-emerald {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.stat-card.tone-rose {
+  border-color: rgba(244, 63, 94, 0.35);
+}
+.stat-card.tone-amber {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+:root[theme-mode='dark'] .stat-card.tone-cyan {
+  border-color: rgba(6, 182, 212, 0.3);
+  background: rgba(6, 182, 212, 0.04);
+}
+:root[theme-mode='dark'] .stat-card.tone-emerald {
+  border-color: rgba(52, 211, 153, 0.3);
+  background: rgba(52, 211, 153, 0.04);
+}
+:root[theme-mode='dark'] .stat-card.tone-rose {
+  border-color: rgba(251, 113, 133, 0.3);
+  background: rgba(251, 113, 133, 0.04);
+}
+:root[theme-mode='dark'] .stat-card.tone-amber {
+  border-color: rgba(251, 191, 36, 0.3);
+  background: rgba(251, 191, 36, 0.04);
+}
 
 /* 幽灵图标：右下角大图标低透明度斜置 */
 .stat-ghost {
@@ -732,10 +905,22 @@ onUnmounted(() => {
   border-radius: 8px;
   font-size: 17px;
 }
-.tone-cyan .stat-chip { color: #06b6d4; background: rgba(6, 182, 212, 0.1); }
-.tone-emerald .stat-chip { color: #10b981; background: rgba(16, 185, 129, 0.1); }
-.tone-rose .stat-chip { color: #f43f5e; background: rgba(244, 63, 94, 0.1); }
-.tone-amber .stat-chip { color: #f59e0b; background: rgba(245, 158, 11, 0.1); }
+.tone-cyan .stat-chip {
+  color: #06b6d4;
+  background: rgba(6, 182, 212, 0.1);
+}
+.tone-emerald .stat-chip {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+.tone-rose .stat-chip {
+  color: #f43f5e;
+  background: rgba(244, 63, 94, 0.1);
+}
+.tone-amber .stat-chip {
+  color: #f59e0b;
+  background: rgba(245, 158, 11, 0.1);
+}
 
 .stat-num {
   font-size: 30px;
@@ -759,14 +944,14 @@ onUnmounted(() => {
 .stat-sub {
   margin-top: 8px;
 }
-/* 资源卡等高：flex 行拉伸（t-row 不拉伸子项），延迟卡无进度条也齐平 */
+/* 资源卡等高：网格行拉伸（t-row 不拉伸子项），延迟卡无进度条也齐平 */
 .res-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 12px;
   margin-top: 12px;
 }
 .res-row .res-card {
-  flex: 1;
   min-width: 0;
 }
 .res-head {
@@ -787,12 +972,12 @@ onUnmounted(() => {
   margin-top: 6px;
 }
 .dist-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 12px;
   margin-top: 12px;
 }
 .dist-row .dist-card {
-  flex: 1;
   min-width: 0;
 }
 .dist-list {
@@ -872,5 +1057,31 @@ onUnmounted(() => {
 .mono {
   font-family: 'SF Mono', Consolas, monospace;
   font-size: 12px;
+}
+
+/* 手机端：告警行拆两行（标签+主机+时间一行，标题满宽一行）；
+ * 健康横幅允许换行；空态三步与骨架栅格列改满宽顺排 */
+@media (max-width: 639px) {
+  .alert-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .alert-host {
+    min-width: 0;
+    flex: 1;
+  }
+  .alert-title {
+    flex: 1 1 100%;
+    order: 3;
+    white-space: normal;
+  }
+  .health-strip {
+    flex-wrap: wrap;
+  }
+  .empty-steps :deep(.t-col),
+  .dash-skeleton :deep(.t-col) {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+  }
 }
 </style>
