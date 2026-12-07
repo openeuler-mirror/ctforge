@@ -7,7 +7,12 @@
 
     <t-form :data="form" layout="inline" style="margin-bottom: 16px">
       <t-form-item label="命令" style="flex: 1">
-        <t-input v-model="form.command" placeholder="如：df -h 或 ps aux | grep nginx" style="width: 100%; min-width: 400px" @enter="onExec" />
+        <t-input
+          v-model="form.command"
+          placeholder="如：df -h 或 ps aux | grep nginx"
+          style="width: 100%; min-width: min(400px, 100%)"
+          @enter="onExec"
+        />
       </t-form-item>
       <t-form-item label="超时">
         <t-select v-model="form.timeout_sec" style="width: 100px">
@@ -31,7 +36,13 @@
     <!-- 快捷命令 -->
     <div style="margin-bottom: 16px">
       <span class="quick-label">快捷：</span>
-      <t-tag v-for="c in quickCmds" :key="c.label" variant="outline" style="cursor: pointer; margin-right: 8px" @click="quickRun(c)">
+      <t-tag
+        v-for="c in quickCmds"
+        :key="c.label"
+        variant="outline"
+        style="cursor: pointer; margin-right: 8px"
+        @click="quickRun(c)"
+      >
         {{ c.label }}
       </t-tag>
     </div>
@@ -68,9 +79,13 @@
     <h3 class="sec-title" style="margin-top: 24px">最近执行</h3>
     <t-table :data="history" :columns="histColumns" row-key="time" hover size="small" :max-height="300">
       <template #time="{ row }">{{ row.time }}</template>
-      <template #cmd="{ row }"><span class="mono">{{ row.command }}</span></template>
+      <template #cmd="{ row }"
+        ><span class="mono">{{ row.command }}</span></template
+      >
       <template #ok="{ row }">
-        <t-tag :theme="row.ok ? 'success' : 'danger'" variant="light" size="small">{{ row.ok ? '成功' : '失败' }}</t-tag>
+        <t-tag :theme="row.ok ? 'success' : 'danger'" variant="light" size="small">{{
+          row.ok ? '成功' : '失败'
+        }}</t-tag>
       </template>
       <template #code="{ row }">{{ row.exit_code }}</template>
       <template #dur="{ row }">{{ row.duration_ms }}ms</template>
@@ -145,10 +160,13 @@ function quickRun(c: { label: string; cmd: string }) {
   onExec();
 }
 
-watch(() => props.agentId, () => {
-  result.value = null;
-  history.value = [];
-});
+watch(
+  () => props.agentId,
+  () => {
+    result.value = null;
+    history.value = [];
+  },
+);
 defineExpose({ refresh: onExec });
 </script>
 
@@ -192,7 +210,10 @@ defineExpose({ refresh: onExec });
   text-align: center;
   color: var(--td-text-color-placeholder);
 }
-.mono { font-family: monospace; font-size: 12px; }
+.mono {
+  font-family: monospace;
+  font-size: 12px;
+}
 .sec-title {
   font-size: 15px;
   font-weight: 600;
