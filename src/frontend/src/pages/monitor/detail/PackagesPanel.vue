@@ -67,23 +67,29 @@ const historyColumns: PrimaryTableCol[] = [
 
 async function fetchUpdates() {
   if (!props.agentId) return;
+  /* 捕获发起时的主机：迟到响应（已切主机）直接丢弃 */
+  const aid = props.agentId;
   loading.value = true;
   try {
-    const res = await listPkgUpdates(props.agentId);
+    const res = await listPkgUpdates(aid);
+    if (aid !== props.agentId) return;
     manager.value = res.manager;
     updates.value = res.updates || [];
     checked.value = true;
   } catch (e: any) {
+    if (aid !== props.agentId) return;
     MessagePlugin.error(e.message || '检查更新失败');
   } finally {
-    loading.value = false;
+    if (aid === props.agentId) loading.value = false;
   }
 }
 
-async function runUpgrade(packages: string[], label: string) {
+/* aid 由调用处（对话框打开时）锚定传入：确认执行时不再读 live prop，
+ * 防止确认框开着切主机后把升级发到新选中的主机上 */
+async function runUpgrade(packages: string[], label: string, aid: string) {
   upgrading.value = true;
   try {
-    const res = await upgradePkg(props.agentId, packages);
+    const res = await upgradePkg(aid, packages);
     output.value = res.output || res.message;
     showOutput.value = true;
     if (res.ok) MessagePlugin.success(`${label}完成`);
@@ -96,33 +102,42 @@ async function runUpgrade(packages: string[], label: string) {
 }
 
 function onUpgradeAll() {
+  /* 动作锚定打开对话框时的主机 */
+  const aid = props.agentId;
   const dlg = DialogPlugin.confirm({
     header: '确认全部更新',
     body: `将对主机执行全量软件包更新，共 ${updates.value.length} 个包。该操作不可回滚，是否继续？`,
     theme: 'warning',
     onConfirm: () => {
       dlg.destroy();
-      runUpgrade([], '全量更新');
+      runUpgrade([], '全量更新', aid);
     },
   });
 }
 
 function onUpgradeOne(row: PkgEntry) {
+  /* 动作锚定打开对话框时的主机 */
+  const aid = props.agentId;
   const dlg = DialogPlugin.confirm({
     header: '确认更新',
     body: `确定更新 ${row.name} 到 ${row.update} 吗？`,
     onConfirm: () => {
       dlg.destroy();
-      runUpgrade([row.name], `更新 ${row.name}`);
+      runUpgrade([row.name], `更新 ${row.name}`, aid);
     },
   });
 }
 
 async function openHistory() {
+  /* 捕获打开时的主机：迟到响应（已切主机）不落入新主机的历史表 */
+  const aid = props.agentId;
   showHistory.value = true;
   try {
-    history.value = await pkgHistory(props.agentId);
+    const r = await pkgHistory(aid);
+    if (aid !== props.agentId) return;
+    history.value = r;
   } catch (e: any) {
+    if (aid !== props.agentId) return;
     MessagePlugin.error(e.message || '读取历史失败');
   }
 }
@@ -131,6 +146,8 @@ watch(() => props.agentId, () => {
   updates.value = [];
   checked.value = false;
   manager.value = '';
+  history.value = [];
+  showHistory.value = false;
   fetchUpdates();
 }, { immediate: true });
 defineExpose({ refresh: fetchUpdates });
