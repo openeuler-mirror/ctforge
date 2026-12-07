@@ -5,7 +5,7 @@
         <t-input
           v-model="cmd"
           placeholder="如: update /etc/passwd 1"
-          style="width: 380px"
+          style="width: min(380px, 100%)"
           :disabled="running"
           @enter="run"
         />
@@ -22,7 +22,8 @@
         variant="outline"
         :disabled="running"
         @click="runQuick(q)"
-      >{{ q }}</t-button>
+        >{{ q }}</t-button
+      >
     </t-space>
     <div v-if="history.length" style="margin-top: 8px">
       <t-space :size="6" align="center">
@@ -34,7 +35,8 @@
           variant="outline"
           style="cursor: pointer"
           @click="runQuick(h)"
-        >{{ h.length > 40 ? h.slice(0, 40) + '…' : h }}</t-tag>
+          >{{ h.length > 40 ? h.slice(0, 40) + '…' : h }}</t-tag
+        >
       </t-space>
     </div>
     <div v-if="resultText !== null" style="margin-top: 12px">
@@ -133,7 +135,7 @@ watch(
   () => {
     resultText.value = null;
     cmd.value = '';
-  }
+  },
 );
 </script>
 
