@@ -27,8 +27,16 @@
             <template #op="{ row }">
               <t-space break-line>
                 <t-link theme="primary" hover="color" @click="openEdit(row)">编辑</t-link>
-                <t-link v-if="row.username !== selfName" theme="warning" hover="color" @click="onToggle(row)">{{ row.disabled ? '启用' : '禁用' }}</t-link>
-                <t-link v-if="row.username !== 'admin' && row.username !== selfName" theme="danger" hover="color" @click="onDelete(row)">删除</t-link>
+                <t-link v-if="row.username !== selfName" theme="warning" hover="color" @click="onToggle(row)">{{
+                  row.disabled ? '启用' : '禁用'
+                }}</t-link>
+                <t-link
+                  v-if="row.username !== 'admin' && row.username !== selfName"
+                  theme="danger"
+                  hover="color"
+                  @click="onDelete(row)"
+                  >删除</t-link
+                >
               </t-space>
             </template>
           </t-table>
@@ -58,7 +66,8 @@
                 variant="outline"
                 size="small"
                 style="margin-right: 4px"
-              >{{ m }}</t-tag>
+                >{{ m }}</t-tag
+              >
               <span v-if="row.members.length > 5" class="more">+{{ row.members.length - 5 }}</span>
               <span v-if="!row.members.length" class="dim">（空组）</span>
             </template>
@@ -85,7 +94,8 @@
             <t-button theme="primary" size="small" @click="openOrg()">新建部门</t-button>
           </template>
           <t-alert theme="info" style="margin-bottom: 12px">
-            部门 = 主机归属 + 成员可见性：主机资产（CMDB）「归属部门」后，本部门及下级部门成员登录即可见该主机（默认只读）；「责任人」名下主机仅责任人与管理员可见。操作权限在「授权」页配置。
+            部门 = 主机归属 +
+            成员可见性：主机资产（CMDB）「归属部门」后，本部门及下级部门成员登录即可见该主机（默认只读）；「责任人」名下主机仅责任人与管理员可见。操作权限在「授权」页配置。
           </t-alert>
           <t-table :data="orgs" :columns="orgColumns" row-key="id" hover size="small">
             <template #name="{ row }">
@@ -102,7 +112,8 @@
                 variant="outline"
                 size="small"
                 style="margin-right: 4px"
-              >{{ m }}</t-tag>
+                >{{ m }}</t-tag
+              >
               <span v-if="row.members.length > 5" class="more">+{{ row.members.length - 5 }}</span>
               <span v-if="!row.members.length" class="dim">（无成员）</span>
             </template>
@@ -130,7 +141,14 @@
           </template>
           <t-table :data="groups" :columns="groupColumns" row-key="id" hover size="small">
             <template #agents="{ row }">
-              <t-tag v-for="a in row.agents.slice(0, 3)" :key="a" variant="outline" size="small" style="margin-right: 4px">{{ a }}</t-tag>
+              <t-tag
+                v-for="a in row.agents.slice(0, 3)"
+                :key="a"
+                variant="outline"
+                size="small"
+                style="margin-right: 4px"
+                >{{ a }}</t-tag
+              >
               <span v-if="row.agents.length > 3" class="more">+{{ row.agents.length - 3 }}</span>
             </template>
             <template #op="{ row }">
@@ -157,7 +175,8 @@
           </template>
           <t-alert theme="info" style="margin-bottom: 12px">
             授权对象可为用户或用户组（组成员共享）。权限点 + 机器范围（全部/分组/指定主机）+ 有效期；
-            用户最终权限为个人授权与所属组授权的并集。未配置授权的账户按角色兜底（admin 全权 / operator 运维 / viewer 只读）。
+            用户最终权限为个人授权与所属组授权的并集。未配置授权的账户按角色兜底（admin 全权 / operator 运维 / viewer
+            只读）。
           </t-alert>
           <t-table :data="allGrantRows" :columns="grantColumns" row-key="key" hover size="small">
             <template #subject="{ row }">
@@ -169,16 +188,27 @@
               </t-space>
             </template>
             <template #perms="{ row }">
-              <t-tag v-if="row.g.permissions.includes('system.all')" theme="danger" variant="light" size="small">全部权限</t-tag>
+              <t-tag v-if="row.g.permissions.includes('system.all')" theme="danger" variant="light" size="small"
+                >全部权限</t-tag
+              >
               <template v-else>
-                <t-tag v-for="p in row.g.permissions.slice(0, 3)" :key="p" variant="outline" size="small" style="margin-right: 4px">{{ permText(p) }}</t-tag>
+                <t-tag
+                  v-for="p in row.g.permissions.slice(0, 3)"
+                  :key="p"
+                  variant="outline"
+                  size="small"
+                  style="margin-right: 4px"
+                  >{{ permText(p) }}</t-tag
+                >
                 <span v-if="row.g.permissions.length > 3" class="more">+{{ row.g.permissions.length - 3 }}</span>
                 <span v-if="!row.g.permissions.length" class="dim">（无权限）</span>
               </template>
             </template>
             <template #scope="{ row }">
               <span v-if="row.g.scope.all">全部主机</span>
-              <span v-else>{{ (row.g.scope.groups || []).length }} 组 + {{ (row.g.scope.agents || []).length }} 台</span>
+              <span v-else
+                >{{ (row.g.scope.groups || []).length }} 组 + {{ (row.g.scope.agents || []).length }} 台</span
+              >
             </template>
             <template #expires="{ row }">
               <span v-if="!row.g.expires_at">永不过期</span>
@@ -196,10 +226,17 @@
     </t-tabs>
 
     <!-- 用户新建/编辑 -->
-    <t-dialog v-model:visible="showCreate" header="新建账户" :on-confirm="doCreate" :confirm-btn="{ loading: savingAcc }">
+    <t-dialog
+      v-model:visible="showCreate"
+      header="新建账户"
+      :on-confirm="doCreate"
+      :confirm-btn="{ loading: savingAcc }"
+    >
       <t-form :data="createForm" label-width="90px">
         <t-form-item label="用户名"><t-input v-model="createForm.username" placeholder="至少 3 个字符" /></t-form-item>
-        <t-form-item label="密码"><t-input v-model="createForm.password" type="password" placeholder="至少 6 个字符" /></t-form-item>
+        <t-form-item label="密码"
+          ><t-input v-model="createForm.password" type="password" placeholder="至少 6 个字符"
+        /></t-form-item>
         <t-form-item label="角色">
           <t-select v-model="createForm.role">
             <t-option value="admin" label="管理员（全部权限）" />
@@ -210,7 +247,12 @@
         <t-form-item label="显示名"><t-input v-model="createForm.display_name" placeholder="可选" /></t-form-item>
       </t-form>
     </t-dialog>
-    <t-dialog v-model:visible="showEdit" :header="`编辑账户 ${editingAcc?.username ?? ''}`" :on-confirm="doUpdate" :confirm-btn="{ loading: savingAcc }">
+    <t-dialog
+      v-model:visible="showEdit"
+      :header="`编辑账户 ${editingAcc?.username ?? ''}`"
+      :on-confirm="doUpdate"
+      :confirm-btn="{ loading: savingAcc }"
+    >
       <t-form :data="editForm" label-width="90px">
         <t-form-item label="角色">
           <t-select v-model="editForm.role">
@@ -219,12 +261,20 @@
             <t-option value="viewer" label="只读" />
           </t-select>
         </t-form-item>
-        <t-form-item label="重置密码"><t-input v-model="editForm.password" type="password" placeholder="留空则不修改" /></t-form-item>
+        <t-form-item label="重置密码"
+          ><t-input v-model="editForm.password" type="password" placeholder="留空则不修改"
+        /></t-form-item>
       </t-form>
     </t-dialog>
 
     <!-- 用户组编辑 -->
-    <t-dialog v-model:visible="showUG" :header="editingUG?.id ? '编辑用户组' : '新建用户组'" width="560px" :on-confirm="saveUG" :confirm-btn="{ loading: saving }">
+    <t-dialog
+      v-model:visible="showUG"
+      :header="editingUG?.id ? '编辑用户组' : '新建用户组'"
+      width="560px"
+      :on-confirm="saveUG"
+      :confirm-btn="{ loading: saving }"
+    >
       <t-form :data="ugForm" label-width="90px">
         <t-form-item label="名称"><t-input v-model="ugForm.name" placeholder="如：运维组 / 值班组" /></t-form-item>
         <t-form-item label="描述"><t-input v-model="ugForm.description" placeholder="可选" /></t-form-item>
@@ -243,11 +293,25 @@
     </t-dialog>
 
     <!-- 组织部门编辑 -->
-    <t-dialog v-model:visible="showOrg" :header="editingOrg?.id ? '编辑部门' : '新建部门'" width="560px" :on-confirm="saveOrg" :confirm-btn="{ loading: saving }">
+    <t-dialog
+      v-model:visible="showOrg"
+      :header="editingOrg?.id ? '编辑部门' : '新建部门'"
+      width="560px"
+      :on-confirm="saveOrg"
+      :confirm-btn="{ loading: saving }"
+    >
       <t-form :data="orgForm" label-width="90px">
-        <t-form-item label="名称"><t-input v-model="orgForm.name" placeholder="如：基础平台部 / 运维一组" /></t-form-item>
+        <t-form-item label="名称"
+          ><t-input v-model="orgForm.name" placeholder="如：基础平台部 / 运维一组"
+        /></t-form-item>
         <t-form-item label="上级部门">
-          <t-select v-model="orgForm.parent_id" clearable placeholder="顶级部门（可选）" :options="parentOptions" style="width: 100%" />
+          <t-select
+            v-model="orgForm.parent_id"
+            clearable
+            placeholder="顶级部门（可选）"
+            :options="parentOptions"
+            style="width: 100%"
+          />
         </t-form-item>
         <t-form-item label="描述"><t-input v-model="orgForm.description" placeholder="可选" /></t-form-item>
         <t-form-item label="成员">
@@ -265,22 +329,36 @@
     </t-dialog>
 
     <!-- 主机分组编辑 -->
-    <t-dialog v-model:visible="showGroup" :header="editingGroup?.id ? '编辑分组' : '新建分组'" width="640px" :on-confirm="saveGroup" :confirm-btn="{ loading: saving }">
+    <t-dialog
+      v-model:visible="showGroup"
+      :header="editingGroup?.id ? '编辑分组' : '新建分组'"
+      width="640px"
+      :on-confirm="saveGroup"
+      :confirm-btn="{ loading: saving }"
+    >
       <t-form :data="groupForm" label-width="90px">
-        <t-form-item label="名称"><t-input v-model="groupForm.name" placeholder="如：生产环境 / 测试环境" /></t-form-item>
+        <t-form-item label="名称"
+          ><t-input v-model="groupForm.name" placeholder="如：生产环境 / 测试环境"
+        /></t-form-item>
         <t-form-item label="描述"><t-input v-model="groupForm.description" placeholder="可选" /></t-form-item>
         <t-form-item label="包含主机">
           <t-transfer
             v-model="groupForm.agents"
             :data="agentTransferData"
-            @change="(v: any) => groupForm.agents = v as string[]"
+            @change="(v: any) => (groupForm.agents = v as string[])"
           />
         </t-form-item>
       </t-form>
     </t-dialog>
 
     <!-- 授权编辑（用户/用户组） -->
-    <t-dialog v-model:visible="showGrant" :header="`授权：${grantSubjectLabel}`" width="720px" :on-confirm="saveGrantFn" :confirm-btn="{ loading: saving }">
+    <t-dialog
+      v-model:visible="showGrant"
+      :header="`授权：${grantSubjectLabel}`"
+      width="720px"
+      :on-confirm="saveGrantFn"
+      :confirm-btn="{ loading: saving }"
+    >
       <t-form :data="grantForm" label-width="100px">
         <t-form-item label="授权对象">
           <t-radio-group v-model="grantType" :disabled="!!editingGrant" @change="onGrantTypeChange">
@@ -304,10 +382,12 @@
         </t-form-item>
         <t-form-item label="权限点">
           <div class="perm-picker">
-            <t-checkbox :model-value="grantForm.permissions.includes('system.all')" @change="onToggleAll">全部权限（超管）</t-checkbox>
+            <t-checkbox :model-value="grantForm.permissions.includes('system.all')" @change="onToggleAll"
+              >全部权限（超管）</t-checkbox
+            >
             <div class="perm-grid">
               <t-checkbox
-                v-for="p in allPerms.filter(x => x !== 'system.all')"
+                v-for="p in allPerms.filter((x) => x !== 'system.all')"
                 :key="p"
                 :model-value="grantForm.permissions.includes(p)"
                 @change="(v: any) => onTogglePerm(p, !!v)"
@@ -354,13 +434,38 @@ import dayjs from 'dayjs';
 
 import { hasPerm, loadAuth } from '@/utils/auth';
 import {
-  createAccount, deleteAccount, listAccounts, updateAccount,
-  createGroup, deleteGroup, listGroups, updateGroup,
-  createUserGroup, deleteUserGroup, listUserGroups, updateUserGroup,
-  createOrg, deleteOrg, listOrgs, updateOrg,
-  deleteGrant, getGrant, getPermsMeta, listAgents,
-  listGrants, saveGrant, listGroupGrants, getGroupGrant, saveGroupGrant, deleteGroupGrant,
-  type Account, type AgentGroup, type UserGroup, type OrgUnit, type Grant, type Agent,
+  createAccount,
+  deleteAccount,
+  listAccounts,
+  updateAccount,
+  createGroup,
+  deleteGroup,
+  listGroups,
+  updateGroup,
+  createUserGroup,
+  deleteUserGroup,
+  listUserGroups,
+  updateUserGroup,
+  createOrg,
+  deleteOrg,
+  listOrgs,
+  updateOrg,
+  deleteGrant,
+  getGrant,
+  getPermsMeta,
+  listAgents,
+  listGrants,
+  saveGrant,
+  listGroupGrants,
+  getGroupGrant,
+  saveGroupGrant,
+  deleteGroupGrant,
+  type Account,
+  type AgentGroup,
+  type UserGroup,
+  type OrgUnit,
+  type Grant,
+  type Agent,
 } from '@/api/agent';
 
 // RBAC 权限已并入本页：账户/授权需 system.accounts，用户组/组织架构/主机分组需 system.group。
@@ -399,7 +504,13 @@ const editingAcc = ref<Account | null>(null);
 
 const accountColumns: PrimaryTableCol[] = [
   { colKey: 'username', title: '用户名', width: 150 },
-  { colKey: 'display_name', title: '显示名', width: 170, ellipsis: true, cell: (_, { row }: any) => row.display_name || '-' },
+  {
+    colKey: 'display_name',
+    title: '显示名',
+    width: 170,
+    ellipsis: true,
+    cell: (_, { row }: any) => row.display_name || '-',
+  },
   { colKey: 'role', title: '角色', width: 120 },
   { colKey: 'status', title: '状态', width: 170 },
   { colKey: 'created', title: '创建时间', width: 160 },
@@ -408,7 +519,11 @@ const accountColumns: PrimaryTableCol[] = [
 ];
 
 function roleTheme(r: string): 'danger' | 'warning' | 'primary' | 'default' {
-  const m: Record<string, 'danger' | 'warning' | 'primary'> = { admin: 'danger', operator: 'warning', viewer: 'primary' };
+  const m: Record<string, 'danger' | 'warning' | 'primary'> = {
+    admin: 'danger',
+    operator: 'warning',
+    viewer: 'primary',
+  };
   return m[r] ?? 'default';
 }
 function roleText(r: string) {
@@ -645,9 +760,7 @@ const parentOptions = computed(() => {
       }
     }
   }
-  return orgs.value
-    .filter((o) => !excluded.has(o.id))
-    .map((o) => ({ label: o.name, value: o.id }));
+  return orgs.value.filter((o) => !excluded.has(o.id)).map((o) => ({ label: o.name, value: o.id }));
 });
 
 function openOrg(row?: OrgUnit) {
@@ -781,21 +894,45 @@ const groupGrants = ref<Grant[]>([]);
 const showGrant = ref(false);
 const editingGrant = ref<{ type: 'user' | 'group'; key: string } | null>(null);
 const grantType = ref<'user' | 'group'>('user');
-const grantForm = ref({ username: '', permissions: [] as string[], scopeGroups: [] as string[], scopeAgents: [] as string[] });
+const grantForm = ref({
+  username: '',
+  permissions: [] as string[],
+  scopeGroups: [] as string[],
+  scopeAgents: [] as string[],
+});
 const scopeMode = ref('all');
 const expiryDate = ref('');
 
 const allPerms = ref<string[]>([]);
 const permTextMap: Record<string, string> = {
-  'agent.view': '查看主机', 'agent.metrics': '查看指标', 'agent.logs': '查看日志',
-  'agent.terminal': '远程终端', 'agent.file.view': '查看文件', 'agent.file.edit': '编辑文件',
-  'agent.cmd.exec': '执行命令', 'agent.service': '服务管理', 'agent.pkg': '软件包管理',
-  'agent.sysuser': '系统账户', 'agent.syslog': '系统日志', 'agent.security': '安全审计',
-  'agent.portfwd': '端口转发', 'agent.upgrade': '远程升级', 'agent.uninstall': '远程卸载',
-  'agent.docker': 'Docker 容器', 'agent.libvirt': '虚拟机管理', 'system.cmdb': '资产信息(CMDB)',
-  'system.deploy': '部署客户端', 'system.approval': '批准客户端', 'system.task': '定时任务',
-  'system.alert': '告警管理', 'system.notify': '通知配置', 'system.accounts': '账户管理',
-  'system.audit': '审计日志', 'system.stats': '统计', 'system.topology': '拓扑', 'system.ai': 'AI 分析',
+  'agent.view': '查看主机',
+  'agent.metrics': '查看指标',
+  'agent.logs': '查看日志',
+  'agent.terminal': '远程终端',
+  'agent.file.view': '查看文件',
+  'agent.file.edit': '编辑文件',
+  'agent.cmd.exec': '执行命令',
+  'agent.service': '服务管理',
+  'agent.pkg': '软件包管理',
+  'agent.sysuser': '系统账户',
+  'agent.syslog': '系统日志',
+  'agent.security': '安全审计',
+  'agent.portfwd': '端口转发',
+  'agent.upgrade': '远程升级',
+  'agent.uninstall': '远程卸载',
+  'agent.docker': 'Docker 容器',
+  'agent.libvirt': '虚拟机管理',
+  'system.cmdb': '资产信息(CMDB)',
+  'system.deploy': '部署客户端',
+  'system.approval': '批准客户端',
+  'system.task': '定时任务',
+  'system.alert': '告警管理',
+  'system.notify': '通知配置',
+  'system.accounts': '账户管理',
+  'system.audit': '审计日志',
+  'system.stats': '统计',
+  'system.topology': '拓扑',
+  'system.ai': 'AI 分析',
   'system.group': '分组管理',
 };
 const permText = (p: string) => permTextMap[p] || p;
@@ -820,7 +957,9 @@ const grantColumns: PrimaryTableCol[] = [
 ];
 
 const accountGrantOptions = computed(() =>
-  accounts.value.filter((a) => a.username !== 'admin').map((a) => ({ label: accNameOf(a.username), value: a.username })),
+  accounts.value
+    .filter((a) => a.username !== 'admin')
+    .map((a) => ({ label: accNameOf(a.username), value: a.username })),
 );
 const ugGrantOptions = computed(() => userGroups.value.map((g) => ({ label: g.name, value: g.id })));
 
@@ -873,7 +1012,9 @@ function onTogglePerm(p: string, on: boolean) {
 
 const grantSubjectLabel = computed(() =>
   editingGrant.value
-    ? (editingGrant.value.type === 'group' ? `用户组 ${ugNameOf(editingGrant.value.key)}` : accNameOf(editingGrant.value.key))
+    ? editingGrant.value.type === 'group'
+      ? `用户组 ${ugNameOf(editingGrant.value.key)}`
+      : accNameOf(editingGrant.value.key)
     : '新增授权',
 );
 
@@ -886,9 +1027,10 @@ async function saveGrantFn() {
   try {
     const g: Partial<Grant> & { subject_type?: string } = {
       permissions: grantForm.value.permissions,
-      scope: scopeMode.value === 'all'
-        ? { all: true }
-        : { all: false, groups: grantForm.value.scopeGroups, agents: grantForm.value.scopeAgents },
+      scope:
+        scopeMode.value === 'all'
+          ? { all: true }
+          : { all: false, groups: grantForm.value.scopeGroups, agents: grantForm.value.scopeAgents },
       expires_at: expiryDate.value ? dayjs(expiryDate.value).valueOf() : 0,
       subject_type: grantType.value,
     };
@@ -936,7 +1078,9 @@ async function fetchPermsMeta() {
   try {
     const meta = await getPermsMeta();
     allPerms.value = meta.perms || [];
-  } catch { /* 权限点元信息加载失败不阻塞页面 */ }
+  } catch {
+    /* 权限点元信息加载失败不阻塞页面 */
+  }
 }
 
 function fetchAll() {
@@ -983,6 +1127,12 @@ onUnmounted(() => {
   grid-template-columns: repeat(3, 1fr);
   gap: 4px 12px;
   margin-top: 6px;
+}
+/* 手机端：弹窗收窄后权限点三列太挤，降为单列顺排 */
+@media (max-width: 639px) {
+  .perm-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .scope-picker {
