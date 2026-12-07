@@ -165,17 +165,32 @@ function toRows(recs: CtforgeEventRecord[]): EvtRow[] {
 
 async function refresh() {
   if (!props.agentId || loading.value) return;
+  /* 调用时捕获目标：切换主机/模块后，在途响应不得写进新目标的
+   * 上下文；且 watch 的立即拉取会被 loading 护栏吞掉——过期响应
+   * 丢弃后须为新目标补拉一次，否则要等下个轮询 tick */
+  const aid = props.agentId;
+  const mod = props.module;
+  let stale = false;
   loading.value = true;
   try {
-    const res = await ctforgeEventlog(props.agentId, 200, props.module);
-    events.value = toRows(res.events || []);
-    truncated.value = !!res.truncated;
-    errorText.value = '';
+    const res = await ctforgeEventlog(aid, 200, mod);
+    if (props.agentId !== aid || props.module !== mod) {
+      stale = true;
+    } else {
+      events.value = toRows(res.events || []);
+      truncated.value = !!res.truncated;
+      errorText.value = '';
+    }
   } catch (e: unknown) {
-    errorText.value = `读取事件失败: ${(e as Error).message}`;
+    if (props.agentId !== aid || props.module !== mod) {
+      stale = true; // 过期失败同样丢弃
+    } else {
+      errorText.value = `读取事件失败: ${(e as Error).message}`;
+    }
   } finally {
     loading.value = false;
   }
+  if (stale && props.active) refresh(); // 为新目标补拉（面板激活时）
 }
 
 function stopTimer() {
