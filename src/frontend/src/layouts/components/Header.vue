@@ -15,6 +15,11 @@
         <div class="operations-container">
           <!-- 搜索框 -->
 
+          <!-- 手机端汉堡：侧栏在 ≤639px 隐藏，导航入口收进此抽屉 -->
+          <t-button class="nav-drawer-btn" theme="default" variant="text" shape="square" @click="showNavDrawer = true">
+            <template #icon><t-icon name="view-list" /></template>
+          </t-button>
+
           <!-- 全局通知 -->
           <notice />
 
@@ -41,6 +46,13 @@
         </div>
       </template>
     </t-head-menu>
+
+    <!-- 手机端导航抽屉：隐藏侧栏后的菜单入口（与侧栏同款 MenuContent） -->
+    <t-drawer v-model:visible="showNavDrawer" header="CTForge" placement="left" size="220px" :footer="false">
+      <t-menu :value="active" theme="light" style="height: calc(100% - 24px)" @change="showNavDrawer = false">
+        <menu-content :nav-data="menu" />
+      </t-menu>
+    </t-drawer>
 
     <!-- 修改密码 -->
     <t-dialog
@@ -91,8 +103,8 @@
 <script setup lang="ts">
 import { ChevronDownIcon, InfoCircleIcon, PoweroffIcon, UserCircleIcon } from 'tdesign-icons-vue-next';
 import type { PropType } from 'vue';
-import { computed, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 
 import { prefix } from '@/config/global';
@@ -163,6 +175,16 @@ const handleNav = (url: string) => {
 // ---- 修改密码 ----
 const showPwd = ref(false);
 const showAbout = ref(false);
+const showNavDrawer = ref(false);
+
+/* 抽屉内点菜单项（:to 导航）后路由变化：随手关门，避免抽屉盖住新页面 */
+const route = useRoute();
+watch(
+  () => route.fullPath,
+  () => {
+    showNavDrawer.value = false;
+  },
+);
 // 构建日期版本号（与页脚一致）：随前端产物更新
 const buildDate = __APP_BUILD_DATE__;
 const pwdSaving = ref(false);
@@ -261,6 +283,13 @@ const handleLogout = (silent = false) => {
 .operations-container {
   display: flex;
   align-items: center;
+
+  /* 手机端汉堡：默认隐藏，侧栏隐藏断点（≤639px）现身开导航抽屉 */
+  .nav-drawer-btn {
+    display: none;
+    margin-right: 4px;
+    font-size: 20px;
+  }
 
   .t-popup__reference {
     display: flex;
@@ -429,6 +458,13 @@ const handleLogout = (silent = false) => {
       color: var(--td-brand-color);
       font-weight: 600;
     }
+  }
+}
+
+/* 手机端：汉堡现身（与侧栏隐藏同一断点） */
+@media (max-width: 639px) {
+  .operations-container .nav-drawer-btn {
+    display: inline-flex;
   }
 }
 </style>

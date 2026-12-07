@@ -61,6 +61,12 @@
     padding: 16px;
   }
 
+  /* 手机隐藏侧栏：64px 图标栏在 375px 视口上吃掉 1/6 内容宽，
+   * 全站内容宽从 ~279px 回到 ~343px；导航入口由 Header 汉堡抽屉接管 */
+  .t-layout__sider {
+    display: none !important;
+  }
+
   .t-card__header {
     flex-wrap: wrap;
     gap: 8px;
