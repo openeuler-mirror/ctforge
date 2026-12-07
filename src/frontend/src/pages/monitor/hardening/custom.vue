@@ -75,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import type { AgentBrief } from '@/api/agent';
 import { SCAN_ITEMS } from './scan';
@@ -104,6 +104,17 @@ function onHostChange(brief: AgentBrief | null): void {
   hostBrief.value = brief;
   scanVisible.value = false; // 换主机即作废上一次的扫描结果
 }
+
+/* 嵌入主机详情页时，父组件切主机会更新 props.agentId（keep-alive 下
+ * query 变化不重挂载组件）：同步选择并作废上一次的扫描结果 */
+watch(
+  () => props.agentId,
+  (aid) => {
+    if (!aid || aid === currentAgent.value) return;
+    currentAgent.value = aid;
+    onHostChange(null);
+  },
+);
 
 function toggleAll(): void {
   selectedIds.value = allChecked.value ? [] : SCAN_ITEMS.map((i) => i.id);

@@ -118,13 +118,18 @@ function statusText(s: string) {
 
 async function fetchAudit() {
   if (!currentAgent.value) return;
+  /* 捕获发起时的主机：迟到响应（已切主机）不落入新主机的审计结果 */
+  const aid = currentAgent.value;
   loading.value = true;
   try {
-    audit.value = await securityAudit(currentAgent.value);
+    const res = await securityAudit(aid);
+    if (aid !== currentAgent.value) return;
+    audit.value = res;
   } catch (e: any) {
+    if (aid !== currentAgent.value) return;
     MessagePlugin.error(e.message || '扫描失败');
   } finally {
-    loading.value = false;
+    if (aid === currentAgent.value) loading.value = false;
   }
 }
 

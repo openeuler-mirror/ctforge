@@ -1059,6 +1059,17 @@ function onAgentChange() {
   if (tab.value === 'ttl') refreshTtl();
 }
 
+/* 嵌入主机详情页时，父组件切主机会更新 props.agentId（keep-alive 下
+ * query 变化不重挂载组件）：同步选择并复用独立模式切主机的重置＋重拉 */
+watch(
+  () => props.agentId,
+  (aid) => {
+    if (!aid || aid === currentAgent.value) return;
+    currentAgent.value = aid;
+    onAgentChange();
+  },
+);
+
 function onTabChange(v: string | number) {
   if (!currentAgent.value) return;
   if (v === 'daemon') {
