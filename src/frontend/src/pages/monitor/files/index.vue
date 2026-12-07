@@ -1341,6 +1341,15 @@ onUnmounted(() => window.removeEventListener('click', closeContextMenu));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 手机端：菜单收窄后长文件名截断不可见，放行换行完整展示 */
+@media (max-width: 639px) {
+  .ctx-header {
+    max-width: none;
+    white-space: normal;
+    word-break: break-all;
+  }
+}
 .ctx-item {
   display: flex;
   align-items: center;
