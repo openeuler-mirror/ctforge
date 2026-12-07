@@ -284,13 +284,6 @@ const handleLogout = (silent = false) => {
   display: flex;
   align-items: center;
 
-  /* 手机端汉堡：默认隐藏，侧栏隐藏断点（≤639px）现身开导航抽屉 */
-  .nav-drawer-btn {
-    display: none;
-    margin-right: 4px;
-    font-size: 20px;
-  }
-
   .t-popup__reference {
     display: flex;
     align-items: center;
@@ -461,10 +454,20 @@ const handleLogout = (silent = false) => {
   }
 }
 
-/* 手机端：汉堡现身（与侧栏隐藏同一断点） */
+/* 手机端汉堡：与侧栏隐藏同一断点互斥控制显隐（不依赖特异性叠层——
+ * scoped 块里的前缀选择器特异性更高，覆盖不可靠） */
+.nav-drawer-btn {
+  margin-right: 4px;
+  font-size: 20px;
+}
 @media (max-width: 639px) {
   .operations-container .nav-drawer-btn {
     display: inline-flex;
+  }
+}
+@media (min-width: 640px) {
+  .nav-drawer-btn {
+    display: none;
   }
 }
 </style>

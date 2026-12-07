@@ -811,8 +811,11 @@ onUnmounted(() => {
     transform: none;
   }
 }
+/* 手机/窄屏：统计卡从 flex 等分改 auto-fit 网格（minmax 160px →
+ * 手机两列、PC 列数与等分宽度不变），不再挤成一条条窄带 */
 .stat-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 12px;
   margin-top: 12px;
 }
