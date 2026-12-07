@@ -77,7 +77,7 @@
 </template>
 
 <script setup lang="tsx">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
@@ -100,6 +100,17 @@ const canOperate = hasPerm('agent.cmd.exec');
 function onHostChange(): void {
   items.value = PLAYBOOK.map((p) => ({ ...p, state: 'none', detail: '' }));
 }
+
+/* 嵌入主机详情页时，父组件切主机会更新 props.agentId（keep-alive 下
+ * query 变化不重挂载组件）：同步选择并作废旧主机的检查结果 */
+watch(
+  () => props.agentId,
+  (aid) => {
+    if (!aid || aid === currentAgent.value) return;
+    currentAgent.value = aid;
+    onHostChange();
+  },
+);
 
 const columns: PrimaryTableCol[] = [
   { colKey: 'group', title: '分类', width: 80 },
