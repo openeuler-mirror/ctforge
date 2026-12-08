@@ -368,7 +368,7 @@ func (s *Server) showHostListPaged(w io.Writer, user string, pageAgents []*store
 	}
 	fmt.Fprintf(w, "  %s\r\n\r\n", strings.Repeat("-", 70))
 
-	// 挂起列表（同网页 termRegistry 共享，owner="ssh:"+user）
+	// 挂起列表（同网页 termRegistry 共享，owner 为 ssh:user 或裸名两种形态）
 	fmt.Fprintf(w, "\x1b[1;35m  挂起的会话\x1b[0m\r\n")
 	// 挂起列表（含 SSH + 网页，同用户共享），用简洁序号 resume
 	sus := s.listSuspendedUnified(user)
@@ -381,8 +381,12 @@ func (s *Server) showHostListPaged(w io.Writer, user string, pageAgents []*store
 			if remark == "" {
 				remark = "-"
 			}
+			// 来源：ssh: 前缀 = SSH 网关挂起；裸名（网页创建，owner=usernameOf
+			// 裸用户名）及 sess: 形态都归网页。此前按 sess: 前缀判「网页」——
+			// 没有任何流程会注册 sess: owner，该分支永不触发，网页挂起会话
+			// 在菜单里一律错标成 SSH 来源。
 			src := "SSH"
-			if o, _ := sc["owner"].(string); strings.HasPrefix(o, "sess:") {
+			if o, _ := sc["owner"].(string); !strings.HasPrefix(o, "ssh:") {
 				src = "网页"
 			}
 			host, _ := sc["agent_id"].(string)

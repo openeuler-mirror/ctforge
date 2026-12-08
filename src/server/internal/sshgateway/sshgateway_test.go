@@ -1,11 +1,14 @@
 package sshgateway
 
 import (
+	"bytes"
 	"io"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"ctforge/server/internal/agentconn"
 	"ctforge/server/internal/auth"
 	"ctforge/server/internal/httpapi"
 	"ctforge/server/internal/perms"
@@ -471,5 +474,34 @@ func TestDeleteSuspendedExactOwnerMatch(t *testing.T) {
 	add("t-o-sess", "sess:dave")
 	if !s.deleteSuspended("dave", "t-o-sess") {
 		t.Fatal("属主应能删除 sess: 形态的会话")
+	}
+}
+
+// TestSuspendedMenuMarksWebSource 挂起会话菜单的来源标记：
+// 网页创建的会话 owner 是裸用户名（usernameOf），SSH 网关注册的带
+// ssh: 前缀。此前来源按 sess: 前缀判定「网页」——没有任何流程会注册
+// sess: owner，该分支永不触发，网页挂起会话一律错标成「SSH」来源。
+func TestSuspendedMenuMarksWebSource(t *testing.T) {
+	reg := httpapi.GetTermRegistry()
+	reg.Add(httpapi.NewTermSessionForSuspend("t-menu-web", "a1", "dave", "web-remark", nil, nil))
+	defer reg.Remove("t-menu-web")
+	reg.Add(httpapi.NewTermSessionForSuspend("t-menu-ssh", "a2", "ssh:dave", "ssh-remark", nil, nil))
+	defer reg.Remove("t-menu-ssh")
+
+	s := &Server{agentSrv: agentconn.NewServer(nil, "")}
+	var buf bytes.Buffer
+	s.showHostListPaged(&buf, "dave", nil, 0, 1, 0)
+	out := buf.String()
+
+	for _, line := range strings.Split(out, "\r\n") {
+		if strings.Contains(line, "web-remark") && !strings.Contains(line, "网页") {
+			t.Fatalf("网页创建的挂起会话应标记来源为「网页」，实际: %q", line)
+		}
+		if strings.Contains(line, "ssh-remark") && !strings.Contains(line, "SSH") {
+			t.Fatalf("SSH 网关注册的挂起会话应标记来源为「SSH」，实际: %q", line)
+		}
+	}
+	if !strings.Contains(out, "web-remark") || !strings.Contains(out, "ssh-remark") {
+		t.Fatalf("两个种子会话都应出现在菜单输出中\n%s", out)
 	}
 }
