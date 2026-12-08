@@ -230,3 +230,32 @@ func TestMatchCooldownIsPerRule(t *testing.T) {
 		t.Fatalf("带冷却规则的静默窗口应独立到期恢复: %v", got)
 	}
 }
+
+// TestSetCfgRejectsUnknownMinLevel 未知 min_level 必须在配置入口拒绝：
+// Match 对未知值取映射缺省 0（等同 info）——「warning 起报」的笔误
+// 规则会静默变成「全都报」（告警噪音疲劳），且配置界面上无从察觉。
+func TestSetCfgRejectsUnknownMinLevel(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/rules.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	cfg := testConfig()
+	cfg.Rules = []*Rule{{
+		ID: "bad", Name: "typo", Enabled: true,
+		Kinds: []string{"offline"}, MinLevel: "warn", Channels: []string{"c1"},
+	}}
+	if err := m.SetCfg(cfg); err == nil {
+		t.Fatal("未知 min_level 应被拒绝（当前被静默接受，规则将按 info 全量发送）")
+	}
+	if got := m.Get(); len(got.Rules) != 0 {
+		t.Fatalf("被拒绝的配置不得入库: %+v", got.Rules)
+	}
+	if err := m.UpsertRule(cfg.Rules[0]); err == nil {
+		t.Fatal("UpsertRule 对未知 min_level 应拒绝")
+	}
+	// 合法值放行（info/warning/critical 全值域）
+	cfg.Rules[0].MinLevel = "warning"
+	if err := m.SetCfg(cfg); err != nil {
+		t.Fatalf("合法 min_level 保存失败: %v", err)
+	}
+}

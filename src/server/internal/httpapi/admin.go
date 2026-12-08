@@ -6,6 +6,7 @@ package httpapi
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -1007,6 +1008,11 @@ func (s *Server) handleNotifyConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.rules.SetCfg(&cfg); err != nil {
+			// 配置校验失败是客户端错误（400），持久化失败才是服务端 500
+			if errors.Is(err, rules.ErrInvalidConfig) {
+				fail(w, http.StatusBadRequest, 40002, err.Error())
+				return
+			}
 			fail(w, http.StatusInternalServerError, 50001, err.Error())
 			return
 		}
@@ -1038,6 +1044,10 @@ func (s *Server) handleNotifyChannel(w http.ResponseWriter, r *http.Request) {
 			ch.ID = fmt.Sprintf("ch-%d", time.Now().Unix())
 		}
 		if err := s.rules.UpsertChannel(&ch); err != nil {
+			if errors.Is(err, rules.ErrInvalidConfig) {
+				fail(w, http.StatusBadRequest, 40002, err.Error())
+				return
+			}
 			fail(w, http.StatusInternalServerError, 50001, err.Error())
 			return
 		}
