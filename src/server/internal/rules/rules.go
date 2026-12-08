@@ -4,6 +4,7 @@ package rules
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -136,7 +137,30 @@ func cloneRule(r *Rule) *Rule {
 	return &cp
 }
 
+// ErrInvalidConfig 配置校验失败：调用方应向客户端回 400 而非 500。
+var ErrInvalidConfig = errors.New("invalid config")
+
+// levelRanks 告警级别 → 排序（MinLevel 的合法值域）。
+// Match 对未知 MinLevel 取映射缺省 0（等同 info）——静默放行会让
+// 「warning 起报」的笔误规则变成「全都报」，必须在配置入口拒绝。
+var levelRanks = map[string]int{"info": 0, "warning": 1, "critical": 2}
+
+// validateRule 拒绝语义上会被引擎静默曲解的规则字段。
+func validateRule(r *Rule) error {
+	if _, ok := levelRanks[r.MinLevel]; !ok {
+		return fmt.Errorf("%w: 规则 %q 的 min_level %q 无效（合法值 info/warning/critical）", ErrInvalidConfig, r.ID, r.MinLevel)
+	}
+	return nil
+}
+
 func (m *Manager) SetCfg(cfg *Config) error {
+	if cfg != nil {
+		for _, r := range cfg.Rules {
+			if err := validateRule(r); err != nil {
+				return err
+			}
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cfg = cfg
@@ -181,6 +205,9 @@ func (m *Manager) DeleteChannel(id string) error {
 }
 
 func (m *Manager) UpsertRule(r *Rule) error {
+	if err := validateRule(r); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i, e := range m.cfg.Rules {
@@ -212,8 +239,7 @@ func (m *Manager) Match(agentID, kind, level string, now time.Time) []*notify.Ch
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	levelRank := map[string]int{"info": 0, "warning": 1, "critical": 2}
-	rank := levelRank[level]
+	rank := levelRanks[level]
 
 	seen := map[string]bool{}
 	var out []*notify.Channel
@@ -234,7 +260,7 @@ func (m *Manager) Match(agentID, kind, level string, now time.Time) []*notify.Ch
 			continue
 		}
 		// 级别匹配
-		if levelRank[r.MinLevel] > rank {
+		if levelRanks[r.MinLevel] > rank {
 			continue
 		}
 		// 时间段
