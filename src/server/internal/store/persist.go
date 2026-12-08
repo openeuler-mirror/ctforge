@@ -10,27 +10,28 @@ import (
 // Persistence 持久化批准状态与离线计数（服务端重启后恢复）。
 // 只存必要的稳定字段，不存指标/日志等易变数据。
 type PersistRecord struct {
-	AgentID       string     `json:"agent_id"`
-	MachineID     string     `json:"machineid,omitempty"` // 主机唯一标识（跨重启恢复，供改名重连继承）
+	AgentID   string `json:"agent_id"`
+	MachineID string `json:"machineid,omitempty"` // 主机唯一标识（跨重启恢复，供改名重连继承）
 	// 身份展示字段：agent 注册时上报，服务端重启后离线主机无法重报——
 	// 不持久化的话重启即丢，主机列表出现一批"无名"离线主机
-	Name      string `json:"name,omitempty"`
-	Hostname  string `json:"hostname,omitempty"`
-	IP        string `json:"ip,omitempty"`
-	OS        string `json:"os,omitempty"`
-	Arch      string `json:"arch,omitempty"`
-	Version   string `json:"version,omitempty"`
-	Approval  string `json:"approval"`
-	Remark    string `json:"remark,omitempty"`
+	Name          string     `json:"name,omitempty"`
+	Hostname      string     `json:"hostname,omitempty"`
+	IP            string     `json:"ip,omitempty"`
+	OS            string     `json:"os,omitempty"`
+	Arch          string     `json:"arch,omitempty"`
+	Version       string     `json:"version,omitempty"`
+	Approval      string     `json:"approval"`
+	Remark        string     `json:"remark,omitempty"`
 	BoundServerID string     `json:"bound_server_id,omitempty"`
 	ApprovedAt    int64      `json:"approved_at,omitempty"`
 	OfflineCount  int        `json:"offline_count"`
+	Discovered    bool       `json:"discovered,omitempty"` // 局域网发现（未注册）：恢复后 PruneDiscovered 仍要能剪掉停播的 pending 预记录
 	OSVersion     string     `json:"os_version,omitempty"`
 	Kernel        string     `json:"kernel,omitempty"`
 	DiskTotalKB   uint64     `json:"disk_total_kb,omitempty"`
 	DiskUsedKB    uint64     `json:"disk_used_kb,omitempty"`
 	DiskPercent   float64    `json:"disk_percent,omitempty"`
-	Asset         *AssetInfo `json:"asset,omitempty"` // CMDB 资产信息（责任人/环境等，管理员维护）
+	Asset         *AssetInfo `json:"asset,omitempty"`      // CMDB 资产信息（责任人/环境等，管理员维护）
 	AlertRule     *AlertRule `json:"alert_rule,omitempty"` // 主机级告警规则（流量/SSH 登录阈值）
 }
 
@@ -72,6 +73,11 @@ func (p *Persister) Load() error {
 		a.Approval = r.Approval
 		a.MachineID = r.MachineID
 		a.Remark = r.Remark
+		// Discovered 往返保留：丢失后 PruneDiscovered 对「重启前还在
+		// 广播、重启后停播」的 pending 预记录失效——僵尸「待接入」
+		// 永不清理。不得改成「pending 一律置 true」：已注册未批准的
+		// agent 不是广播预记录，离线 3 分钟就被误删。
+		a.Discovered = r.Discovered
 		/* 身份字段仅在记录值非空时回填：Load 早于监听启动，这里通常
 		 * 是空 map 直接建记录；若同 ID 记录已存在（理论上不发生），
 		 * 不用持久化的旧值覆盖活体已上报的新值 */
@@ -143,6 +149,7 @@ func (p *Persister) records() []*PersistRecord {
 			Name: a.Name, Hostname: a.Hostname, IP: a.IP,
 			OS: a.OS, Arch: a.Arch, Version: a.Version,
 			Approval: a.Approval, Remark: a.Remark,
+			Discovered:    a.Discovered,
 			BoundServerID: a.BoundServerID, ApprovedAt: a.ApprovedAt,
 			OfflineCount: a.OfflineCount,
 			OSVersion:    a.OSVersion, Kernel: a.Kernel,
