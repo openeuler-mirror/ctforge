@@ -253,3 +253,75 @@ func TestTaskRecordsBindMachineScope(t *testing.T) {
 		t.Fatalf("不受限用户应见全部 3 条记录，实际 %d", len(list.Data))
 	}
 }
+
+// doTasksGet 读取任务定义列表
+func doTasksGet(s *Server, sess *auth.Session) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api/tasks", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxSession, sess))
+	rec := httptest.NewRecorder()
+	s.handleTasks(rec, req)
+	return rec
+}
+
+// TestTaskListBindsMachineScope 任务定义列表按用户可见主机集合过滤：
+// GET /api/tasks 此前返回全部任务定义——范围外主机的任务带着命令文本
+// 与目标列表直接可见。整单规则：混合范围任务整体隐藏（部分展示既泄
+// 漏隐藏主机 ID，又会被前端编辑表单的 PUT 回写静默改写定义）；空目标
+// 任务仅不受限用户可见（与执行记录同规则）。
+func TestTaskListBindsMachineScope(t *testing.T) {
+	s, op1, _, opAll := newTasksScopeTestServer(t)
+
+	// opAll 建四类任务：仅 h1、仅 h2、混合 h1+h2、空目标
+	for name, agents := range map[string]string{
+		"t-h1":  `["pf-h1"]`,
+		"t-h2":  `["pf-h2"]`,
+		"t-mix": `["pf-h1","pf-h2"]`,
+		"t-fan": ``,
+	} {
+		body := `{"name":"` + name + `","cron":"*/5 * * * *","command":"echo hi"`
+		if agents != "" {
+			body += `,"agents":` + agents
+		}
+		body += `}`
+		rec := doTasksPost(s, opAll, body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("opAll 建任务 %s 应 200，实际 %d body=%s", name, rec.Code, rec.Body.String())
+		}
+	}
+
+	// op1（可见集仅 pf-h1）读列表：只应见 t-h1——无 t-h2（范围外）、
+	// 无 t-mix（混合范围整单隐藏）、无 t-fan（空目标仅不受限可见）
+	rec := doTasksGet(s, op1)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("读任务列表应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	var tl struct {
+		Data []*tasks.Task `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &tl); err != nil {
+		t.Fatalf("解析列表响应: %v", err)
+	}
+	if len(tl.Data) != 1 {
+		names := []string{}
+		for _, t := range tl.Data {
+			names = append(names, t.Name)
+		}
+		t.Fatalf("op1 应只见 1 个任务（t-h1），实际 %d 个: %v", len(tl.Data), names)
+	}
+	if tl.Data[0].Name != "t-h1" {
+		t.Fatalf("op1 可见任务应为 t-h1，实际 %s", tl.Data[0].Name)
+	}
+
+	// opAll（不受限）读列表：4 个全见
+	rec = doTasksGet(s, opAll)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("读任务列表应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	tl.Data = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &tl); err != nil {
+		t.Fatalf("解析列表响应: %v", err)
+	}
+	if len(tl.Data) != 4 {
+		t.Fatalf("不受限用户应见全部 4 个任务，实际 %d", len(tl.Data))
+	}
+}
