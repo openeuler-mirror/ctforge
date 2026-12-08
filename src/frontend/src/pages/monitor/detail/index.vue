@@ -271,11 +271,25 @@ function shortId(id?: string) {
 }
 
 async function fetchAgent() {
+  /* 捕获发起时的主机：迟到响应（已切主机）直接丢弃——不覆盖新主机身份、
+   * 不提前关掉新主机的加载态 */
+  const aid = query.value.agent;
   loadingAgent.value = true;
   try {
-    agent.value = await getAgent(query.value.agent);
+    const res = await getAgent(aid);
+    if (aid !== query.value.agent) return;
+    agent.value = res;
+  } catch (e: any) {
+    if (aid !== query.value.agent) return;
+    /* 当前主机拉取失败：若头部还挂着别的主机的旧数据则清掉并提示，
+     * 避免对这台主机谎报上一台的身份；同主机的过期数据保留
+     * （与自动刷新「单次失败保留旧数据」约定一致） */
+    if (agent.value && agent.value.agent_id !== aid) {
+      agent.value = null;
+      MessagePlugin.error(e.message || '主机信息获取失败');
+    }
   } finally {
-    loadingAgent.value = false;
+    if (aid === query.value.agent) loadingAgent.value = false;
   }
 }
 
