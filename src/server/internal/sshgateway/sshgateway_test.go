@@ -387,3 +387,44 @@ func TestResumeSuspendedExactOwnerMatch(t *testing.T) {
 		t.Fatalf("属主 BOB 应能恢复自己的网页会话，实际 %q", got)
 	}
 }
+
+// TestResumeSuspendedOnlySuspendedNewest resume <agent_id> 必须只在挂起会话中
+// 挑选，且取创建时间最新的一条（与 listSuspendedUnified 菜单倒序一致）：
+// 此前首个 owner 命中即返回——不滤 suspended（可接管同 owner 的活动终端，
+// 菜单里根本看不到它），同 agent 多条挂起时命中的是 map 遍历次序靠前的
+// 一条（随机），与菜单序号恢复指向的会话不一致。
+func TestResumeSuspendedOnlySuspendedNewest(t *testing.T) {
+	reg := httpapi.GetTermRegistry()
+	add := func(id string, created time.Time, suspended bool) {
+		ts := httpapi.NewTermSessionForSuspend(id, "a2", "ssh:dave", "rmk-"+id, &fakeTermConn{id: "a2"}, nil)
+		ts.CreatedAt = created
+		if !suspended {
+			ts.SetSuspended(false)
+		}
+		reg.Add(ts)
+	}
+	remove := func(id string) { reg.Remove(id) }
+
+	base := time.Now().Add(-3 * time.Hour)
+	add("t-live", base.Add(3*time.Hour), false) // 最新的活动终端：不是 resume 的对象
+	defer remove("t-live")
+	add("t-old", base, true)
+	defer remove("t-old")
+	add("t-new", base.Add(1*time.Hour), true) // 最新挂起
+	defer remove("t-new")
+
+	s := &Server{}
+	sess := &Session{user: "dave"}
+	got := s.resumeSuspended(sess, "a2", "")
+	if got != "t-new" {
+		t.Fatalf("resume <agent_id> 应取最新挂起会话 t-new（活动终端 t-live 不得命中），实际 %q", got)
+	}
+	if sess.termSess != "t-new" || sess.agentID != "a2" || sess.remark != "rmk-t-new" {
+		t.Fatalf("接管后会话状态错误: termSess=%q agentID=%q remark=%q", sess.termSess, sess.agentID, sess.remark)
+	}
+	// 指定活动会话 id 也不得接管（与菜单 resume <序号> 同口径：只恢复挂起）
+	got = s.resumeSuspended(sess, "t-live", "")
+	if got != "" {
+		t.Fatalf("resume 指定活动会话 id 也不得接管，命中 %q", got)
+	}
+}

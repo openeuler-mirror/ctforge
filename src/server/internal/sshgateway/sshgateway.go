@@ -1026,12 +1026,21 @@ func (s *Server) listSuspendedUnified(user string) []map[string]any {
 // resumeSuspended 从 termRegistry 恢复挂起会话（同网页共享），返回会话 ID
 func (s *Server) resumeSuspended(sess *Session, agentID, remark string) string {
 	reg := httpapi.GetTermRegistry()
-	// 查全部会话按 owner 精确匹配（含网页 sess:user 和 SSH ssh:user、裸 user）
+	// 查全部会话按 owner 精确匹配（含网页 sess:user 和 SSH ssh:user、裸 user），
+	// 只在挂起会话中挑选，取创建时间最新的一条（与 listSuspendedUnified 的
+	// 倒序一致：resume <agent_id> 与菜单 resume <序号> 指向同一会话）。
+	// 此前首个命中即返回：同 agent 多条挂起时命中的是遍历次序里靠前的
+	// 一条（并非用户在菜单里看到的最新一条），且未滤 suspended，可能
+	// 接管同 owner 的活动终端。
+	var bestID, bestAid, bestRmk string
+	var bestAt int64
+	found := false
 	for _, sc := range reg.ListByOwner("") {
 		id, _ := sc["id"].(string)
 		aid, _ := sc["agent_id"].(string)
 		rmk, _ := sc["remark"].(string)
 		o, _ := sc["owner"].(string)
+		at, _ := sc["created_at"].(int64)
 		// owner 必须精确等于三种形态之一（与同文件 listSuspendedUnified/
 		// deleteSuspended 同口径）。此前的"后缀==用户名"+EqualFold 匹配：
 		// 用户名允许含冒号且大小写敏感（map key），用户 bob 能匹配
@@ -1039,16 +1048,29 @@ func (s *Server) resumeSuspended(sess *Session, agentID, remark string) string {
 		if o != sess.user && o != "ssh:"+sess.user && o != "sess:"+sess.user {
 			continue
 		}
-		if aid == agentID || id == agentID {
-			sess.termSess = id
-			sess.agentID = aid
-			if remark != "" {
-				sess.remark = remark
-			} else {
-				sess.remark = rmk
-			}
-			return id
+		// 只恢复挂起会话：活动终端不是 resume 的对象，接管活动终端既越出
+		// 「恢复挂起」语义，也会与正在使用的网页端抢同一个终端会话。
+		if sus, _ := sc["suspended"].(bool); !sus {
+			continue
+		}
+		if aid != agentID && id != agentID {
+			continue
+		}
+		// 最新优先；created_at 并列时按 id 定序，保证结果确定。
+		if !found || at > bestAt || (at == bestAt && id > bestID) {
+			bestID, bestAid, bestRmk, bestAt = id, aid, rmk, at
+			found = true
 		}
 	}
-	return ""
+	if !found {
+		return ""
+	}
+	sess.termSess = bestID
+	sess.agentID = bestAid
+	if remark != "" {
+		sess.remark = remark
+	} else {
+		sess.remark = bestRmk
+	}
+	return bestID
 }
