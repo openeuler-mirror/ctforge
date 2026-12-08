@@ -485,3 +485,66 @@ func TestDispatchDropsEmptyPayloadFrames(t *testing.T) {
 		t.Fatalf("空 payload 守护进程状态帧不应清掉 running 状态: %q", a.CtforgeState)
 	}
 }
+
+// TestRequestRejectsPayloadlessReply 非错误应答帧不得为空载荷：现网 agent
+// 的应答恒带 JSON 载荷（未匹配消息也回显式 error 对象，见 agent.c 通用
+// 应答兜底），空载荷 ack 只会来自畸形/半成品帧。Request 若照常放行，
+// 调用方拿到零值结果回传浏览器——Ok:false 假失败、空数据假成功。
+func TestRequestRejectsPayloadlessReply(t *testing.T) {
+	st := store.New(t.TempDir())
+	srv := NewServer(st, "")
+	srv.SetIdentity("srv-id-r", "test", "127.0.0.1", 9000)
+	srv.SetSettings(store.NewSettings(""))
+
+	// 先握手准入（auto-approve 在握手阶段物化批准），再注册并保留对端连接
+	if ack := dialHandshake(t, srv, "empty-reply-1"); !ack.Approved {
+		t.Fatalf("默认批准开启时应自动准入，message=%q", ack.Message)
+	}
+	client, server := net.Pipe()
+	t.Cleanup(func() { client.Close() })
+	go func() {
+		srv.Handle(server)
+		server.Close()
+	}()
+	if err := proto.Encode(client, &proto.Message{ID: "reg-1", Type: proto.MsgRegister,
+		Payload: proto.MustPayload(map[string]any{"agent_id": "empty-reply-1", "hostname": "h-1"})}); err != nil {
+		t.Fatalf("encode register: %v", err)
+	}
+	ack, err := proto.Decode(client)
+	if err != nil || ack.Type != proto.MsgAck {
+		t.Fatalf("注册应答异常: %v type=%s", err, ackType(ack))
+	}
+	ac, ok := srv.Get("empty-reply-1")
+	if !ok {
+		t.Fatal("注册后应能取到活动连接")
+	}
+
+	// 发起 Request；agent 侧读到请求帧后回一条空载荷 ack
+	type result struct {
+		resp *proto.Message
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		resp, rerr := ac.Request("config_get", "", nil, 5*time.Second)
+		done <- result{resp, rerr}
+	}()
+	frame, ferr := proto.Decode(client)
+	if ferr != nil {
+		t.Fatalf("读取请求帧失败: %v", ferr)
+	}
+	if err := proto.Encode(client, &proto.Message{ID: frame.ID, Type: proto.MsgAck}); err != nil {
+		t.Fatalf("回空载荷 ack 失败: %v", err)
+	}
+	r := <-done
+	if r.err == nil {
+		t.Fatal("空载荷 ack 应被 Request 拒绝，不应当作成功应答放行")
+	}
+}
+
+func ackType(m *proto.Message) string {
+	if m == nil {
+		return "<nil>"
+	}
+	return m.Type
+}

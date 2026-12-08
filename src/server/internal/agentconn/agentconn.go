@@ -539,6 +539,9 @@ func (ac *AgentConn) write(m *proto.Message) error {
 }
 
 // Request 发送请求并等待 ack/error 应答（用于 config/file 类操作）。
+// 非错误应答要求非空载荷：现网 agent 的应答恒带 JSON 载荷（未匹配消息
+// 也回显式 error 对象），空载荷应答只来自畸形/半成品帧——放行会让调用
+// 方拿零值结构体当成功结果回传浏览器（Ok:false 假失败/空数据假成功）。
 func (ac *AgentConn) Request(msgType string, sessionID string, payload any, timeout time.Duration) (*proto.Message, error) {
 	id := fmt.Sprintf("req-%d", time.Now().UnixNano())
 	ch := make(chan *proto.Message, 1)
@@ -558,6 +561,9 @@ func (ac *AgentConn) Request(msgType string, sessionID string, payload any, time
 			var ep proto.ErrorPayload
 			_ = proto.DecodePayload(resp, &ep)
 			return nil, errors.New(ep.Error)
+		}
+		if len(resp.Payload) == 0 {
+			return nil, fmt.Errorf("agent %s reply without payload", resp.Type)
 		}
 		return resp, nil
 	case <-time.After(timeout):
