@@ -428,3 +428,48 @@ func TestResumeSuspendedOnlySuspendedNewest(t *testing.T) {
 		t.Fatalf("resume 指定活动会话 id 也不得接管，命中 %q", got)
 	}
 }
+
+// TestDeleteSuspendedExactOwnerMatch 删除挂起会话的 owner 匹配必须精确：
+// 用户名允许含冒号（CreateAccount 只校验长度）——此前 ListByOwner("ssh:dave")
+// 的前缀匹配同样命中 "ssh:dave:evil" 的会话，dave 凭 session_id 即可删除
+// 他人挂起会话；裸 user 形态的会话则两轮前缀循环都漏删（菜单列出、
+// 序号删除报「无该挂起会话」）。与 listSuspendedUnified / resumeSuspended
+// 同口径：三形态精确匹配。
+func TestDeleteSuspendedExactOwnerMatch(t *testing.T) {
+	reg := httpapi.GetTermRegistry()
+	add := func(id, owner string) {
+		reg.Add(httpapi.NewTermSessionForSuspend(id, "", owner, "", nil, nil))
+	}
+	remove := func(id string) { reg.Remove(id) }
+
+	// 冒号用户名的受害会话：dave 不得命中（agentID 留空——不触达 agentSrv）
+	add("t-v-ssh", "ssh:dave:evil")
+	defer remove("t-v-ssh")
+	add("t-v-sess", "sess:dave:evil")
+	defer remove("t-v-sess")
+
+	s := &Server{}
+	if s.deleteSuspended("dave", "t-v-ssh") {
+		t.Fatal("dave 不应能删除 ssh:dave:evil 的会话（前缀匹配越权）")
+	}
+	if reg.Session("t-v-ssh") == nil {
+		t.Fatal("越权删除不得真的移除会话")
+	}
+	if s.deleteSuspended("dave", "t-v-sess") {
+		t.Fatal("dave 不应能删除 sess:dave:evil 的会话（前缀匹配越权）")
+	}
+
+	// 属主三形态均可删
+	add("t-o-bare", "dave")
+	if !s.deleteSuspended("dave", "t-o-bare") {
+		t.Fatal("属主应能删除裸 user 形态的会话（此前两轮前缀循环都漏删）")
+	}
+	add("t-o-ssh", "ssh:dave")
+	if !s.deleteSuspended("dave", "t-o-ssh") {
+		t.Fatal("属主应能删除 ssh: 形态的会话")
+	}
+	add("t-o-sess", "sess:dave")
+	if !s.deleteSuspended("dave", "t-o-sess") {
+		t.Fatal("属主应能删除 sess: 形态的会话")
+	}
+}

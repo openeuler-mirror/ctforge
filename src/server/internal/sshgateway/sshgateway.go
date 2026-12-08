@@ -958,33 +958,31 @@ func (s *Server) connectAgent(sess *Session, agent *store.Agent) error {
 }
 
 // deleteSuspended 删除挂起会话（关闭 agent 终端 + 从注册表移除）
+// deleteSuspended 删除挂起会话：owner 精确匹配三形态（裸 user / ssh:user /
+// sess:user），与 listSuspendedUnified / resumeSuspended 同口径。此前用
+// ListByOwner("ssh:"+user)/("sess:"+user) 前缀匹配：用户名允许含冒号，
+// "ssh:dave" 前缀同样命中 "ssh:dave:evil" 的会话——dave 凭 session_id
+// 即可删除他人挂起会话；且裸 user 形态的会话两轮循环都漏删（菜单列出、
+// 序号删除却报「无该挂起会话」）。
 func (s *Server) deleteSuspended(user, sessID string) bool {
 	reg := httpapi.GetTermRegistry()
-	for _, sc := range reg.ListByOwner("ssh:" + user) {
+	for _, sc := range reg.ListByOwner("") {
 		id, _ := sc["id"].(string)
-		if id == sessID {
-			// 关闭 agent 侧终端
-			if aid, _ := sc["agent_id"].(string); aid != "" {
-				if conn, online := s.agentSrv.Get(aid); online {
-					conn.SendNoWait("terminal_close", sessID, map[string]any{})
-				}
-			}
-			reg.Remove(sessID)
-			return true
+		if id != sessID {
+			continue
 		}
-	}
-	// 也检查网页会话
-	for _, sc := range reg.ListByOwner("sess:" + user) {
-		id, _ := sc["id"].(string)
-		if id == sessID {
-			if aid, _ := sc["agent_id"].(string); aid != "" {
-				if conn, online := s.agentSrv.Get(aid); online {
-					conn.SendNoWait("terminal_close", sessID, map[string]any{})
-				}
-			}
-			reg.Remove(sessID)
-			return true
+		o, _ := sc["owner"].(string)
+		if o != user && o != "ssh:"+user && o != "sess:"+user {
+			continue
 		}
+		// 关闭 agent 侧终端
+		if aid, _ := sc["agent_id"].(string); aid != "" {
+			if conn, online := s.agentSrv.Get(aid); online {
+				conn.SendNoWait("terminal_close", sessID, map[string]any{})
+			}
+		}
+		reg.Remove(sessID)
+		return true
 	}
 	return false
 }
