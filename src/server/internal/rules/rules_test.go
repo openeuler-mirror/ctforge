@@ -180,3 +180,53 @@ func TestDeleteChannelDropsRuleReferences(t *testing.T) {
 		}
 	}
 }
+
+// TestMatchCooldownIsPerRule 静默期按规则独立计时。冷却时钟此前挂在
+// agent|kind 一个共享键上，而冷却时长是每条规则各自的配置：无冷却规则
+// 每次命中都刷新共享时间戳，带冷却规则的窗口永不到期、被永久静默；
+// 停掉无冷却规则后又会一次性倾泻积压事件。同一时钟也无法同时兑现两条
+// 规则各自不同的 CooldownSec。
+func TestMatchCooldownIsPerRule(t *testing.T) {
+	m := newTestManager(t)
+	if err := m.SetCfg(&Config{
+		Channels: []*notify.Channel{
+			{ID: "c2", Name: "offline", Type: "webhook", Enabled: true},
+			{ID: "c1", Name: "all", Type: "webhook", Enabled: true},
+		},
+		Rules: []*Rule{
+			{ID: "ra", Name: "offline-60s", Enabled: true, Kinds: []string{"offline"}, MinLevel: "info", Channels: []string{"c2"}, CooldownSec: 60},
+			{ID: "rb", Name: "wildfire", Enabled: true, Kinds: []string{"*"}, MinLevel: "info", Channels: []string{"c1"}},
+		},
+	}); err != nil {
+		t.Fatalf("SetCfg: %v", err)
+	}
+	contains := func(chs []*notify.Channel, id string) bool {
+		for _, c := range chs {
+			if c.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+
+	t0 := time.Now()
+	// 首次：两条规则都应命中
+	got := m.Match("a1", "offline", "warning", t0)
+	if !contains(got, "c1") || !contains(got, "c2") {
+		t.Fatalf("首次事件两条规则都应命中: %v", got)
+	}
+	// 30s 后：无冷却规则继续命中，带冷却规则处于静默期
+	got = m.Match("a1", "offline", "warning", t0.Add(30*time.Second))
+	if !contains(got, "c1") {
+		t.Fatalf("无冷却规则不应被静默: %v", got)
+	}
+	if contains(got, "c2") {
+		t.Fatalf("静默期内带冷却规则应跳过: %v", got)
+	}
+	// 61s 后：ra 的 60s 窗口到期，应独立恢复命中
+	// （缺陷形态：rb 的每次命中刷新共享时钟，ra 永不再发）
+	got = m.Match("a1", "offline", "warning", t0.Add(61*time.Second))
+	if !contains(got, "c2") {
+		t.Fatalf("带冷却规则的静默窗口应独立到期恢复: %v", got)
+	}
+}
