@@ -778,14 +778,34 @@ func (s *Server) handleTaskByID(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPut:
-		var patch tasks.Task
+		// 零值陷阱：Task.Enabled 是 bool，部分更新 {"name":"x"} 解码后
+		// Enabled 恒为 false——此前直接把 patch 交给 Manager.Update，
+		// 不带 enabled 的更新会静默禁用任务（前端表单/开关两条流程
+		// 都带全量或单字段 {enabled} 所以无感，纯 API 调用方一脚
+		// 踩空）。enabled 用 *bool 解码：缺省=保持存量，显式值才变更。
+		var patch struct {
+			Name       string   `json:"name"`
+			Enabled    *bool    `json:"enabled"`
+			Cron       string   `json:"cron"`
+			Command    string   `json:"command"`
+			TimeoutSec int      `json:"timeout_sec"`
+			Agents     []string `json:"agents"`
+		}
 		if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 			fail(w, http.StatusBadRequest, 40001, "invalid body")
 			return
 		}
+		pt := tasks.Task{
+			Name:       patch.Name,
+			Cron:       patch.Cron,
+			Command:    patch.Command,
+			TimeoutSec: patch.TimeoutSec,
+			Agents:     patch.Agents,
+		}
 		// 目标列表校验（对齐 create）：patch 未带 agents 时按存量列表
 		// 校验——否则范围外用户可借更新接管/改写范围外任务
-		if cur := s.findTask(id); cur != nil {
+		cur := s.findTask(id)
+		if cur != nil {
 			agents := cur.Agents
 			if patch.Agents != nil {
 				agents = patch.Agents
@@ -795,7 +815,12 @@ func (s *Server) handleTaskByID(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if err := s.tasks.Update(id, &patch); err != nil {
+		if patch.Enabled != nil {
+			pt.Enabled = *patch.Enabled
+		} else if cur != nil {
+			pt.Enabled = cur.Enabled // 未带 enabled：保持存量启用态
+		}
+		if err := s.tasks.Update(id, &pt); err != nil {
 			fail(w, http.StatusBadRequest, 40002, err.Error())
 			return
 		}
