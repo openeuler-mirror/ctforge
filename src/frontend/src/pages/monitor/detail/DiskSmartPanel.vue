@@ -189,10 +189,14 @@ async function fetchDisks(): Promise<void> {
     clearPoll();
     return;
   }
+  /* 捕获发起时的主机：迟到响应（已切主机）直接丢弃——不覆盖新主机数据、
+   * 不提前关掉新主机的加载态、也不替新主机重启轮询 */
+  const aid = props.agentId;
   if (!firstCollecting.value) loading.value = true;
   error.value = '';
   try {
-    const res = await getDiskSmart(props.agentId);
+    const res = await getDiskSmart(aid);
+    if (aid !== props.agentId) return;
     disks.value = res.disks || [];
     collectedAt.value = res.collected_at || 0;
     if (!disks.value.length && !collectedAt.value) {
@@ -208,11 +212,12 @@ async function fetchDisks(): Promise<void> {
       clearPoll();
     }
   } catch (e: any) {
+    if (aid !== props.agentId) return;
     disks.value = [];
     clearPoll();
     error.value = e.message || '磁盘 SMART 信息获取失败';
   } finally {
-    loading.value = false;
+    if (aid === props.agentId) loading.value = false;
   }
 }
 
@@ -234,8 +239,12 @@ const friendlyError = computed(() => {
 const loadingHint = '正在采集磁盘 SMART 数据…';
 
 watch(() => props.agentId, () => {
+  /* 切主机先清旧磁盘数据与错误态，避免新数据回来前短暂显示旧主机行 */
   clearPoll();
   pollLeft = 25;
+  disks.value = [];
+  collectedAt.value = 0;
+  error.value = '';
   void fetchDisks();
 }, { immediate: true });
 
