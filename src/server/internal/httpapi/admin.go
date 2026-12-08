@@ -727,6 +727,13 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		t.ID = ""
+		// 机器范围绑定（对齐 portfwd r198）：入口空目标 requirePerm 是
+		// 列表级粗门，任务目标必须精确校验——定时任务在目标主机上执行
+		// 命令，目标越权即命令执行越权
+		if !s.taskAgentsAllowed(sess.Username, t.Agents) {
+			fail(w, http.StatusForbidden, 40302, "任务目标主机超出机器范围授权")
+			return
+		}
 		if err := s.tasks.Create(&t); err != nil {
 			fail(w, http.StatusBadRequest, 40002, err.Error())
 			return
@@ -751,10 +758,15 @@ func (s *Server) handleTaskByID(w http.ResponseWriter, r *http.Request) {
 	}
 	id := parts[0]
 	if len(parts) == 2 && parts[1] == "run" && r.Method == http.MethodPost {
-		// 立即执行一次
+		// 立即执行一次：触发即在任务目标主机上执行命令，同 create 口径
+		// 校验机器范围
 		list := s.tasks.List()
 		for _, t := range list {
 			if t.ID == id {
+				if !s.taskAgentsAllowed(sess.Username, t.Agents) {
+					fail(w, http.StatusForbidden, 40302, "任务目标主机超出机器范围授权")
+					return
+				}
 				go s.tasks.RunNow(t)
 				ok(w, map[string]any{"ok": true, "message": "task triggered"})
 				return
@@ -770,6 +782,18 @@ func (s *Server) handleTaskByID(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, 40001, "invalid body")
 			return
 		}
+		// 目标列表校验（对齐 create）：patch 未带 agents 时按存量列表
+		// 校验——否则范围外用户可借更新接管/改写范围外任务
+		if cur := s.findTask(id); cur != nil {
+			agents := cur.Agents
+			if patch.Agents != nil {
+				agents = patch.Agents
+			}
+			if !s.taskAgentsAllowed(sess.Username, agents) {
+				fail(w, http.StatusForbidden, 40302, "任务目标主机超出机器范围授权")
+				return
+			}
+		}
 		if err := s.tasks.Update(id, &patch); err != nil {
 			fail(w, http.StatusBadRequest, 40002, err.Error())
 			return
@@ -777,6 +801,14 @@ func (s *Server) handleTaskByID(w http.ResponseWriter, r *http.Request) {
 		s.auth.AddAudit(sess.Username, "task_update", id, clientIP(r), true, "")
 		ok(w, map[string]any{"ok": true})
 	case http.MethodDelete:
+		// 删除同样绑定机器范围（对齐 portfwd delete r198）：范围外用户
+		// 不得动他人在范围外主机上的任务
+		if cur := s.findTask(id); cur != nil {
+			if !s.taskAgentsAllowed(sess.Username, cur.Agents) {
+				fail(w, http.StatusForbidden, 40302, "任务目标主机超出机器范围授权")
+				return
+			}
+		}
 		if err := s.tasks.Delete(id); err != nil {
 			fail(w, http.StatusBadRequest, 40002, err.Error())
 			return
@@ -797,6 +829,45 @@ func (s *Server) handleTaskRecords(w http.ResponseWriter, r *http.Request) {
 		limit = 100
 	}
 	ok(w, s.tasks.Records(limit))
+}
+
+// findTask 按 id 查任务（List 返回副本，无内部状态别名）
+func (s *Server) findTask(id string) *tasks.Task {
+	for _, t := range s.tasks.List() {
+		if t.ID == id {
+			return t
+		}
+	}
+	return nil
+}
+
+// taskAgentsAllowed 校验任务目标列表在用户机器范围内：
+// 显式列表逐台 hasPerm；空列表＝执行时解析为全部在线主机，要求用户
+// 范围不受限（任一有效授权 Scope.All，或无任何显式授权时的 admin
+// 角色兜底——与 hasPerm 的兜底同口径）。
+func (s *Server) taskAgentsAllowed(username string, agents []string) bool {
+	if len(agents) > 0 {
+		for _, aid := range agents {
+			if !s.hasPerm(username, perms.PermTask, aid) {
+				return false
+			}
+		}
+		return true
+	}
+	if s.perms == nil {
+		return true
+	}
+	if s.perms.EffectiveScopeAll(username) {
+		return true
+	}
+	if !s.perms.HasAnyGrant(username) {
+		for _, a := range s.auth.ListAccounts() {
+			if a.Username == username && a.Role == auth.RoleAdmin {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ==================== 告警 ====================
