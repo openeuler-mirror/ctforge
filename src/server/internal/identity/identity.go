@@ -6,7 +6,6 @@ package identity
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,12 +51,10 @@ func (m *Manager) generate() error {
 	if _, err := rand.Read(b); err != nil {
 		return err
 	}
-	// UUID v4 格式
+	// UUID v4 格式：第 7 字节高半字节固定 4（版本），第 9 字节高两位固定 10（变体）
 	b[6] = (b[6] & 0x0f) | 0x40
 	b[8] = (b[8] & 0x3f) | 0x80
-	id := fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
-		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
-	id = hex.EncodeToString(b[:4]) + "-" + hex.EncodeToString(b[4:6]) + "-" +
+	id := hex.EncodeToString(b[:4]) + "-" + hex.EncodeToString(b[4:6]) + "-" +
 		hex.EncodeToString(b[6:8]) + "-" + hex.EncodeToString(b[8:10]) + "-" +
 		hex.EncodeToString(b[10:16])
 
