@@ -66,6 +66,17 @@ func (m *Manager) Create(f *Forward) error {
 	if f.ID == "" {
 		f.ID = newID("pf")
 	}
+	// 客户端可自带 id：重复 id 必须在触碰 agent 之前拒绝——放行会在
+	// 注册时覆盖 map 槽位，原转发成幽灵（listener 永不关闭、acceptLoop
+	// 永活，而 List/Close/CloseByAgent 全只看 map，覆盖后不可见不可达，
+	// 进程重启前无法清理）。且 pf_open 已改写 agent 侧 f.ID 映射，事后
+	// 回滚 pf_close 会连原转发一起关掉，无法补救。
+	m.mu.Lock()
+	_, dup := m.forwards[f.ID]
+	m.mu.Unlock()
+	if dup {
+		return fmt.Errorf("forward id already exists: %s", f.ID)
+	}
 	if f.TargetHost == "" {
 		f.TargetHost = "127.0.0.1"
 	}

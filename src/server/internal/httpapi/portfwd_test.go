@@ -151,3 +151,40 @@ func TestPortfwdBindsMachineScope(t *testing.T) {
 		t.Fatalf("范围内主机删转发应 200，实际 %d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestPortfwdDuplicateIDRejected 自带重复 id 的创建必须被拒绝：
+// Create 此前对已存在 id 直接覆盖 map 槽位——旧转发成幽灵（listener
+// 永不关闭、acceptLoop 永活），而 List/Close/CloseByAgent 全只看 map，
+// 覆盖后旧条目不可见不可达，进程重启前无法清理。持权用户可借管理员
+// "关闭"可见转发之机保留一条仍在转发的幽灵隧道。
+func TestPortfwdDuplicateIDRejected(t *testing.T) {
+	s, op1, _, _ := newPortfwdTestServer(t)
+
+	// 首建：固定 id
+	rec := doPortfwdPost(s, op1, `{"id":"pf-dup-1","agent_id":"pf-h1","local_port":3306,"target_port":13310}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("首次创建应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	t.Cleanup(func() { _ = s.pf.Close("pf-dup-1") })
+
+	// 复用同 id 二建（不同端口）：必须拒绝，不得覆盖
+	rec = doPortfwdPost(s, op1, `{"id":"pf-dup-1","agent_id":"pf-h1","local_port":3306,"target_port":13311}`)
+	if rec.Code == http.StatusOK {
+		t.Fatal("重复 id 的创建被放行——原转发已被覆盖成幽灵")
+	}
+
+	// 原转发必须原样健在：List 里的 target_port 仍是 13310
+	found := false
+	for _, fw := range s.pf.List() {
+		if fw.ID != "pf-dup-1" {
+			continue
+		}
+		found = true
+		if fw.TargetPort != 13310 {
+			t.Fatalf("原转发被二建覆盖: %+v", fw)
+		}
+	}
+	if !found {
+		t.Fatal("原转发在 List 中消失")
+	}
+}
