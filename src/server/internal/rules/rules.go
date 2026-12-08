@@ -150,7 +150,31 @@ func validateRule(r *Rule) error {
 	if _, ok := levelRanks[r.MinLevel]; !ok {
 		return fmt.Errorf("%w: 规则 %q 的 min_level %q 无效（合法值 info/warning/critical）", ErrInvalidConfig, r.ID, r.MinLevel)
 	}
+	// 时段格式校验：畸形窗口此前静默入库，inWindows 解析失败即跳过——
+	// 全部畸形时规则在配置时段内静默哑火，配置界面无从察觉。
+	// 校验与匹配共用 parseWindow，接受集单一权威（单双位小时、跨零点）。
+	for _, w := range r.TimeWindows {
+		if _, _, ok := parseWindow(w); !ok {
+			return fmt.Errorf("%w: 规则 %q 的时段 %q 无效（格式 HH:MM-HH:MM，如 09:00-22:00）", ErrInvalidConfig, r.ID, w)
+		}
+	}
 	return nil
+}
+
+// parseWindow 解析 "H:M-H:M" 时段为起止分钟数；ok=false 表示
+// 格式或范围无效。inWindows 与配置校验共用：接受集保持一致。
+func parseWindow(w string) (start, end int, ok bool) {
+	var sh, sm, eh, em int
+	if _, err := fmt.Sscanf(w, "%d:%d-%d:%d", &sh, &sm, &eh, &em); err != nil {
+		return 0, 0, false
+	}
+	// 越界时段（"25:00-23:00"、"09:70-18:00"、负数小时）经 Sscanf
+	// 照样解析成功：大起点会退化成跨零点窗口，cur<=end 几乎全天命中，
+	// 想限时段的规则被静默蜕化成全天放行。越界视为无效。
+	if sh < 0 || sh > 23 || sm < 0 || sm > 59 || eh < 0 || eh > 23 || em < 0 || em > 59 {
+		return 0, 0, false
+	}
+	return sh*60 + sm, eh*60 + em, true
 }
 
 func (m *Manager) SetCfg(cfg *Config) error {
@@ -305,18 +329,10 @@ func inWindows(windows []string, now time.Time) bool {
 	}
 	cur := now.Hour()*60 + now.Minute()
 	for _, w := range windows {
-		var sh, sm, eh, em int
-		if _, err := fmt.Sscanf(w, "%d:%d-%d:%d", &sh, &sm, &eh, &em); err != nil {
+		start, end, ok := parseWindow(w)
+		if !ok {
 			continue
 		}
-		// 越界时段（"25:00-23:00"、"09:70-18:00"、负数小时）经 Sscanf
-		// 照样解析成功：大起点会退化成跨零点窗口，cur<=end 几乎全天命中，
-		// 想限时段的规则被静默蜕化成全天放行。越界视为无效，跳过该窗口。
-		if sh < 0 || sh > 23 || sm < 0 || sm > 59 || eh < 0 || eh > 23 || em < 0 || em > 59 {
-			continue
-		}
-		start := sh*60 + sm
-		end := eh*60 + em
 		if start <= end {
 			if cur >= start && cur <= end {
 				return true
