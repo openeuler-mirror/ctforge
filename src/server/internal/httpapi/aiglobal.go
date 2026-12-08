@@ -146,6 +146,14 @@ func (s *Server) collectDutyData(sess *auth.Session, window time.Duration) ai.Du
 		if rec.StartedAt < cutoff {
 			continue
 		}
+		// 可见性隔离：与同函数的事件/告警循环、handleTaskRecords 同一
+		// 纪律——范围外主机的任务记录（含命令输出摘要）不得进 prompt
+		// （主机名与 stderr 尾巴会经模型输出泄给受限用户）；AgentID=="*"
+		// （空目标任务的执行扇出）与全部主机相关，仅不受限用户可见。
+		// 放在配额截断之前，配额只花在可见主机。
+		if visible != nil && (rec.AgentID == "*" || !visible[rec.AgentID]) {
+			continue
+		}
 		d.TaskTotal++
 		tb := ai.TaskBrief{Task: rec.TaskName, Host: hostNames[rec.AgentID], OK: rec.OK, At: ai.FmtTime(rec.StartedAt)}
 		if rec.OK {

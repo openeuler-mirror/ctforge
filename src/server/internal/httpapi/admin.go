@@ -821,14 +821,15 @@ func (s *Server) handleTaskByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTaskRecords(w http.ResponseWriter, r *http.Request) {
-	if s.requirePerm(w, r, perms.PermTask, "") == nil {
+	sess := s.requirePerm(w, r, perms.PermTask, "")
+	if sess == nil {
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	ok(w, s.tasks.Records(limit))
+	ok(w, s.filterTaskRecords(sess, s.tasks.Records(limit)))
 }
 
 // findTask 按 id 查任务（List 返回副本，无内部状态别名）
@@ -868,6 +869,26 @@ func (s *Server) taskAgentsAllowed(username string, agents []string) bool {
 		}
 	}
 	return false
+}
+
+// filterTaskRecords 按用户可见主机集合过滤任务执行记录：记录的
+// Stdout/Stderr 是命令在目标主机上的输出，范围外主机的记录不得
+// 返回；AgentID=="*"（空目标任务执行时的全主机扇出）与全部主机
+// 相关，仅不受限用户（visible==nil）可见。与事件/告警的可见性
+// 纪律（handleHistory、StatsVisible、collectDutyData）同口径。
+func (s *Server) filterTaskRecords(sess *auth.Session, recs []*tasks.RunRecord) []*tasks.RunRecord {
+	visible := s.visibleAgentSet(sess)
+	if visible == nil {
+		return recs
+	}
+	out := make([]*tasks.RunRecord, 0, len(recs))
+	for _, r := range recs {
+		if r.AgentID == "*" || !visible[r.AgentID] {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // ==================== 告警 ====================

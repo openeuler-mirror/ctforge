@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ctforge/server/internal/auth"
+	"ctforge/server/internal/history"
 	"ctforge/server/internal/perms"
 	"ctforge/server/internal/store"
 	"ctforge/server/internal/tasks"
@@ -135,5 +137,119 @@ func TestTasksBindMachineScope(t *testing.T) {
 	rec = doTasksPost(s, opAll, `{"name":"t9","cron":"*/5 * * * *","command":"echo hi"}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("全量范围用户建空目标任务应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// doTaskRecordsGet 读取任务执行记录
+func doTaskRecordsGet(s *Server, sess *auth.Session) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodGet, "/api/tasks/records", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxSession, sess))
+	rec := httptest.NewRecorder()
+	s.handleTaskRecords(rec, req)
+	return rec
+}
+
+// waitForTaskRecords 轮询等待执行记录条数达标（RunNow 异步执行）
+func waitForTaskRecords(t *testing.T, s *Server, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(s.tasks.Records(0)) >= want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("执行记录未生成: 期望 %d 实际 %d", want, len(s.tasks.Records(0)))
+}
+
+// TestTaskRecordsBindMachineScope 任务执行记录按用户可见主机集合过滤：
+// 记录的 Stdout/Stderr 是命令在目标主机上的输出，此前 /api/tasks/records
+// 与值班摘要（collectDutyData）都不过滤——仅授权 h1 的用户可读 h2 上
+// 命令的完整输出（可能含敏感内容）；AgentID=="*"（空目标任务的执行
+// 扇出）也与全部主机相关，仅不受限用户可见。
+func TestTaskRecordsBindMachineScope(t *testing.T) {
+	s, op1, _, opAll := newTasksScopeTestServer(t)
+	hm, err := history.NewManager(filepath.Join(t.TempDir(), "hist.json"))
+	if err != nil {
+		t.Fatalf("history.NewManager: %v", err)
+	}
+	s.hist = hm
+
+	// stub runner：按 agent 生成可辨识输出
+	s.tasks.SetRunner(func(aid, command string, timeoutSec int) (bool, int, string, string, int64, bool, error) {
+		return true, 0, "out-" + aid, "", 5, false, nil
+	})
+
+	// opAll（全量范围）建混合任务（h1+h2）与空目标任务并触发——
+	// 生成 3 条记录：pf-h1、pf-h2、*
+	rec := doTasksPost(s, opAll, `{"name":"mix","cron":"*/5 * * * *","command":"echo hi","agents":["pf-h1","pf-h2"]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("全量范围用户建混合任务应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Data tasks.Task `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析创建响应: %v", err)
+	}
+	mixID := resp.Data.ID
+	rec = doTasksPost(s, opAll, `{"name":"fan","cron":"*/5 * * * *","command":"echo hi"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("全量范围用户建空目标任务应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析创建响应: %v", err)
+	}
+	fanID := resp.Data.ID
+	for _, id := range []string{mixID, fanID} {
+		rec = doTaskByID(s, opAll, http.MethodPost, "/api/tasks/"+id+"/run", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("触发任务应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	waitForTaskRecords(t, s, 3)
+
+	// op1 读记录：只应见 pf-h1（无 pf-h2、无 *）
+	rec = doTaskRecordsGet(s, op1)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("读记录应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	var list struct {
+		Data []*tasks.RunRecord `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("解析记录响应: %v", err)
+	}
+	if len(list.Data) == 0 {
+		t.Fatal("op1 应看到范围内（pf-h1）记录")
+	}
+	for _, r := range list.Data {
+		if r.AgentID != "pf-h1" {
+			t.Fatalf("op1 读到范围外记录: agent=%s task=%s", r.AgentID, r.TaskName)
+		}
+	}
+
+	// op1 的值班摘要：Tasks 同口径过滤（无 h2 记录、无 * 记录）
+	d := s.collectDutyData(op1, 24*time.Hour)
+	if d.TaskTotal != len(list.Data) {
+		t.Fatalf("值班摘要任务计数应与过滤后记录一致: %d vs %d", d.TaskTotal, len(list.Data))
+	}
+	for _, tb := range d.Tasks {
+		if tb.Host != "h1" {
+			t.Fatalf("值班摘要含范围外主机任务: %+v", tb)
+		}
+	}
+
+	// opAll（不受限）读记录：3 条全见（含 * 扇出记录）
+	rec = doTaskRecordsGet(s, opAll)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("读记录应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	list.Data = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("解析记录响应: %v", err)
+	}
+	if len(list.Data) != 3 {
+		t.Fatalf("不受限用户应见全部 3 条记录，实际 %d", len(list.Data))
 	}
 }
