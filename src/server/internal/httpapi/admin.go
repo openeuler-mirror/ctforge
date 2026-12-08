@@ -719,7 +719,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		ok(w, s.tasks.List())
+		ok(w, s.filterTasksVisible(sess, s.tasks.List()))
 	case http.MethodPost:
 		var t tasks.Task
 		if err := json.NewDecoder(r.Body).Decode(&t); err != nil {
@@ -887,6 +887,36 @@ func (s *Server) filterTaskRecords(sess *auth.Session, recs []*tasks.RunRecord) 
 			continue
 		}
 		out = append(out, r)
+	}
+	return out
+}
+
+// filterTasksVisible 按用户可见主机集合过滤任务定义列表：定义含命令
+// 文本与目标列表，范围外主机的任务不得返回。整单规则：混合范围任务
+// （目标部分可见）整体隐藏——部分展示会泄漏隐藏主机 ID，且前端编辑
+// 表单若把被裁剪的目标列表经 PUT 原样带回，会静默改写任务定义。
+// 空目标任务（执行时＝全部在线主机）仅不受限用户可见，与执行记录
+// （filterTaskRecords）同规则。
+func (s *Server) filterTasksVisible(sess *auth.Session, list []*tasks.Task) []*tasks.Task {
+	visible := s.visibleAgentSet(sess)
+	if visible == nil {
+		return list
+	}
+	out := make([]*tasks.Task, 0, len(list))
+	for _, t := range list {
+		if len(t.Agents) == 0 {
+			continue
+		}
+		okAll := true
+		for _, aid := range t.Agents {
+			if !visible[aid] {
+				okAll = false
+				break
+			}
+		}
+		if okAll {
+			out = append(out, t)
+		}
 	}
 	return out
 }
