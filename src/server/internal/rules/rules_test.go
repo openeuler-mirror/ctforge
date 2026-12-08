@@ -259,3 +259,33 @@ func TestSetCfgRejectsUnknownMinLevel(t *testing.T) {
 		t.Fatalf("合法 min_level 保存失败: %v", err)
 	}
 }
+
+// TestSetCfgRejectsMalformedTimeWindow 畸形时段必须在配置入口拒绝：
+// 此前静默入库，inWindows 解析失败即跳过——全部畸形时规则在配置
+// 时段内静默哑火（一条窗口笔误也丢掉该窗口），配置界面无从察觉。
+func TestSetCfgRejectsMalformedTimeWindow(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/rules.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	cfg := testConfig()
+	cfg.Rules = []*Rule{{
+		ID: "w", Name: "windows", Enabled: true,
+		Kinds: []string{"offline"}, MinLevel: "info",
+		Channels: []string{"c1"}, TimeWindows: []string{"09:00-22:00", "8:30-18"},
+	}}
+	if err := m.SetCfg(cfg); err == nil {
+		t.Fatal("畸形时段应被拒绝（当前静默入库，Match 里解析失败被跳过——规则静默哑火）")
+	}
+	if got := m.Get(); len(got.Rules) != 0 {
+		t.Fatalf("被拒绝的配置不得入库: %+v", got.Rules)
+	}
+	if err := m.UpsertRule(cfg.Rules[0]); err == nil {
+		t.Fatal("UpsertRule 对畸形时段应拒绝")
+	}
+	// 合法时段放行：单位数小时＋跨零点窗口（与 inWindows 接受集一致）
+	cfg.Rules[0].TimeWindows = []string{"9:00-22:00", "22:00-06:00"}
+	if err := m.SetCfg(cfg); err != nil {
+		t.Fatalf("合法时段保存失败: %v", err)
+	}
+}
