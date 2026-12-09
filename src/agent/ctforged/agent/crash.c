@@ -433,8 +433,72 @@ static void crPutFrames(crBuf *b, const char *text) {
 }
 
 /*
- * 组装一个崩溃 entry。events/raw_tail 的提取在后续步骤落位，
- * 此处先输出空集占位，保证字段形状稳定（前端与知识库依赖同一契约）。
+ * 关联事件提取：把 OOM、lockup、hung task、RCU stall、文件系统与 IO/硬件
+ * 错误等「未死成或伴生」的关键行分类成 events。同类同文去重（oom 横幅与
+ * lockup 提示会反复刷屏），上限 CR_MAX_EVENTS。
+ */
+#define CR_MAX_EVENTS 24
+
+static const struct { const char *kind; const char *needle; } crEventKinds[] = {
+    {"oom",         "Out of memory"},
+    {"oom",         "oom-killer"},
+    {"oom",         "Killed process"},
+    {"soft_lockup", "soft lockup"},
+    {"hard_lockup", "hard lockup"},
+    {"hard_lockup", "Watchdog detected hard"},
+    {"hung_task",   "hung_task"},
+    {"hung_task",   "blocked for more than"},
+    {"rcu_stall",   "detected stall"},
+    {"rcu_stall",   "RCU stall"},
+    {"fs_error",    "EXT4-fs error"},
+    {"fs_error",    "XFS"},
+    {"fs_error",    "BTRFS"},
+    {"io_error",    "I/O error"},
+    {"io_error",    "medium error"},
+    {"hw_error",    "Machine check"},
+    {"hw_error",    "Hardware Error"},
+    {"segfault",    "segfault at"},
+};
+
+static void crPutEvents(crBuf *b, const char *text) {
+    crBuf e;
+    crbInit(&e);
+    int n = 0;
+    char seen[CR_MAX_EVENTS][160];
+    char line[CR_MAX_LINE];
+    size_t pos = 0;
+    crbPut(b, "[");
+    while (crNextLine(text, &pos, line, sizeof(line)) && n < CR_MAX_EVENTS) {
+        crLine ln;
+        crParseLine(line, &ln);
+        if (!ln.text[0]) continue;
+        const char *kind = NULL;
+        for (size_t i = 0; i < sizeof(crEventKinds) / sizeof(crEventKinds[0]); i++) {
+            if (strstr(ln.text, crEventKinds[i].needle)) { kind = crEventKinds[i].kind; break; }
+        }
+        if (!kind) continue;
+        char key[160];
+        snprintf(key, sizeof(key), "%s|%s", kind, ln.text);
+        int dup = 0;
+        for (int i = 0; i < n; i++)
+            if (!strcmp(seen[i], key)) { dup = 1; break; }
+        if (dup) continue;
+        snprintf(seen[n], sizeof(seen[n]), "%s", key);
+        char *el = crEsc(ln.text);
+        char one[CR_MAX_LINE * 2 + 64];
+        snprintf(one, sizeof(one), "%s{\"kind\":\"%s\",\"line\":\"%s\"}", n ? "," : "", kind, el);
+        crbPut(&e, one);
+        free(el);
+        n++;
+    }
+    crbPut(b, e.p);
+    crbPut(b, "]");
+    free(e.p);
+}
+
+/*
+ * 组装一个崩溃 entry。raw_tail 的提取在后续步骤落位，
+ * 此处先输出空串占位，保证字段形状稳定（前端与知识库依赖同一契约）。
  */
 static void crAppendEntry(crBuf *b, int *total, const char *source, const char *text,
                           long long mtime) {
@@ -455,7 +519,9 @@ static void crAppendEntry(crBuf *b, int *total, const char *source, const char *
     }
     crbPut(b, ",\"frames\":");
     crPutFrames(b, text);
-    crbPut(b, ",\"events\":[],\"raw_tail\":\"\"}");
+    crbPut(b, ",\"events\":");
+    crPutEvents(b, text);
+    crbPut(b, ",\"raw_tail\":\"\"}");
     (*total)++;
 }
 
