@@ -279,3 +279,45 @@ func TestPersisterAlertsRoundtrip(t *testing.T) {
 		t.Fatal("已解决告警历史应随重启恢复（审计窗口不得蒸发）")
 	}
 }
+
+// TestPersisterOnlineOfflineAtRoundtrip 上线/掉线时刻必须随持久化往返：
+// LastSeen 属易变数据不落盘，离线主机重启后这两个时间戳是仅存的时间
+// 锚点——前端 HostHeader「上线/离线」横幅与 OverviewPanel 离线横幅的
+// 「最后在线」都锚定它们，丢失即「这主机几点掉的线」无从回答。
+func TestPersisterOnlineOfflineAtRoundtrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "persist.json")
+
+	s1 := New()
+	s1.Register(&Agent{AgentID: "a1", Hostname: "h1", MachineID: "m1", Approval: "approved"})
+	s1.SetOnline("a1", true) // false→true 转变：记录上线时刻
+	if ev := s1.AddOfflineEvent("a1"); ev == nil {
+		t.Fatal("AddOfflineEvent 应成功")
+	}
+	if a, _ := s1.GetAgent("a1"); a.OnlineAt == 0 || a.OfflineAt == 0 {
+		t.Fatal("测试前置失败：上线/掉线时刻应已记录")
+	}
+	if err := NewPersister(path, s1).Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	s2 := New()
+	if err := NewPersister(path, s2).Load(); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := s2.GetAgent("a1")
+	if !ok {
+		t.Fatal("agent 应随重启恢复")
+	}
+	if a.Online {
+		t.Fatal("重启后应保持离线态")
+	}
+	if a.OnlineAt == 0 {
+		t.Fatal("上线时刻应随重启恢复（「上线」横幅锚点）") // RED on HEAD
+	}
+	if a.OfflineAt == 0 {
+		t.Fatal("掉线时刻应随重启恢复（离线主机重启后的唯一时间锚点）") // RED on HEAD
+	}
+	if a.OfflineCount != 1 {
+		t.Fatalf("离线计数应恢复为 1，实际 %d", a.OfflineCount)
+	}
+}
