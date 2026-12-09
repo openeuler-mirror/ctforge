@@ -85,7 +85,10 @@
 
         <!-- 知识库命中 -->
         <div v-if="matchRep && matchRep.reports[i]" class="match-block">
-          <div class="block-title-static">知识库匹配</div>
+          <div class="block-title-static">
+            知识库匹配
+            <t-link theme="primary" hover="color" size="small" style="margin-left: 8px" @click="gotoKB">管理知识库</t-link>
+          </div>
           <div v-if="matchRep.reports[i].hits.length" class="hits">
             <div v-for="(h, j) in matchRep.reports[i].hits" :key="j" class="hit">
               <div class="hit-head">
@@ -97,7 +100,10 @@
               <div v-if="h.advice" class="hit-advice">{{ h.advice }}</div>
             </div>
           </div>
-          <div v-else class="empty-hint">未命中任何已知模式（未知崩溃，可交给大模型分析堆栈）</div>
+          <div v-else class="empty-hint">
+            未命中任何已知模式（未知崩溃，可交给大模型分析堆栈；
+            <t-link theme="primary" hover="color" size="small" @click="gotoKB">沉淀为新模式</t-link>）
+          </div>
         </div>
       </t-card>
 
@@ -174,6 +180,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import dayjs from 'dayjs';
 
 import {
@@ -193,6 +200,13 @@ import {
  * 卡片区落位。采集链路昂贵（journalctl 双查询），不做自动轮询、只显式采集。
  */
 const props = defineProps<{ agentId: string }>();
+
+const router = useRouter();
+
+/** 跳转系统管理「宕机知识库」（命中疑误/未命中沉淀模式都从这里出发） */
+function gotoKB() {
+  router.push('/system/crashkb');
+}
 
 const loading = ref(false);
 const res = ref<CrashLogResult | null>(null);
