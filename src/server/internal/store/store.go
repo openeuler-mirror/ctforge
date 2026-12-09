@@ -332,6 +332,13 @@ func (s *Store) SetOnline(agentID string, online bool) {
 		// 无会话的注册也会刷新上线时间）
 		if online && !a.Online {
 			a.OnlineAt = time.Now().UnixMilli()
+			// 上线时刻即落盘：不触发的话时间戳只能等一次无关的
+			// 状态变更顺带保存——静默期（无审批/告警/资产变更）的
+			// 一次重启会把最近一次上线时刻留在盘外。SaveAsync 非阻塞；
+			// 非转变分支（重复 SetOnline 刷 LastSeen）不触发。
+			if s.OnPersist != nil {
+				s.OnPersist()
+			}
 		}
 		a.Online = online
 		a.LastSeen = time.Now()
@@ -845,6 +852,12 @@ func (s *Store) AddOfflineEvent(agentID string) *OfflineEvent {
 	a.OfflineAt = time.Now().UnixMilli()
 	a.OfflineCount++
 	a.Online = false
+	// 掉线时刻/计数即落盘（与 SetOnline 转变触发同一原因）：掉线后的
+	// 静默期重启不得丢掉「几点掉的线」——那是离线主机重启后仅存的
+	// 时间锚点。
+	if s.OnPersist != nil {
+		s.OnPersist()
+	}
 	return &OfflineEvent{
 		AgentID:  agentID,
 		Hostname: a.Hostname,
