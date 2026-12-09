@@ -466,6 +466,90 @@ export const getCronLog = (id: string) =>
 export const getPkgLog = (id: string) =>
   http.get<never, { entries: PkgLogEntry[]; total: number }>(`/agents/${id}/pkg-log`);
 
+// ---------- 宕机分析 ----------
+export interface CrashFrame {
+  func: string;
+  raw: string;
+  module?: string;
+}
+
+export type CrashEventKind =
+  | 'oom'
+  | 'soft_lockup'
+  | 'hard_lockup'
+  | 'hung_task'
+  | 'rcu_stall'
+  | 'fs_error'
+  | 'io_error'
+  | 'hw_error'
+  | 'segfault';
+
+export interface CrashEvent {
+  kind: CrashEventKind | string;
+  line: string;
+}
+
+export interface CrashLogEntry {
+  source: 'vmcore' | 'journal_prev' | 'journal_current' | string;
+  crash_time: number; // epoch 秒，0=不可得
+  panic?: string;
+  frames: CrashFrame[] | null; // null=agent 未升级
+  events: CrashEvent[] | null;
+  tainted?: string;
+  raw_tail: string;
+  path?: string;
+}
+
+export interface CrashLogResult {
+  entries: CrashLogEntry[];
+  total: number;
+  kernel?: string;
+  collected_at: number; // epoch 毫秒
+  stale?: boolean; // 离线回看的缓存
+}
+
+export const getCrashLog = (id: string) => http.get<never, CrashLogResult>(`/agents/${id}/crash-log`);
+
+export interface CrashMatchHit {
+  pattern_id: string;
+  name: string;
+  severity: 'info' | 'warning' | 'critical' | string;
+  advice?: string;
+  confidence: number; // 0~1
+  reason: string;
+  keywords_hit?: string[];
+  funcs_hit?: string[];
+}
+
+export interface CrashEntryReport {
+  source: string;
+  crash_time: number;
+  panic?: string;
+  frame_count: number;
+  entry?: CrashLogEntry;
+  hits: CrashMatchHit[];
+}
+
+export interface CrashMatchReport {
+  agent_id: string;
+  kernel?: string;
+  collected_at: number;
+  stale?: boolean;
+  reports: CrashEntryReport[];
+  matched: number;
+}
+
+export const matchCrashLog = (id: string) =>
+  http.post<never, CrashMatchReport>(`/agents/${id}/crash-log/match`);
+
+export interface CrashAIResult {
+  analysis: AIAnalysis;
+  match: CrashMatchReport;
+}
+
+export const analyzeCrash = (id: string, timeoutMs = 300000) =>
+  http.post<never, CrashAIResult>(`/agents/${id}/crash-analyze`, undefined, { timeout: timeoutMs });
+
 // ---------- 网络监控 ----------
 export interface NetIface {
   name: string;
