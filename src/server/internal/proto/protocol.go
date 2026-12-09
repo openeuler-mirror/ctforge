@@ -88,6 +88,8 @@ const (
 	MsgKernelLog = "kernel_log"
 	MsgCronLog   = "cron_log"
 	MsgPkgLog    = "pkg_log"
+	// 宕机分析：崩溃 dmesg 与 Call Trace 采集
+	MsgCrashLog = "crash_log"
 	// Docker 管理
 	MsgDockerList    = "docker_list"
 	MsgDockerAction  = "docker_action"
@@ -853,6 +855,42 @@ type KernelLogEntry struct {
 type KernelLogResult struct {
 	Entries []KernelLogEntry `json:"entries"`
 	Total   int              `json:"total"`
+}
+
+/* ---- 宕机分析：崩溃 dmesg 与 Call Trace（agent crash.c 采集） ---- */
+
+// CrashFrame 是 Call Trace 中的一帧。Raw 保留 func+0xOFF/0xSIZE 原始段。
+type CrashFrame struct {
+	Func   string `json:"func"`
+	Raw    string `json:"raw"`
+	Module string `json:"module,omitempty"` // 非模块帧省略；前端以有无区分内核态/模块态
+}
+
+// CrashEvent 是崩溃现场的伴生事件（OOM/lockup/hung task/RCU stall 等）。
+type CrashEvent struct {
+	Kind string `json:"kind"` // oom|soft_lockup|hard_lockup|hung_task|rcu_stall|fs_error|io_error|hw_error|segfault
+	Line string `json:"line"`
+}
+
+// CrashLogEntry 是单次崩溃现场。Source 标数据来源：
+// vmcore（kdump 落盘，最权威）/ journal_prev（上次启动）/ journal_current（当前启动）。
+type CrashLogEntry struct {
+	Source    string        `json:"source"`
+	CrashTime int64         `json:"crash_time"` // epoch 秒；0=不可得
+	Panic     string        `json:"panic,omitempty"`
+	Frames    []CrashFrame  `json:"frames"` // 刻意不加 omitempty：null=agent 未升级
+	Events    []CrashEvent  `json:"events"`
+	Tainted   string        `json:"tainted,omitempty"`
+	RawTail   string        `json:"raw_tail"`
+	Path      string        `json:"path,omitempty"` // vmcore 崩溃文件位置
+}
+
+// CrashLogResult 是一次宕机采集的整包结果。
+type CrashLogResult struct {
+	Entries     []CrashLogEntry `json:"entries"`
+	Total       int             `json:"total"`
+	Kernel      string          `json:"kernel,omitempty"`
+	CollectedAt int64           `json:"collected_at"` // epoch 毫秒
 }
 
 type CronLogEntry struct {
