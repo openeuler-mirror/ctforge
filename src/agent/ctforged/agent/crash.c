@@ -127,6 +127,66 @@ static char *crReadFile(const char *path) {
 }
 
 /*
+ * 崩溃痕迹粗筛：文本里出现内核崩溃标志串才算崩溃现场。
+ * vmcore 与「上一次启动」journal 用最严口径（panic/oops/Call Trace）；
+ * 「当前启动」另算 OOM/lockup 等未死成的现场（crHasAnomaly）。
+ */
+static int crHasPanicTrace(const char *s) {
+    if (!s) return 0;
+    return strstr(s, "Kernel panic") || strstr(s, "kernel oops") ||
+           strstr(s, "Oops:") || strstr(s, "BUG:") || strstr(s, "Call Trace");
+}
+
+static int crHasAnomaly(const char *s) {
+    if (!s) return 0;
+    return strstr(s, "Out of memory") || strstr(s, "oom-killer") ||
+           strstr(s, "soft lockup") || strstr(s, "hard lockup") ||
+           strstr(s, "hung task") || strstr(s, "rcu_sched") || strstr(s, "RCU stall");
+}
+
+/* ---- 数据源二/三：journalctl 内核日志 ---- */
+
+/*
+ * 运行 journalctl 采集内核日志（超时 15s、stderr 丢弃，与 loginlog 同防护）。
+ * which=CR_PREV_BOOT 取上一次启动，CR_CUR_BOOT 取当前启动。
+ * 返回 malloc 的日志文本；journalctl 不存在/无记录返回 NULL。
+ */
+#define CR_PREV_BOOT 1
+#define CR_CUR_BOOT 2
+
+static char *crJournalKernel(int which) {
+    const char *boot = (which == CR_PREV_BOOT) ? "-b -1" : "-b";
+    char cmd[256];
+    /* short-unix：行首直接是 epoch 微秒时间戳，解析崩溃时间无需年份推断 */
+    snprintf(cmd, sizeof(cmd),
+             "journalctl -k %s --no-pager -o short-unix --no-hostname 2>/dev/null",
+             boot);
+    if (strlen(cmd) >= sizeof(cmd) - 1) return NULL;
+    char wrapped[320];
+    snprintf(wrapped, sizeof(wrapped), "timeout 15 %s", cmd);
+    FILE *f = popen(wrapped, "r");
+    if (!f) return NULL;
+    size_t cap = 65536, n = 0;
+    char *buf = malloc(cap);
+    if (!buf) { pclose(f); return NULL; }
+    size_t r;
+    while ((r = fread(buf + n, 1, cap - n - 1, f)) > 0) {
+        n += r;
+        if (n >= CR_FILE_CAP) break;
+        if (n + 1 >= cap) {
+            cap *= 2;
+            char *nb = realloc(buf, cap);
+            if (!nb) break;
+            buf = nb;
+        }
+    }
+    pclose(f);
+    if (!n) { free(buf); return NULL; }
+    buf[n] = 0;
+    return buf;
+}
+
+/*
  * 宕机日志采集入口：三级数据源各产出至多一个 entry（取到即止的顺序
  * 在 ctc_crash_log_json 内协调）。本骨架先返回空集，采集/提取逐步落位。
  */
@@ -148,6 +208,27 @@ char *ctc_crash_log_json(void) {
             free(raw);
         }
         free(vmcore_path);
+    }
+    /* 数据源二：journalctl 上一次启动（含 panic 尾部；无 kdump 时的崩溃现场）。
+     * 只在文本确有 panic/oops 痕迹时产出 entry，普通开关机日志不算崩溃 */
+    char *jprev = crJournalKernel(CR_PREV_BOOT);
+    if (jprev) {
+        if (crHasPanicTrace(jprev)) {
+            if (total) crbPut(&b, ",");
+            crbPut(&b, "{\"source\":\"journal_prev\",\"panic\":\"\",\"frames\":[],\"events\":[],\"raw_tail\":\"(采集落位中)\"}");
+            total++;
+        }
+        free(jprev);
+    }
+    /* 数据源三：journalctl 当前启动（运行期 oops/OOM/lockup 现场采集） */
+    char *jcur = crJournalKernel(CR_CUR_BOOT);
+    if (jcur) {
+        if (crHasPanicTrace(jcur) || crHasAnomaly(jcur)) {
+            if (total) crbPut(&b, ",");
+            crbPut(&b, "{\"source\":\"journal_current\",\"panic\":\"\",\"frames\":[],\"events\":[],\"raw_tail\":\"(采集落位中)\"}");
+            total++;
+        }
+        free(jcur);
     }
     crbPut(&b, "],\"total\":");
     {
