@@ -506,6 +506,9 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
     } else if (!strcmp(t, MSG_KERNEL_LOG)) {
         /* 内核日志：环形缓冲最近事件 */
         result = ctc_kernel_log_json();
+    } else if (!strcmp(t, MSG_CRASH_LOG)) {
+        /* 宕机分析：kdump/journal 的崩溃 dmesg 与 Call Trace 提取 */
+        result = ctc_crash_log_json();
     } else if (!strcmp(t, MSG_CRON_LOG)) {
         /* 定时任务日志：cron 执行的用户与命令 */
         result = ctc_cron_log_json();

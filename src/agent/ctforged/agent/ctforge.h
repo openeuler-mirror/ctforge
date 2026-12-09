@@ -79,6 +79,8 @@
 #define MSG_KERNEL_LOG      "kernel_log"
 #define MSG_CRON_LOG        "cron_log"
 #define MSG_PKG_LOG         "pkg_log"
+/* 宕机分析：崩溃 dmesg 采集 */
+#define MSG_CRASH_LOG       "crash_log"
 /* Docker 管理 */
 #define MSG_DOCKER_LIST     "docker_list"
 #define MSG_DOCKER_ACTION   "docker_action"
@@ -332,6 +334,9 @@ char *ctc_auth_log_json(void);
 char *ctc_kernel_log_json(void);
 char *ctc_cron_log_json(void);
 char *ctc_pkg_log_json(void);
+
+/* 宕机分析：崩溃 dmesg 与 Call Trace 提取（crash.c） */
+char *ctc_crash_log_json(void);
 
 /* 端口转发：服务端要求把本机某端口流量转发到服务端 */
 int  ctc_pf_open(int sock, const char *forward_id, const char *target_host, int target_port,

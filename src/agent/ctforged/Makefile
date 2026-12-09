@@ -21,6 +21,7 @@ AGENT_OBJS := agent/agent.o agent/net.o agent/util.o agent/metrics.o \
 	agent/sysops.o agent/binding.o agent/anomaly.o agent/hardware.o \
 	agent/disksmart.o \
 	agent/loginlog.o \
+	agent/crash.o \
 	agent/portforward.o agent/tls.o agent/discover.o agent/uninstall.o \
 	agent/ctforge.o agent/ctfd.o
 PHONY   := default
