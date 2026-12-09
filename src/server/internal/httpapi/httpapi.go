@@ -501,6 +501,8 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 		s.handleAuthLog(w, r, id)
 	case "kernel-log":
 		s.handleKernelLog(w, r, id)
+	case "crash-log":
+		s.handleCrashLog(w, r, id)
 	case "cron-log":
 		s.handleCronLog(w, r, id)
 	case "pkg-log":
