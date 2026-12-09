@@ -128,3 +128,51 @@ func TestConcurrentRecordListClose(t *testing.T) {
 		t.Fatalf("并发后计数 online=%v offline=%v, want 800/800", st["online_count"], st["offline_count"])
 	}
 }
+
+// TestNewManagerBacksUpCorruptFile 历史文件损坏必须先抢救再降级：main 对
+// NewManager 失败是 log.Fatalf——一份坏遥测文件不该拦住整个服务启动。
+// 抢救副本留最近一代供人工恢复；降级后的首次落盘不得殃及副本。
+func TestNewManagerBacksUpCorruptFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.json")
+	garbage := []byte("{not json")
+	if err := os.WriteFile(path, garbage, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(path)
+	if err != nil {
+		t.Fatalf("损坏的历史文件应降级为空历史继续运行（main 对该失败是 Fatal），实际 err=%v", err) // RED on HEAD
+	}
+	bak, err := os.ReadFile(path + ".corrupt")
+	if err != nil {
+		t.Fatalf("损坏文件应被备份为 .corrupt 供人工抢救: %v", err) // RED on HEAD
+	}
+	if string(bak) != string(garbage) {
+		t.Fatalf("备份内容应与原文件逐字节一致，实际 %q", bak)
+	}
+
+	// 降级后服务可继续：新事件正常落盘，原路径写新快照，副本原样
+	m.Record(&Event{AgentID: "a1", Kind: "online"})
+	if err := m.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if bak2, err := os.ReadFile(path + ".corrupt"); err != nil || string(bak2) != string(garbage) {
+		t.Fatalf("降级后的落盘不得破坏抢救副本: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(data) {
+		t.Fatalf("原路径应为降级后的新快照（合法 JSON），实际 %q", data)
+	}
+
+	// 读错误（此处路径是目录）不算损坏：不上备份、原样上抛——文件可能
+	// 是好的，降级反而会掩盖真实故障
+	dirPath := filepath.Join(t.TempDir(), "history.json")
+	if err := os.Mkdir(dirPath, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewManager(dirPath); err == nil {
+		t.Fatal("读错误应原样上抛，不走降级")
+	}
+}
