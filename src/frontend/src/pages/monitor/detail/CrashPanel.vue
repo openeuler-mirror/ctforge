@@ -1,8 +1,8 @@
 <template>
   <t-loading :loading="loading">
     <div class="crash">
-      <!-- 采集概览：内核版本 / 采集时间 / 缓存回放提示 + 重新采集 -->
-      <t-card :bordered="false">
+      <!-- 采集概览：状态统计条 + 采集 / 匹配 / 导出入口 -->
+      <t-card :bordered="false" class="head-card">
         <template #title>
           <t-space :size="8" align="center">
             <t-icon name="crash" />
@@ -11,55 +11,99 @@
           </t-space>
         </template>
         <template #actions>
-          <t-space :size="8">
+          <t-space :size="8" wrap>
+            <t-button theme="default" variant="outline" :disabled="!entries.length" @click="exportAll">
+              <template #icon><t-icon name="download" /></template>
+              导出日志
+            </t-button>
             <t-button theme="default" :loading="matching" :disabled="!entries.length" @click="runMatch">匹配知识库</t-button>
             <t-button theme="primary" :loading="loading" @click="fetchLog(true)">重新采集</t-button>
           </t-space>
         </template>
-        <div v-if="res" class="summary">
-          <span class="sum-item">内核：<span class="mono">{{ res.kernel || '-' }}</span></span>
-          <span class="sum-item">采集时间：<span class="mono">{{ formatMs(res.collected_at) }}</span></span>
-          <span class="sum-item">崩溃现场：<span class="strong">{{ res.total }}</span> 处</span>
-          <span v-if="matchRep" class="sum-item">知识库命中：<span class="strong">{{ matchRep.matched }}</span> 处</span>
+        <div v-if="res" class="stat-grid">
+          <div class="stat-cell">
+            <div class="stat-head">
+              <t-icon name="code" size="16px" class="stat-icon" />
+              <span class="stat-title">内核版本</span>
+            </div>
+            <div class="stat-value mono">{{ res.kernel || '-' }}</div>
+          </div>
+          <div class="stat-cell">
+            <div class="stat-head">
+              <t-icon name="time" size="16px" class="stat-icon" />
+              <span class="stat-title">采集时间</span>
+            </div>
+            <div class="stat-value mono">{{ formatMs(res.collected_at) }}</div>
+          </div>
+          <div class="stat-cell">
+            <div class="stat-head">
+              <t-icon name="crash" size="16px" class="stat-icon" />
+              <span class="stat-title">崩溃现场</span>
+            </div>
+            <div class="stat-value">{{ res.total }}<span class="stat-unit">处</span></div>
+          </div>
+          <div class="stat-cell">
+            <div class="stat-head">
+              <t-icon name="verified" size="16px" class="stat-icon" />
+              <span class="stat-title">知识库命中</span>
+            </div>
+            <div class="stat-value">{{ matchRep ? matchRep.matched : '-' }}<span v-if="matchRep" class="stat-unit">处</span></div>
+          </div>
         </div>
-        <t-alert v-else-if="fetchErr" theme="error" :close="false">
-          {{ fetchErr }}
-        </t-alert>
+        <t-alert v-else-if="fetchErr" theme="error" :close="false">{{ fetchErr }}</t-alert>
         <t-alert v-else-if="!loading" theme="info" :close="false">
           点击「重新采集」从目标主机提取崩溃现场（kdump 转储 / 上一次启动 / 当前启动三源）。
         </t-alert>
       </t-card>
 
       <!-- 现场列表：每处崩溃一张满宽卡 -->
-      <t-card v-for="(e, i) in entries" :key="i" :bordered="false">
+      <t-card v-for="(e, i) in entries" :key="i" :bordered="false" class="site-card">
         <template #title>
           <t-space :size="8" align="center">
+            <span class="site-idx">现场 {{ i + 1 }}</span>
             <t-tag :theme="sourceTheme(e.source)" variant="light" size="small">{{ sourceLabel(e.source) }}</t-tag>
-            <span class="mono">{{ formatTime(e.crash_time) }}</span>
+            <span class="mono site-time">{{ formatTime(e.crash_time) }}</span>
           </t-space>
         </template>
-        <div v-if="e.panic" class="panic-line mono">{{ e.panic }}</div>
-        <div v-else class="empty-hint">未提取到 panic 原因行</div>
-        <div v-if="e.path" class="path-line mono">崩溃文件：{{ e.path }}</div>
+        <template #actions>
+          <t-tooltip content="导出本现场文本报告">
+            <t-button theme="default" variant="text" shape="square" @click="exportSite(i)">
+              <template #icon><t-icon name="download" /></template>
+            </t-button>
+          </t-tooltip>
+        </template>
 
-        <!-- Call Trace 帧序列（终端风格，可折叠——长堆栈默认展开但可收起） -->
-        <div v-if="e.frames && e.frames.length" class="trace-block">
-          <div class="block-title" @click="toggleFrames(i)">
-            Call Trace（{{ e.frames.length }} 帧）
-            <t-icon :name="openFrames[i] ? 'chevron-up' : 'chevron-down'" />
+        <!-- 崩溃原因：醒目错误条 -->
+        <div v-if="e.panic" class="panic-banner">
+          <t-icon name="error-circle" size="16px" class="panic-icon" />
+          <span class="mono">{{ e.panic }}</span>
+        </div>
+        <div v-else class="empty-hint">未提取到 panic 原因行</div>
+        <div v-if="e.path" class="path-line mono">转储文件：{{ e.path }}</div>
+        <div v-if="e.tainted" class="taint-line mono">
+          <t-icon name="info-circle" size="14px" />
+          <span>内核污染：{{ e.tainted }}</span>
+        </div>
+
+        <!-- Call Trace 帧序列（终端风格，可折叠——核心证据默认展开） -->
+        <div v-if="e.frames && e.frames.length" class="section">
+          <div class="section-head" @click="toggleFrames(i)">
+            <t-icon :name="openFrames[i] ? 'chevron-up' : 'chevron-down'" size="14px" />
+            <span>Call Trace</span>
+            <span class="section-count">{{ e.frames.length }} 帧</span>
           </div>
-          <div v-show="openFrames[i]" class="frames mono">
+          <div v-show="openFrames[i]" class="terminal frames">
             <div v-for="(f, j) in e.frames" :key="j" class="frame-row">
               <span class="frame-idx">#{{ j }}</span>
               <span class="frame-func">{{ f.func }}</span>
               <span class="frame-raw">{{ f.raw.slice(f.func.length) }}</span>
-              <t-tag v-if="f.module" theme="primary" variant="outline" size="small">{{ f.module }}</t-tag>
+              <span v-if="f.module" class="frame-mod">{{ f.module }}</span>
             </div>
           </div>
         </div>
         <div v-else-if="e.frames === null" class="empty-hint">Call Trace 需升级 Agent 后可见</div>
 
-        <!-- 伴生事件 + 污染标志 -->
+        <!-- 伴生事件 -->
         <div v-if="e.events && e.events.length" class="events">
           <t-tag
             v-for="(ev, j) in e.events"
@@ -72,22 +116,22 @@
             {{ eventLabel(ev.kind) }}：{{ ev.line }}
           </t-tag>
         </div>
-        <div v-if="e.tainted" class="taint-line mono">内核污染：{{ e.tainted }}</div>
 
-        <!-- 原文尾巴（终端风格，可折叠） -->
-        <div v-if="e.raw_tail" class="trace-block">
-          <div class="block-title" @click="toggleTail(i)">
-            原文尾巴（{{ e.raw_tail.split('\n').length }} 行）
-            <t-icon :name="openTails[i] ? 'chevron-up' : 'chevron-down'" />
+        <!-- 日志原文（终端风格，可折叠） -->
+        <div v-if="e.raw_tail" class="section">
+          <div class="section-head" @click="toggleTail(i)">
+            <t-icon :name="openTails[i] ? 'chevron-up' : 'chevron-down'" size="14px" />
+            <span>日志原文</span>
+            <span class="section-count">{{ e.raw_tail.split('\n').length }} 行</span>
           </div>
-          <pre v-show="openTails[i]" class="raw-tail mono">{{ e.raw_tail }}</pre>
+          <pre v-show="openTails[i]" class="terminal raw-tail">{{ e.raw_tail }}</pre>
         </div>
 
         <!-- 知识库命中 -->
-        <div v-if="matchRep && matchRep.reports[i]" class="match-block">
-          <div class="block-title-static">
-            知识库匹配
-            <t-link theme="primary" hover="color" size="small" style="margin-left: 8px" @click="gotoKB">管理知识库</t-link>
+        <div v-if="matchRep && matchRep.reports[i]" class="section">
+          <div class="section-head is-static">
+            <span>知识库匹配</span>
+            <t-link theme="primary" hover="color" size="small" @click="gotoKB">管理知识库</t-link>
           </div>
           <div v-if="matchRep.reports[i].hits.length" class="hits">
             <div v-for="(h, j) in matchRep.reports[i].hits" :key="j" class="hit">
@@ -136,7 +180,7 @@
         <template v-else>
           <div v-if="analysis" class="ai-brief">
             <p class="ai-summary">{{ analysis.summary }}</p>
-            <t-space :size="6" wrap style="margin-top: 8px">
+            <t-space :size="6" wrap>
               <t-tag v-for="(iss, j) in analysis.issues.slice(0, 4)" :key="j" :theme="sevTheme(iss.level)" variant="light" size="small">
                 {{ iss.title }}
               </t-tag>
@@ -198,6 +242,8 @@ import {
  * 主机详情「宕机分析」：agent 三源采集（kdump vmcore / journalctl 上次启动 /
  * 当前启动）提取 panic 原因与 Call Trace；知识库匹配与大模型分析在后续
  * 卡片区落位。采集链路昂贵（journalctl 双查询），不做自动轮询、只显式采集。
+ * 日志原文与 Call Trace 以深色终端块呈现（与命令执行面板同基准），并支持
+ * 整包 / 单现场两级文本导出。
  */
 const props = defineProps<{ agentId: string }>();
 
@@ -373,6 +419,87 @@ async function fetchLog(force = false) {
   }
 }
 
+/* ---------- 日志导出（纯前端 Blob 下载，无需服务端配合） ---------- */
+
+/** 触发浏览器下载一个 UTF-8 文本文件 */
+function downloadText(name: string, text: string) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+const stampNow = () => dayjs().format('YYYYMMDD-HHmmss');
+
+/** 单个崩溃现场的完整文本报告（含该现场的匹配结论） */
+function siteText(e: CrashLogEntry, i: number, total: number): string {
+  const L: string[] = [];
+  L.push(`[现场 ${i + 1}/${total}] 来源：${sourceLabel(e.source)}${e.path ? `（${e.path}）` : ''}`);
+  L.push(`崩溃时间：${formatTime(e.crash_time)}`);
+  if (e.tainted) L.push(`内核污染：${e.tainted}`);
+  L.push('');
+  L.push('[崩溃原因]');
+  L.push(e.panic || '（未提取到 panic 原因行）');
+  L.push('');
+  if (e.frames === null) {
+    L.push('[Call Trace] 需升级 Agent 后可见');
+  } else if (e.frames.length) {
+    L.push(`[Call Trace，共 ${e.frames.length} 帧]`);
+    e.frames.forEach((f, j) => L.push(`  #${j} ${f.raw}${f.module ? ` [${f.module}]` : ''}`));
+  }
+  if (e.events?.length) {
+    L.push('');
+    L.push('[伴生事件]');
+    e.events.forEach((ev) => L.push(`- ${eventLabel(ev.kind)}：${ev.line}`));
+  }
+  const rep = matchRep.value?.reports[i];
+  if (rep?.hits.length) {
+    L.push('');
+    L.push('[知识库匹配]');
+    rep.hits.forEach((h) => {
+      L.push(`- ${h.name}（置信度 ${(h.confidence * 100).toFixed(0)}%，${sevLabel(h.severity)}）`);
+      L.push(`  判定依据：${h.reason}`);
+      if (h.advice) L.push(`  处置建议：${h.advice}`);
+    });
+  }
+  if (e.raw_tail) {
+    L.push('');
+    L.push('[日志原文]');
+    L.push(e.raw_tail);
+  }
+  return L.join('\n');
+}
+
+/** 导出单个现场：每处崩溃一份文本报告 */
+function exportSite(i: number) {
+  const e = entries.value[i];
+  if (!e) return;
+  downloadText(`crash-${props.agentId.slice(0, 8)}-site${i + 1}-${stampNow()}.log`, siteText(e, i, entries.value.length));
+}
+
+/** 导出全部：采集头信息 + 全部现场合并为一份文本报告 */
+function exportAll() {
+  if (!res.value || !entries.value.length) return;
+  const L: string[] = [];
+  L.push('CTForge 宕机日志导出');
+  L.push(`主机 Agent ID：${props.agentId}`);
+  if (res.value.kernel) L.push(`内核版本：${res.value.kernel}`);
+  L.push(`采集时间：${formatMs(res.value.collected_at)}`);
+  L.push(`导出时间：${dayjs().format('YYYY-MM-DD HH:mm:ss')}`);
+  L.push(`崩溃现场数：${res.value.total}`);
+  if (res.value.stale) L.push('数据来源：缓存回放（主机离线时采集）');
+  L.push('');
+  entries.value.forEach((e, i) => {
+    L.push('='.repeat(64));
+    L.push(siteText(e, i, entries.value.length));
+    L.push('');
+  });
+  downloadText(`crash-${props.agentId.slice(0, 8)}-${stampNow()}.log`, L.join('\n'));
+}
+
 watch(
   () => props.agentId,
   () => {
@@ -397,29 +524,85 @@ onMounted(() => {
 .crash > :last-child {
   margin-bottom: 0;
 }
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  align-items: center;
+
+/* ---- 采集概览：统计条（对齐总览页资源状态卡的栅格基准） ---- */
+.head-card :deep(.t-card__body) {
+  padding: 20px 24px;
 }
-.sum-item {
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.stat-cell {
+  min-width: 0;
+  padding: 2px 20px;
+}
+.stat-cell:first-child {
+  padding-left: 0;
+}
+.stat-cell:last-child {
+  padding-right: 0;
+}
+.stat-cell + .stat-cell {
+  border-left: 1px solid var(--td-component-stroke);
+}
+.stat-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.stat-icon {
+  color: var(--td-text-color-placeholder);
+}
+.stat-title {
   font-size: 13px;
+  font-weight: 600;
   color: var(--td-text-color-secondary);
 }
-.strong {
+.stat-value {
+  font-size: 16px;
   font-weight: 600;
   color: var(--td-text-color-primary);
   font-variant-numeric: tabular-nums;
-}
-.mono {
-  font-family: 'SF Mono', Consolas, monospace;
-  font-size: 12px;
-}
-.panic-line {
-  font-size: 13px;
-  color: var(--td-error-color);
   word-break: break-all;
+}
+.stat-value.mono {
+  font-size: 13px;
+}
+.stat-unit {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--td-text-color-placeholder);
+}
+
+/* ---- 现场卡 ---- */
+.site-idx {
+  font-size: 15px;
+  font-weight: 600;
+}
+.site-time {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.panic-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: var(--td-error-color-1);
+  border-left: 3px solid var(--td-error-color);
+  border-radius: 4px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+  word-break: break-all;
+}
+.panic-icon {
+  color: var(--td-error-color);
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 .path-line {
   margin-top: 8px;
@@ -427,22 +610,56 @@ onMounted(() => {
   color: var(--td-text-color-secondary);
   word-break: break-all;
 }
-.trace-block {
-  margin-top: 12px;
-}
-.block-title {
+.taint-line {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
+  color: var(--td-warning-color);
+  word-break: break-all;
+}
+.taint-line :deep(.t-icon) {
+  flex-shrink: 0;
+}
+
+/* ---- 段落小节（Call Trace / 日志原文 / 知识库匹配共用） ---- */
+.section {
+  margin-top: 14px;
+}
+.section-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--td-text-color-secondary);
   margin-bottom: 6px;
   cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  user-select: none;
+}
+.section-head :deep(.t-icon) {
+  color: var(--td-text-color-placeholder);
+}
+.section-head.is-static {
+  cursor: default;
+}
+.section-count {
+  font-weight: 400;
+  color: var(--td-text-color-placeholder);
+}
+
+/* ---- 终端块：与命令执行面板同基准（固定深底浅字，亮暗主题都可读） ---- */
+.terminal {
+  background: #1e1e1e;
+  color: #d4d4d4;
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.7;
+  overflow: auto;
 }
 .frames {
-  background: var(--td-bg-color-component, #1e1e1e);
-  border-radius: var(--td-radius-medium, 6px);
-  padding: 10px 12px;
   overflow-x: auto;
 }
 .frame-row {
@@ -450,12 +667,12 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   white-space: nowrap;
-  line-height: 1.8;
-  color: #d4d4d4;
+  font-family: 'SF Mono', Consolas, monospace;
 }
 .frame-idx {
   color: #858585;
   min-width: 34px;
+  flex-shrink: 0;
 }
 .frame-func {
   color: #d7ba7d;
@@ -463,8 +680,25 @@ onMounted(() => {
 .frame-raw {
   color: #9cdcfe;
 }
+.frame-mod {
+  color: #d19a66;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+  padding: 0 6px;
+  flex-shrink: 0;
+}
+.raw-tail {
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 360px;
+  overflow-y: auto;
+  margin: 0;
+  font-family: 'SF Mono', Consolas, monospace;
+}
+
+/* ---- 伴生事件 ---- */
 .events {
-  margin-top: 12px;
+  margin-top: 14px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -473,30 +707,8 @@ onMounted(() => {
   max-width: 100%;
   white-space: normal;
 }
-.taint-line {
-  margin-top: 10px;
-  font-size: 12px;
-  color: var(--td-warning-color);
-}
-.raw-tail {
-  background: var(--td-bg-color-component, #1e1e1e);
-  color: #d4d4d4;
-  border-radius: var(--td-radius-medium, 6px);
-  padding: 10px 12px;
-  white-space: pre-wrap;
-  word-break: break-all;
-  max-height: 360px;
-  overflow-y: auto;
-  margin: 0;
-}
-.match-block {
-  margin-top: 12px;
-}
-.block-title-static {
-  font-size: 12px;
-  color: var(--td-text-color-secondary);
-  margin-bottom: 6px;
-}
+
+/* ---- 知识库命中 ---- */
 .hits {
   display: flex;
   flex-direction: column;
@@ -504,7 +716,7 @@ onMounted(() => {
 }
 .hit {
   border: 1px solid var(--td-component-border, #e7e7e7);
-  border-radius: var(--td-radius-medium, 6px);
+  border-radius: 6px;
   padding: 10px 12px;
 }
 .hit-head {
@@ -538,12 +750,20 @@ onMounted(() => {
   border-radius: 4px;
   padding: 6px 8px;
 }
+
+/* ---- AI 研判 ---- */
+.ai-brief {
+  border-left: 3px solid var(--td-brand-color);
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: 4px;
+  padding: 12px 14px;
+}
 .ai-brief .ai-summary,
 .ai-report .ai-summary {
   font-size: 13px;
   line-height: 1.7;
   color: var(--td-text-color-primary);
-  margin: 0 0 4px;
+  margin: 0 0 8px;
 }
 .ai-report h4 {
   margin: 14px 0 8px;
@@ -576,10 +796,39 @@ onMounted(() => {
   color: var(--td-text-color-placeholder);
 }
 
-/* 手机端：帧行不再强制单行（横向滑动改为折行），弹窗收进视口 */
+.mono {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 12px;
+}
+.empty-hint {
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+/* ---- 手机端：统计条两列；帧行折行；弹窗收进视口 ---- */
 @media (max-width: 639px) {
-  .summary {
-    gap: 6px 16px;
+  .head-card :deep(.t-card__title-wrapper) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .stat-cell {
+    padding: 0 12px;
+  }
+  .stat-cell:nth-child(odd) {
+    padding-left: 0;
+    border-left: none;
+  }
+  .stat-cell:nth-child(even) {
+    padding-right: 0;
+  }
+  .stat-cell:nth-child(n + 3) {
+    border-top: 1px solid var(--td-component-stroke);
+    padding-top: 14px;
   }
   .frames {
     overflow-x: visible;
@@ -593,6 +842,9 @@ onMounted(() => {
   .frame-raw {
     word-break: break-all;
   }
+  .raw-tail {
+    padding: 8px 10px;
+  }
   .hit-head {
     flex-wrap: wrap;
   }
@@ -605,9 +857,5 @@ onMounted(() => {
   .ai-report .issue-detail {
     margin-left: 0;
   }
-}
-.empty-hint {
-  font-size: 12px;
-  color: var(--td-text-color-placeholder);
 }
 </style>
