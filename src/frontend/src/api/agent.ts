@@ -550,6 +550,36 @@ export interface CrashAIResult {
 export const analyzeCrash = (id: string, timeoutMs = 300000) =>
   http.post<never, CrashAIResult>(`/agents/${id}/crash-analyze`, undefined, { timeout: timeoutMs });
 
+// ---------- 宕机知识库 ----------
+export interface CrashPattern {
+  id: string;
+  name: string;
+  enabled: boolean;
+  severity: 'info' | 'warning' | 'critical' | string;
+  keywords?: string[];
+  funcs?: string[];
+  advice?: string;
+  builtin?: boolean; // 内置条目：可停用，不可删除/改写
+}
+
+export type CrashPatternInput = Partial<Omit<CrashPattern, 'id' | 'builtin' | 'enabled'>>;
+
+export const getCrashPatterns = () => http.get<never, CrashPattern[]>('/crash/patterns');
+
+export const createCrashPattern = (p: CrashPatternInput) =>
+  http.post<never, CrashPattern>('/crash/patterns', p);
+
+export const updateCrashPattern = (id: string, p: CrashPatternInput) =>
+  http.put<never, { id: string }>(`/crash/patterns/${id}`, p);
+
+export const deleteCrashPattern = (id: string) =>
+  http.delete<never, { id: string }>(`/crash/patterns/${id}`);
+
+export const toggleCrashPattern = (id: string, enabled: boolean) =>
+  http.post<never, { id: string; enabled: boolean }>(`/crash/patterns/${id}/${enabled ? 'enable' : 'disable'}`);
+
+export const resetCrashPatterns = () => http.post<never, CrashPattern[]>('/crash/patterns/reset');
+
 // ---------- 网络监控 ----------
 export interface NetIface {
   name: string;
