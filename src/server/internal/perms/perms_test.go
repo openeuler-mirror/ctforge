@@ -1,6 +1,8 @@
 package perms
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -155,5 +157,52 @@ func TestCatalogEgressIsolatedCopy(t *testing.T) {
 	orgs[0].Members[0] = "hacked"
 	if o2 := m.GetOrg("org1"); o2.Members[0] != "u1" {
 		t.Fatalf("ListOrgs/GetOrg 返回值与内部部门共享 Members（被穿透）")
+	}
+}
+
+// TestNewManagerBacksUpCorruptFile 权限库损坏必须先抢救再降级：main 对
+// NewManager 失败是 log.Fatalf——权限库坏一个字节不该拦住整个服务启动。
+// 抢救副本留最近一代供人工恢复；降级后的首次写入不得殃及副本。
+func TestNewManagerBacksUpCorruptFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "perms.json")
+	garbage := []byte("{not json")
+	if err := os.WriteFile(path, garbage, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(path)
+	if err != nil {
+		t.Fatalf("损坏的权限库应降级为空权限表继续运行（main 对该失败是 Fatal），实际 err=%v", err) // RED on HEAD
+	}
+	bak, err := os.ReadFile(path + ".corrupt")
+	if err != nil {
+		t.Fatalf("损坏文件应被备份为 .corrupt 供人工抢救: %v", err) // RED on HEAD
+	}
+	if string(bak) != string(garbage) {
+		t.Fatalf("备份内容应与原文件逐字节一致，实际 %q", bak)
+	}
+
+	// 降级后服务可继续：授权正常入库落盘，原路径写新快照，副本原样
+	if err := m.UpsertGrant(&Grant{Username: "alice", Permissions: []string{PermAgentView}}); err != nil {
+		t.Fatalf("降级后的管理器应可正常授权: %v", err)
+	}
+	if bak2, err := os.ReadFile(path + ".corrupt"); err != nil || string(bak2) != string(garbage) {
+		t.Fatalf("降级后的落盘不得破坏抢救副本: %v", err)
+	}
+	m2, err := NewManager(path)
+	if err != nil {
+		t.Fatalf("降级后落盘的新快照应可重载: %v", err)
+	}
+	if g := m2.GetGrant("alice"); g == nil || len(g.Permissions) != 1 || g.Permissions[0] != PermAgentView {
+		t.Fatalf("重载后应为降级后保存的授权，实际 %+v", g)
+	}
+
+	// 读错误（此处路径是目录）不算损坏：不上备份、原样上抛——文件可能
+	// 是好的，降级反而会掩盖真实故障
+	dirPath := filepath.Join(t.TempDir(), "perms.json")
+	if err := os.Mkdir(dirPath, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewManager(dirPath); err == nil {
+		t.Fatal("读错误应原样上抛，不走降级")
 	}
 }
