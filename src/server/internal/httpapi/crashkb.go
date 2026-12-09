@@ -37,6 +37,20 @@ func decodeCrashPattern(w http.ResponseWriter, r *http.Request) (crash.Pattern, 
 	return p, true
 }
 
+// statusOfCode 把业务码映射回 HTTP 状态（拉取类端点共用）。
+func statusOfCode(code int) int {
+	switch code {
+	case 40001, 40002:
+		return http.StatusBadRequest
+	case 50201:
+		return http.StatusBadGateway
+	case 50401:
+		return http.StatusGatewayTimeout
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
 // GET/POST /api/crash/patterns
 func (s *Server) handleCrashPatterns(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {

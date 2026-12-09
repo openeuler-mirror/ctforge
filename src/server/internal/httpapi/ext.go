@@ -14,6 +14,7 @@ import (
 
 	"ctforge/server/internal/ai"
 	"ctforge/server/internal/auth"
+	"ctforge/server/internal/crash"
 	"ctforge/server/internal/history"
 	"ctforge/server/internal/perms"
 	"ctforge/server/internal/portfwd"
@@ -712,6 +713,44 @@ func (s *Server) handleKernelLog(w http.ResponseWriter, r *http.Request, id stri
 	handleAgentLog(s, w, r, id, proto.MsgKernelLog, &res)
 }
 
+// pullCrashLog 拉取目标主机的宕机采集；在线拉取失败或 agent 离线时降级
+// 回放缓存（Stale=true）。返回 (结果, 0, "") 或 (nil, 业务码, 消息)。
+func (s *Server) pullCrashLog(id string) (*proto.CrashLogResult, int, string) {
+	serveCached := func() (*proto.CrashLogResult, bool) {
+		data, _ := s.st.CachedCrashLog(id)
+		if len(data) == 0 {
+			return nil, false
+		}
+		var cached proto.CrashLogResult
+		if json.Unmarshal(data, &cached) != nil {
+			return nil, false
+		}
+		cached.Stale = true
+		return &cached, true
+	}
+	ac, online := s.agent.Get(id)
+	if !online {
+		if cached, hit := serveCached(); hit {
+			return cached, 0, ""
+		}
+		return nil, 50201, "agent offline"
+	}
+	// journalctl 两级查询各 15s 超时 + vmcore 读取，整体预算放宽到 45s
+	resp, err := ac.Request(proto.MsgCrashLog, "", nil, 45*time.Second)
+	if err != nil {
+		if cached, hit := serveCached(); hit {
+			return cached, 0, ""
+		}
+		return nil, 50401, err.Error()
+	}
+	var res proto.CrashLogResult
+	if err := proto.DecodePayload(resp, &res); err != nil {
+		return nil, 50001, err.Error()
+	}
+	s.st.CacheCrashLog(id, resp.Payload)
+	return &res, 0, ""
+}
+
 // GET /api/agents/{id}/crash-log
 // 宕机采集：kdump vmcore / journalctl 上次启动 / 当前启动三源提取崩溃原因与
 // Call Trace。采集昂贵（journalctl 双查询），成功即缓存于 store；agent 离线或
@@ -724,43 +763,35 @@ func (s *Server) handleCrashLog(w http.ResponseWriter, r *http.Request, id strin
 	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
 		return
 	}
-	serveCached := func() bool {
-		data, _ := s.st.CachedCrashLog(id)
-		if len(data) == 0 {
-			return false
-		}
-		var cached proto.CrashLogResult
-		if json.Unmarshal(data, &cached) != nil {
-			return false
-		}
-		cached.Stale = true
-		ok(w, cached)
-		return true
-	}
-	ac, online := s.agent.Get(id)
-	if !online {
-		if serveCached() {
-			return
-		}
-		fail(w, http.StatusBadGateway, 50201, "agent offline")
+	res, code, msg := s.pullCrashLog(id)
+	if res == nil {
+		fail(w, statusOfCode(code), code, msg)
 		return
 	}
-	// journalctl 两级查询各 15s 超时 + vmcore 读取，整体预算放宽到 45s
-	resp, err := ac.Request(proto.MsgCrashLog, "", nil, 45*time.Second)
-	if err != nil {
-		if serveCached() {
-			return
-		}
-		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
-		return
-	}
-	var res proto.CrashLogResult
-	if err := proto.DecodePayload(resp, &res); err != nil {
-		fail(w, http.StatusInternalServerError, 50001, err.Error())
-		return
-	}
-	s.st.CacheCrashLog(id, resp.Payload)
 	ok(w, res)
+}
+
+// POST /api/agents/{id}/crash-log/match
+// 拉取（或回放缓存）宕机采集，对全库知识执行堆栈匹配，返回逐现场命中报告。
+func (s *Server) handleCrashMatch(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
+		return
+	}
+	res, code, msg := s.pullCrashLog(id)
+	if res == nil {
+		fail(w, statusOfCode(code), code, msg)
+		return
+	}
+	rep := crash.MatchAll(s.crashKB.Patterns(), id, res)
+	if len(rep.Reports) > 0 {
+		s.auth.AddAudit(sessionFrom(r.Context()).Username, "crash_match", id, clientIP(r), true,
+			fmt.Sprintf("sites=%d matched=%d", len(rep.Reports), rep.Matched))
+	}
+	ok(w, rep)
 }
 
 // GET /api/agents/{id}/cron-log
