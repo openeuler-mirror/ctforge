@@ -11,12 +11,16 @@
           </t-space>
         </template>
         <template #actions>
-          <t-button theme="primary" :loading="loading" @click="fetchLog">重新采集</t-button>
+          <t-space :size="8">
+            <t-button theme="default" :loading="matching" :disabled="!entries.length" @click="runMatch">匹配知识库</t-button>
+            <t-button theme="primary" :loading="loading" @click="fetchLog">重新采集</t-button>
+          </t-space>
         </template>
         <div v-if="res" class="summary">
           <span class="sum-item">内核：<span class="mono">{{ res.kernel || '-' }}</span></span>
           <span class="sum-item">采集时间：<span class="mono">{{ formatMs(res.collected_at) }}</span></span>
           <span class="sum-item">崩溃现场：<span class="strong">{{ res.total }}</span> 处</span>
+          <span v-if="matchRep" class="sum-item">知识库命中：<span class="strong">{{ matchRep.matched }}</span> 处</span>
         </div>
         <t-alert v-else-if="!loading" theme="info" :close="false">
           点击「重新采集」从目标主机提取崩溃现场（kdump 转储 / 上一次启动 / 当前启动三源）。
@@ -72,6 +76,23 @@
           </div>
           <pre v-show="openTails[i]" class="raw-tail mono">{{ e.raw_tail }}</pre>
         </div>
+
+        <!-- 知识库命中 -->
+        <div v-if="matchRep && matchRep.reports[i]" class="match-block">
+          <div class="block-title-static">知识库匹配</div>
+          <div v-if="matchRep.reports[i].hits.length" class="hits">
+            <div v-for="(h, j) in matchRep.reports[i].hits" :key="j" class="hit">
+              <div class="hit-head">
+                <t-tag :theme="sevTheme(h.severity)" variant="light" size="small">{{ sevLabel(h.severity) }}</t-tag>
+                <span class="hit-name">{{ h.name }}</span>
+                <span class="hit-conf">{{ (h.confidence * 100).toFixed(0) }}%</span>
+              </div>
+              <div class="hit-reason">{{ h.reason }}<template v-if="h.keywords_hit?.length">：{{ h.keywords_hit.join('、') }}</template><template v-if="h.funcs_hit?.length">；堆栈：{{ h.funcs_hit.join('、') }}</template></div>
+              <div v-if="h.advice" class="hit-advice">{{ h.advice }}</div>
+            </div>
+          </div>
+          <div v-else class="empty-hint">未命中任何已知模式（未知崩溃，可交给大模型分析堆栈）</div>
+        </div>
       </t-card>
 
       <t-empty
@@ -87,7 +108,13 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 
-import { getCrashLog, type CrashLogEntry, type CrashLogResult } from '@/api/agent';
+import {
+  getCrashLog,
+  matchCrashLog,
+  type CrashLogEntry,
+  type CrashLogResult,
+  type CrashMatchReport,
+} from '@/api/agent';
 
 /**
  * 主机详情「宕机分析」：agent 三源采集（kdump vmcore / journalctl 上次启动 /
@@ -146,6 +173,40 @@ function eventTheme(kind: string): 'danger' | 'warning' | 'primary' | 'default' 
 /** 原文尾巴折叠态（默认收起，第一现场默认展开） */
 const openTails = ref<Record<number, boolean>>({});
 
+/** 知识库匹配报告（与 entries 按索引对齐） */
+const matching = ref(false);
+const matchRep = ref<CrashMatchReport | null>(null);
+
+async function runMatch() {
+  if (!props.agentId) return;
+  const aid = props.agentId;
+  matching.value = true;
+  try {
+    const rep = await matchCrashLog(aid);
+    if (aid !== props.agentId) return;
+    matchRep.value = rep;
+  } catch {
+    /* 匹配失败保留现有报告，由下一次显式匹配重试 */
+  } finally {
+    if (aid === props.agentId) matching.value = false;
+  }
+}
+
+const SEV_LABEL: Record<string, string> = { info: '提示', warning: '警告', critical: '严重' };
+const SEV_THEME: Record<string, 'default' | 'warning' | 'danger'> = {
+  info: 'default',
+  warning: 'warning',
+  critical: 'danger',
+};
+
+function sevLabel(s: string): string {
+  return SEV_LABEL[s] || s;
+}
+
+function sevTheme(s: string): 'default' | 'warning' | 'danger' {
+  return SEV_THEME[s] || 'default';
+}
+
 function toggleTail(i: number) {
   openTails.value = { ...openTails.value, [i]: !openTails.value[i] };
 }
@@ -177,6 +238,7 @@ watch(
   () => props.agentId,
   () => {
     res.value = null;
+    matchRep.value = null;
     fetchLog();
   },
 );
@@ -281,6 +343,55 @@ onMounted(() => fetchLog());
   max-height: 360px;
   overflow-y: auto;
   margin: 0;
+}
+.match-block {
+  margin-top: 12px;
+}
+.block-title-static {
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  margin-bottom: 6px;
+}
+.hits {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hit {
+  border: 1px solid var(--td-component-border, #e7e7e7);
+  border-radius: var(--td-radius-medium, 6px);
+  padding: 10px 12px;
+}
+.hit-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hit-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-text-color-primary);
+}
+.hit-conf {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--td-brand-color);
+  font-variant-numeric: tabular-nums;
+}
+.hit-reason {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  word-break: break-all;
+}
+.hit-advice {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--td-text-color-primary);
+  background: var(--td-bg-color-secondarycontainer, #f3f3f3);
+  border-radius: 4px;
+  padding: 6px 8px;
 }
 .empty-hint {
   font-size: 12px;
