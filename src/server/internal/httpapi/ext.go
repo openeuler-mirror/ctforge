@@ -751,6 +751,28 @@ func (s *Server) pullCrashLog(id string) (*proto.CrashLogResult, int, string) {
 	return &res, 0, ""
 }
 
+// crashCacheTTL 缓存优先窗口：窗口内重复打开面板/匹配/分析直接回放缓存，
+// 不再每次都触发 agent 侧 45s 预算的 journalctl 双查询。
+const crashCacheTTL = 10 * time.Minute
+
+// getCrashLog 采集口径统一入口。默认缓存优先：TTL 内的缓存直接回放
+// （agent 恰好离线时补标 stale），refresh=true 跳过缓存强制在线重采；
+// 缓存缺失、超龄或重采失败时走 pullCrashLog 的降级回看。
+func (s *Server) getCrashLog(id string, refresh bool) (*proto.CrashLogResult, int, string) {
+	if !refresh {
+		if data, at := s.st.CachedCrashLog(id); len(data) > 0 && time.Since(time.UnixMilli(at)) < crashCacheTTL {
+			var res proto.CrashLogResult
+			if json.Unmarshal(data, &res) == nil {
+				if _, online := s.agent.Get(id); !online {
+					res.Stale = true
+				}
+				return &res, 0, ""
+			}
+		}
+	}
+	return s.pullCrashLog(id)
+}
+
 // GET /api/agents/{id}/crash-log
 // 宕机采集：kdump vmcore / journalctl 上次启动 / 当前启动三源提取崩溃原因与
 // Call Trace。采集昂贵（journalctl 双查询），成功即缓存于 store；agent 离线或
@@ -763,7 +785,7 @@ func (s *Server) handleCrashLog(w http.ResponseWriter, r *http.Request, id strin
 	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
 		return
 	}
-	res, code, msg := s.pullCrashLog(id)
+	res, code, msg := s.getCrashLog(id, r.URL.Query().Get("refresh") == "1")
 	if res == nil {
 		fail(w, statusOfCode(code), code, msg)
 		return
@@ -781,7 +803,7 @@ func (s *Server) handleCrashMatch(w http.ResponseWriter, r *http.Request, id str
 	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
 		return
 	}
-	res, code, msg := s.pullCrashLog(id)
+	res, code, msg := s.getCrashLog(id, r.URL.Query().Get("refresh") == "1")
 	if res == nil {
 		fail(w, statusOfCode(code), code, msg)
 		return
@@ -816,7 +838,7 @@ func (s *Server) handleCrashAnalyze(w http.ResponseWriter, r *http.Request, id s
 		fail(w, http.StatusNotFound, 40401, "agent not found")
 		return
 	}
-	res, code, msg := s.pullCrashLog(id)
+	res, code, msg := s.getCrashLog(id, r.URL.Query().Get("refresh") == "1")
 	if res == nil {
 		fail(w, statusOfCode(code), code, msg)
 		return

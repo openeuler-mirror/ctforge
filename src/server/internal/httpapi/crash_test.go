@@ -204,6 +204,34 @@ func TestCrashLogNoCacheOffline(t *testing.T) {
 	}
 }
 
+// TestCrashLogCacheFirst：有缓存时 GET 直接回放缓存（不触发拉取链路），
+// agent 离线回放补标 stale；refresh=1 走拉取链路但离线降级同样回放缓存。
+func TestCrashLogCacheFirst(t *testing.T) {
+	s, admin, _ := newCrashTestServer(t)
+	s.st.CacheCrashLog("cr-host", proto.MustPayload(&proto.CrashLogResult{
+		Kernel:      "5.10.0-cache",
+		CollectedAt: 1700000000000,
+		Entries:     []proto.CrashLogEntry{{Source: "vmcore", Panic: "Kernel panic - not syncing: cache"}},
+	}))
+
+	for _, q := range []string{"", "?refresh=1"} {
+		rec := serveCrash(s, admin, http.MethodGet, "/api/agents/cr-host/crash-log"+q, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("q=%q 应回放缓存 200，实际 %d body=%s", q, rec.Code, rec.Body.String())
+		}
+		var res proto.CrashLogResult
+		if err := json.Unmarshal(mustData(t, rec), &res); err != nil {
+			t.Fatalf("q=%q 解码: %v", q, err)
+		}
+		if res.Kernel != "5.10.0-cache" || len(res.Entries) != 1 {
+			t.Fatalf("q=%q 回放内容不符: %+v", q, res)
+		}
+		if !res.Stale {
+			t.Fatalf("q=%q agent 离线，回放应标 stale", q)
+		}
+	}
+}
+
 func mustData(t *testing.T, rec *httptest.ResponseRecorder) json.RawMessage {
 	t.Helper()
 	var env struct {
