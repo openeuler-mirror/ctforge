@@ -331,6 +331,9 @@ async function fetchLog(force = false) {
     if (aid !== props.agentId) return;
     res.value = r;
     resetTails(r.entries?.length || 0);
+    /* 新一轮采集后旧匹配报告的索引可能与现场错位（命中挂错卡），整体作废；
+     * AI 结论是独立研判卡且自带分析时间，保留展示 */
+    matchRep.value = null;
     fetchErr.value = '';
   } catch (e: any) {
     if (aid !== props.agentId) return;
