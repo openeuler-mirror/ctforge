@@ -2,6 +2,7 @@ package rules
 
 import (
 	"encoding/json"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -190,8 +191,8 @@ func TestMatchCooldownIsPerRule(t *testing.T) {
 	m := newTestManager(t)
 	if err := m.SetCfg(&Config{
 		Channels: []*notify.Channel{
-			{ID: "c2", Name: "offline", Type: "webhook", Enabled: true},
-			{ID: "c1", Name: "all", Type: "webhook", Enabled: true},
+			{ID: "c2", Name: "offline", Type: "webhook", Enabled: true, URL: "http://example.com/offline"},
+			{ID: "c1", Name: "all", Type: "webhook", Enabled: true, URL: "http://example.com/all"},
 		},
 		Rules: []*Rule{
 			{ID: "ra", Name: "offline-60s", Enabled: true, Kinds: []string{"offline"}, MinLevel: "info", Channels: []string{"c2"}, CooldownSec: 60},
@@ -287,5 +288,59 @@ func TestSetCfgRejectsMalformedTimeWindow(t *testing.T) {
 	cfg.Rules[0].TimeWindows = []string{"9:00-22:00", "22:00-06:00"}
 	if err := m.SetCfg(cfg); err != nil {
 		t.Fatalf("合法时段保存失败: %v", err)
+	}
+}
+
+// TestUpsertChannelRejectsUndeliverableConfig 渠道配置必须镜像发送器要求：
+// UpsertChannel 此前零校验入库，httpapi 的 ErrInvalidConfig→400 分支是
+// 死代码——缺 SMTP 主机/收件人、缺 URL、端口越界的渠道保存成功、界面
+// 显示已启用，随后每条匹配告警都在投递时静默失败，运维只能靠
+// 「通知怎么一直没来」倒推。坏配置必须在保存入口拒绝且不入库。
+func TestUpsertChannelRejectsUndeliverableConfig(t *testing.T) {
+	m := newTestManager(t)
+	bad := []*notify.Channel{
+		{ID: "b1", Type: "sms", Enabled: true},                                    // 未知类型
+		{ID: "b2", Type: "webhook", Enabled: true},                                // 缺 URL
+		{ID: "b3", Type: "webhook", URL: "ftp://example.com/hook", Enabled: true}, // 非 http(s)
+		{ID: "b4", Type: "webhook", URL: "http://example.com/hook", Format: "telegram", Enabled: true},
+		{ID: "b5", Type: "email", Enabled: true},                               // 缺 SMTP 主机
+		{ID: "b6", Type: "email", SMTPHost: "smtp.example.com", Enabled: true}, // 缺收件人
+		{ID: "b7", Type: "email", SMTPHost: "smtp.example.com", To: []string{"ops@example.com"}, SMTPPort: 70000, Enabled: true},
+	}
+	for _, c := range bad {
+		if err := m.UpsertChannel(c); !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("渠道 %q 应按无效配置拒绝（ErrInvalidConfig→400），实际 err=%v", c.ID, err) // RED on HEAD: nil
+		}
+	}
+	if got := m.Get(); len(got.Channels) != 1 {
+		t.Fatalf("被拒绝的渠道不得入库: %+v", got.Channels)
+	}
+	// 合法渠道照常入库；端口 0 与发送器同一约定（默认 587）
+	for _, c := range []*notify.Channel{
+		{ID: "g1", Type: "webhook", URL: "https://example.com/hook", Enabled: true},
+		{ID: "g2", Type: "email", SMTPHost: "smtp.example.com", To: []string{"ops@example.com"}, Enabled: true},
+		{ID: "g3", Type: "email", SMTPHost: "smtp.example.com", SMTPPort: 0, To: []string{"ops@example.com"}, Enabled: true},
+	} {
+		if err := m.UpsertChannel(c); err != nil {
+			t.Fatalf("合法渠道 %q 保存失败: %v", c.ID, err)
+		}
+	}
+}
+
+// TestSetCfgRejectsUndeliverableConfig 全量配置 PUT 是渠道的第二个入口，
+// 同样必须校验——只堵 UpsertChannel 的话，配置界面整表保存仍能把
+// 坏渠道写进存储。
+func TestSetCfgRejectsUndeliverableConfig(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/rules.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	cfg := testConfig()
+	cfg.Channels = append(cfg.Channels, &notify.Channel{ID: "bad", Type: "webhook", Enabled: true}) // 缺 URL
+	if err := m.SetCfg(cfg); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("坏渠道应被 SetCfg 拒绝，实际 err=%v", err) // RED on HEAD: nil
+	}
+	if got := m.Get(); len(got.Channels) != 0 {
+		t.Fatalf("被拒绝的配置不得入库: %+v", got.Channels)
 	}
 }
