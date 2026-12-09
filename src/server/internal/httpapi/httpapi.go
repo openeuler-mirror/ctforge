@@ -510,6 +510,10 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 	case "kernel-log":
 		s.handleKernelLog(w, r, id)
 	case "crash-log":
+		if len(parts) > 2 && parts[2] == "match" {
+			s.handleCrashMatch(w, r, id)
+			return
+		}
 		s.handleCrashLog(w, r, id)
 	case "cron-log":
 		s.handleCronLog(w, r, id)
