@@ -429,7 +429,9 @@ function downloadText(name: string, text: string) {
   a.href = url;
   a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  /* blob 读取是异步的：立刻 revoke 会在浏览器读完前掐断下载（内容变空），
+   * 留一个宽裕的延迟再释放 */
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 const stampNow = () => dayjs().format('YYYYMMDD-HHmmss');
