@@ -794,6 +794,82 @@ func (s *Server) handleCrashMatch(w http.ResponseWriter, r *http.Request, id str
 	ok(w, rep)
 }
 
+// POST /api/agents/{id}/crash-analyze
+// 大模型宕机分析：拉取崩溃现场 → 知识库匹配 → 组装 prompt → AI 网关。
+// 返回 {analysis, match}：AI 结论与知识库命中报告一并带回。
+func (s *Server) handleCrashAnalyze(w http.ResponseWriter, r *http.Request, id string) {
+	sess := sessionFrom(r.Context())
+	if sess == nil || !s.hasPerm(sess.Username, perms.PermAI, id) {
+		fail(w, http.StatusForbidden, 40300, "无 AI 分析权限")
+		return
+	}
+	if r.Method != http.MethodPost {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.ai == nil || !s.ai.Enabled() {
+		fail(w, http.StatusBadRequest, 40010, "AI 分析未启用，请先在系统设置中配置 API Key")
+		return
+	}
+	a, found := s.st.GetAgent(id)
+	if !found {
+		fail(w, http.StatusNotFound, 40401, "agent not found")
+		return
+	}
+	res, code, msg := s.pullCrashLog(id)
+	if res == nil {
+		fail(w, statusOfCode(code), code, msg)
+		return
+	}
+	if len(res.Entries) == 0 {
+		fail(w, http.StatusBadRequest, 40011, "未采集到崩溃现场（目标主机可能没有宕机记录）")
+		return
+	}
+	rep := crash.MatchAll(s.crashKB.Patterns(), id, res)
+
+	// 组装 AI 输入：每个现场收敛建堆栈 + 伴生事件 + 原文尾巴 + 命中摘要
+	data := ai.CrashData{Host: a.Hostname, Kernel: res.Kernel, Stale: res.Stale}
+	if rep.Matched == 0 {
+		data.Note = "宕机知识库未命中：请重点解读 Call Trace，判断是否为新崩溃模式"
+	}
+	for i := range rep.Reports {
+		er := &rep.Reports[i]
+		if er.Entry == nil {
+			continue
+		}
+		brief := ai.CrashSiteBrief{
+			Source:    er.Source,
+			CrashTime: ai.FmtTime(er.CrashTime * 1000),
+			Panic:     er.Panic,
+			Tainted:   er.Entry.Tainted,
+			RawTail:   ai.TrimDetail(er.Entry.RawTail, 6000),
+		}
+		for _, f := range er.Entry.Frames {
+			line := f.Raw
+			if f.Module != "" {
+				line += " [" + f.Module + "]"
+			}
+			brief.Frames = append(brief.Frames, line)
+		}
+		for _, ev := range er.Entry.Events {
+			brief.Events = append(brief.Events, ev.Kind+": "+ev.Line)
+		}
+		for _, h := range er.Hits {
+			brief.Hits = append(brief.Hits, ai.CrashHitBrief{Pattern: h.Name, Confidence: h.Confidence, Reason: h.Reason})
+		}
+		data.Sites = append(data.Sites, brief)
+	}
+
+	analysis, err := s.ai.AnalyzeAs(ai.CrashSysPrompt(), ai.BuildCrashPrompt(data))
+	if err != nil {
+		fail(w, http.StatusBadGateway, 50212, err.Error())
+		return
+	}
+	s.auth.AddAudit(sess.Username, "crash_analyze", id, clientIP(r), true,
+		fmt.Sprintf("sites=%d matched=%d", len(rep.Reports), rep.Matched))
+	ok(w, map[string]any{"analysis": analysis, "match": rep})
+}
+
 // GET /api/agents/{id}/cron-log
 // 定时任务：cron 执行记录（用户+命令）。
 func (s *Server) handleCronLog(w http.ResponseWriter, r *http.Request, id string) {
