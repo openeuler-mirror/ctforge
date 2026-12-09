@@ -6,7 +6,7 @@
         <t-space :size="8" align="center">
           <t-icon name="crash" />
           <span>宕机知识库</span>
-          <t-tag variant="outline" size="small">{{ enabledCount }}/{{ patterns.length }} 生效</t-tag>
+          <t-tag variant="outline" size="small">{{ shown.length }}/{{ patterns.length }} 条 · {{ enabledCount }} 生效</t-tag>
         </t-space>
       </template>
       <template #actions>
@@ -17,7 +17,30 @@
           <t-button theme="primary" @click="openEdit()">新增模式</t-button>
         </t-space>
       </template>
-      <t-table :data="patterns" :columns="columns" row-key="id" hover size="small" :loading="loading">
+      <t-form layout="inline" style="margin-bottom: 4px">
+        <t-form-item label="检索">
+          <t-input
+            v-model="filterText"
+            placeholder="名称 / 关键词 / 函数签名"
+            style="width: 220px"
+            clearable
+          />
+        </t-form-item>
+        <t-form-item label="严重度">
+          <t-select v-model="filterSeverity" style="width: 110px" clearable>
+            <t-option value="info" label="提示" />
+            <t-option value="warning" label="警告" />
+            <t-option value="critical" label="严重" />
+          </t-select>
+        </t-form-item>
+        <t-form-item label="状态">
+          <t-select v-model="filterEnabled" style="width: 110px" clearable>
+            <t-option :value="true" label="生效中" />
+            <t-option :value="false" label="已停用" />
+          </t-select>
+        </t-form-item>
+      </t-form>
+      <t-table :data="shown" :columns="columns" row-key="id" hover size="small" :loading="loading">
         <template #name="{ row }">
           <span class="pat-name">{{ row.name }}</span>
           <t-tag v-if="row.builtin" variant="outline" size="small" style="margin-left: 6px">内置</t-tag>
@@ -125,6 +148,22 @@ const emptyForm = () => ({
 const form = ref(emptyForm());
 
 const enabledCount = computed(() => patterns.value.filter((p) => p.enabled).length);
+
+/** 检索与过滤：名称/关键词/函数签名子串（大小写不敏感）+ 严重度 + 生效状态 */
+const filterText = ref('');
+const filterSeverity = ref<string>();
+const filterEnabled = ref<boolean>();
+
+const shown = computed(() =>
+  patterns.value.filter((p) => {
+    if (filterSeverity.value && p.severity !== filterSeverity.value) return false;
+    if (filterEnabled.value !== undefined && p.enabled !== filterEnabled.value) return false;
+    const q = filterText.value.trim().toLowerCase();
+    if (!q) return true;
+    const hay = [p.name, ...(p.keywords || []), ...(p.funcs || [])].join('\n').toLowerCase();
+    return hay.includes(q);
+  }),
+);
 
 const columns: PrimaryTableCol[] = [
   { colKey: 'name', title: '模式', width: 220 },
