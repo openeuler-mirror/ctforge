@@ -222,9 +222,23 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
 ];
 const VIEW_KEYS = FUNC_GROUPS.flatMap((g) => g.items.map((f) => f.value));
 
+/* 视图 → 所需权限点（复用 hub 的 perm 表，单一事实源）。hub 卡片靠
+ * visibleGroups 按 hasPerm 隐藏，但 ?view= 直达、旧链接重定向与
+ * switchView 都不经过 hub 过滤——缺权限的直达必须回退 home，否则
+ * 终端/命令执行/系统账户等管理面板整页渲染、每个操作都吃 403。 */
+const VIEW_PERM: Record<string, string> = Object.fromEntries(
+  FUNC_GROUPS.flatMap((g) => g.items.filter((f) => f.perm).map((f) => [f.value, f.perm as string]))
+);
+/** 视图准入：非法 key 或缺少所需权限点时回退 home */
+function allowedView(v: string): string {
+  const target = VIEW_KEYS.includes(v) ? v : 'home';
+  if (target !== 'home' && VIEW_PERM[target] && !hasPerm(VIEW_PERM[target])) return 'home';
+  return target;
+}
+
 // ?view= 直达功能视图；旧 ?tab= 链接同样兼容
 const initView = (route.query.view as string) || (route.query.tab as string) || 'home';
-const view = ref<string>(VIEW_KEYS.includes(initView) ? initView : 'home');
+const view = ref<string>(allowedView(initView));
 
 /* 路由驱动同步：同路径换 query（另一台主机 / 直达视图）时组件复用、
  * 不重新挂载，view 与 agent 若不跟随 query 会停留在上一台的视图与数据。
@@ -236,7 +250,7 @@ watch(
   }),
   (nv, ov) => {
     if (nv.agent && nv.agent !== ov.agent) fetchAgent();
-    const target = VIEW_KEYS.includes(nv.v) ? nv.v : 'home';
+    const target = allowedView(nv.v);
     if (target !== view.value) view.value = target;
   },
 );
@@ -255,10 +269,11 @@ function enterView(f: FuncItem) {
   switchView(f.value);
 }
 
-/** 页内视图切换（hub 卡片与总览面板跳转共用） */
+/** 页内视图切换（hub 卡片与总览面板跳转共用）；缺权限的目标回退 home */
 function switchView(v: string) {
-  view.value = v;
-  router.replace({ query: { ...route.query, view: v, tab: undefined } });
+  const target = allowedView(v);
+  view.value = target;
+  router.replace({ query: { ...route.query, view: target === 'home' ? undefined : target, tab: undefined } });
 }
 
 function goHome() {
