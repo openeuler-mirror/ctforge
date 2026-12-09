@@ -179,6 +179,9 @@ func (m *Manager) Update(id string, patch *Task) error {
 	if patch.Name != "" {
 		old.Name = patch.Name
 	}
+	// Enabled 按传入值原样生效（bool 无法区分「缺省」与「显式 false」）：
+	// 部分更新的「保持存量」语义由 httpapi 入口负责——解码用 *bool，
+	// 未带 enabled 时回填存量值后才进来。
 	old.Enabled = patch.Enabled
 	if patch.Cron != "" {
 		old.Cron = patch.Cron

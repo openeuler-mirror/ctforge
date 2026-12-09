@@ -325,3 +325,52 @@ func TestTaskListBindsMachineScope(t *testing.T) {
 		t.Fatalf("不受限用户应见全部 4 个任务，实际 %d", len(tl.Data))
 	}
 }
+
+// TestTaskUpdateKeepsEnabledWhenAbsent 部分更新不得静默禁用任务：
+// Task.Enabled 是 bool，PUT {"name":"x"} 不带 enabled 解码后恒为 false，
+// 此前直接覆盖存量——任务被无声禁用（前端表单/开关两条流程都带全量
+// 或单字段 {enabled} 所以无感，纯 API 调用方一脚踩空）。缺省=保持存量，
+// 显式 true/false 才变更。
+func TestTaskUpdateKeepsEnabledWhenAbsent(t *testing.T) {
+	s, op1, _, _ := newTasksScopeTestServer(t)
+	rec := doTasksPost(s, op1, `{"name":"t-keep","cron":"*/5 * * * *","command":"echo hi","enabled":true,"agents":["pf-h1"]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	var id string
+	for _, tk := range s.tasks.List() {
+		if tk.Name == "t-keep" {
+			id = tk.ID
+		}
+	}
+	if id == "" {
+		t.Fatal("创建后应能找到任务")
+	}
+
+	// 部分更新：只改名字，不带 enabled —— 启用态必须保持
+	rec = doTaskByID(s, op1, http.MethodPut, "/api/tasks/"+id, `{"name":"t-keep-renamed"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", rec.Code, rec.Body.String())
+	}
+	tk := s.findTask(id)
+	if tk.Name != "t-keep-renamed" {
+		t.Fatalf("名字应更新，实际 %q", tk.Name)
+	}
+	if !tk.Enabled {
+		t.Fatal("PUT 不带 enabled 不得静默禁用任务（零值覆盖陷阱）")
+	}
+
+	// 显式开关语义不变：{"enabled":false} 禁用、{"enabled":true} 恢复
+	if rec = doTaskByID(s, op1, http.MethodPut, "/api/tasks/"+id, `{"enabled":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("toggle off: %d %s", rec.Code, rec.Body.String())
+	}
+	if tk = s.findTask(id); tk.Enabled {
+		t.Fatal("显式 false 应禁用任务")
+	}
+	if rec = doTaskByID(s, op1, http.MethodPut, "/api/tasks/"+id, `{"enabled":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("toggle on: %d %s", rec.Code, rec.Body.String())
+	}
+	if tk = s.findTask(id); !tk.Enabled {
+		t.Fatal("显式 true 应恢复启用")
+	}
+}
