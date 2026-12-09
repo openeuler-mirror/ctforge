@@ -66,6 +66,7 @@
         <RebootPanel v-else-if="view === 'reboot-log'" :agent-id="query.agent" />
         <AuthLogPanel v-else-if="view === 'auth-log'" :agent-id="query.agent" />
         <KernelLogPanel v-else-if="view === 'kernel-log'" :agent-id="query.agent" />
+        <CrashPanel v-else-if="view === 'crash'" :agent-id="query.agent" />
         <CronLogPanel v-else-if="view === 'cron-log'" :agent-id="query.agent" />
         <PkgLogPanel v-else-if="view === 'pkg-log'" :agent-id="query.agent" />
         <ServicesPanel v-else-if="view === 'services'" :agent-id="query.agent" />
@@ -128,6 +129,7 @@ import PortFwdPanel from './PortFwdPanel.vue';
 import ServicesPanel from './ServicesPanel.vue';
 import SysUsersPanel from './SysUsersPanel.vue';
 import AuthLogPanel from './AuthLogPanel.vue';
+import CrashPanel from './CrashPanel.vue';
 import CronLogPanel from './CronLogPanel.vue';
 import KernelLogPanel from './KernelLogPanel.vue';
 import LoginLogPanel from './LoginLogPanel.vue';
@@ -187,6 +189,7 @@ const FUNC_GROUPS: { title: string; items: FuncItem[] }[] = [
       { value: 'reboot-log', label: '重启日志', desc: '开关机历史、时长与异常断电', icon: 'rotate', perm: 'agent.syslog' },
       { value: 'auth-log', label: '认证日志', desc: 'sudo/su/SSH 登录与失败明细', icon: 'usergroup', perm: 'agent.syslog' },
       { value: 'kernel-log', label: '内核日志', desc: 'dmesg 环形缓冲：OOM/IO 错误等', icon: 'server', perm: 'agent.syslog' },
+      { value: 'crash', label: '宕机分析', desc: '崩溃现场采集与堆栈知识库匹配', icon: 'crash', perm: 'agent.syslog' },
       { value: 'cron-log', label: '定时任务日志', desc: 'cron 执行的用户与命令', icon: 'task', perm: 'agent.syslog' },
       { value: 'pkg-log', label: '软件包日志', desc: '安装/升级/卸载流水与版本变化', icon: 'cart', perm: 'agent.syslog' },
     ],
