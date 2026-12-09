@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -319,5 +320,67 @@ func TestPersisterOnlineOfflineAtRoundtrip(t *testing.T) {
 	}
 	if a.OfflineCount != 1 {
 		t.Fatalf("离线计数应恢复为 1，实际 %d", a.OfflineCount)
+	}
+}
+
+// TestPersisterLoadBacksUpCorruptFile 损坏文件必须先抢救再报错：Load
+// 失败后调用方降级为空 store 继续运行，随后的第一次保存会把原文件
+// 覆盖成空数据——瞬时坏文件被放大成不可逆毁灭（批准/告警/发现标志/
+// 上下线时间戳一并抹掉）。备份在 .corrupt 留最近一代供人工抢救，
+// 且降级后的首次保存不得殃及备份。
+func TestPersisterLoadBacksUpCorruptFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "persist.json")
+	garbage := []byte("{not json")
+	if err := os.WriteFile(path, garbage, 0600); err != nil {
+		t.Fatal(err)
+	}
+	st := New()
+	if err := NewPersister(path, st).Load(); err == nil {
+		t.Fatal("损坏文件应报错")
+	}
+	bak, err := os.ReadFile(path + ".corrupt")
+	if err != nil {
+		t.Fatal("损坏文件应被备份为 .corrupt（降级+覆盖=不可逆毁灭，必须留抢救副本）") // RED on HEAD
+	}
+	if string(bak) != string(garbage) {
+		t.Fatalf("备份内容应与原文件一致，实际 %q", bak)
+	}
+
+	// 降级后的首次保存：只写新快照，备份原样
+	if err := NewPersister(path, st).Save(); err != nil {
+		t.Fatal(err)
+	}
+	if bak2, err := os.ReadFile(path + ".corrupt"); err != nil || string(bak2) != string(garbage) {
+		t.Fatalf("备份不得被后续保存破坏: %v", err)
+	}
+	fresh, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(fresh) {
+		t.Fatalf("原路径应为新快照（合法 JSON），实际 %q", fresh)
+	}
+}
+
+// TestPersisterLoadUninstallBacksUpCorruptFile 卸载请求文件同族处理：
+// 损坏先备份再报错（调用方同样降级续跑，OnApprovalChange 会顺手
+// SaveUninstall 覆盖原文件）。
+func TestPersisterLoadUninstallBacksUpCorruptFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "persist.json")
+	upath := path + ".uninstall"
+	garbage := []byte("[not json")
+	if err := os.WriteFile(upath, garbage, 0600); err != nil {
+		t.Fatal(err)
+	}
+	st := New()
+	if err := NewPersister(path, st).LoadUninstall(); err == nil {
+		t.Fatal("损坏的卸载请求文件应报错")
+	}
+	bak, err := os.ReadFile(upath + ".corrupt")
+	if err != nil {
+		t.Fatal("损坏的卸载请求文件应被备份为 .corrupt") // RED on HEAD
+	}
+	if string(bak) != string(garbage) {
+		t.Fatalf("备份内容应与原文件一致，实际 %q", bak)
 	}
 }
