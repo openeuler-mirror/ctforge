@@ -19,6 +19,7 @@ import (
 	"ctforge/server/internal/agentconn"
 	"ctforge/server/internal/ai"
 	"ctforge/server/internal/auth"
+	"ctforge/server/internal/crash"
 	"ctforge/server/internal/deploy"
 	"ctforge/server/internal/discover"
 	"ctforge/server/internal/history"
@@ -33,8 +34,8 @@ import (
 	"ctforge/server/internal/sshgateway"
 	"ctforge/server/internal/store"
 	"ctforge/server/internal/tasks"
-	"ctforge/server/internal/tsdb"
 	"ctforge/server/internal/tlscfg"
+	"ctforge/server/internal/tsdb"
 )
 
 func main() {
@@ -196,6 +197,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("rules: %v", err)
 	}
+	// 宕机知识库（内置模式 + 自定义模式持久化）
+	crashKB, err := crash.NewManager(*dataDir + "/crash_patterns.json")
+	if err != nil {
+		log.Fatalf("crash: %v", err)
+	}
 	sender := notify.NewSender()
 	engine := monitor.NewEngine(st, rulesMgr, sender)
 	engine.Start()
@@ -294,6 +300,7 @@ func main() {
 		Engine: engine, Deploy: dep,
 		Perms: permsMgr, Hist: histMgr, PF: pfMgr,
 		AI: aiAnalyzer, AICfgPath: aiCfgPath,
+		CrashKB:  crashKB,
 		DataDir:  *dataDir,
 		Settings: settings,
 		TSDb:     tsdbW,
