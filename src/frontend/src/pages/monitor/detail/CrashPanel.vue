@@ -428,9 +428,12 @@ function downloadText(name: string, text: string) {
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
+  a.style.display = 'none';
+  /* 锚点必须挂在文档里再触发点击：游离锚点在部分环境（含 headless 浏览器）
+   * 会得到 0 字节下载；blob 读取是异步的，revoke 也要延迟释放 */
+  document.body.appendChild(a);
   a.click();
-  /* blob 读取是异步的：立刻 revoke 会在浏览器读完前掐断下载（内容变空），
-   * 留一个宽裕的延迟再释放 */
+  document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
