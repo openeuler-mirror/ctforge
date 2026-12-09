@@ -25,6 +25,8 @@ type PersistRecord struct {
 	BoundServerID string     `json:"bound_server_id,omitempty"`
 	ApprovedAt    int64      `json:"approved_at,omitempty"`
 	OfflineCount  int        `json:"offline_count"`
+	OnlineAt      int64      `json:"online_at,omitempty"`  // 最近上线时刻（SetOnline false→true 转变记录）：主机详情「上线」横幅锚点
+	OfflineAt     int64      `json:"offline_at,omitempty"` // 最近掉线时刻（AddOfflineEvent）：离线主机重启后的唯一时间锚点
 	Discovered    bool       `json:"discovered,omitempty"` // 局域网发现（未注册）：恢复后 PruneDiscovered 仍要能剪掉停播的 pending 预记录
 	OSVersion     string     `json:"os_version,omitempty"`
 	Kernel        string     `json:"kernel,omitempty"`
@@ -103,6 +105,12 @@ func (p *Persister) Load() error {
 		a.BoundServerID = r.BoundServerID
 		a.ApprovedAt = r.ApprovedAt
 		a.OfflineCount = r.OfflineCount
+		// 上线/掉线时刻恢复：LastSeen 属易变数据不落盘，离线主机重启后
+		// 这两个时间戳是仅存的时间锚点——丢失即「这主机几点掉的线」
+		// 无从回答（前端 HostHeader 上线/离线横幅、OverviewPanel 离线
+		// 横幅的「最后在线」都锚定它们）。
+		a.OnlineAt = r.OnlineAt
+		a.OfflineAt = r.OfflineAt
 		a.Asset = r.Asset
 		a.AlertRule = r.AlertRule
 		// 告警环恢复：未解决告警是运维事实（主机带病运行的可见凭据），
@@ -178,6 +186,8 @@ func (p *Persister) records() []*PersistRecord {
 			Discovered:    a.Discovered,
 			BoundServerID: a.BoundServerID, ApprovedAt: a.ApprovedAt,
 			OfflineCount: a.OfflineCount,
+			OnlineAt:     a.OnlineAt,
+			OfflineAt:    a.OfflineAt,
 			OSVersion:    a.OSVersion, Kernel: a.Kernel,
 			DiskTotalKB: a.DiskTotalKB, DiskUsedKB: a.DiskUsedKB,
 			DiskPercent: a.DiskPercent,
