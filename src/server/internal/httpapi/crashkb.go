@@ -105,8 +105,11 @@ func (s *Server) handleCrashPatternByID(w http.ResponseWriter, r *http.Request) 
 		ok(w, map[string]any{"id": id, "enabled": action == "enable"})
 		return
 	}
-	if action == "reset" && id == "reset" {
-		// POST /api/crash/patterns/reset（reset 当作无 id 的动作段）
+	if id == "reset" && action == "" {
+		// POST /api/crash/patterns/reset（reset 当作无 id 的动作段——
+		// 路径切段后 id="reset"、action 为空。此前条件误写成
+		// action=="reset" && id=="reset"，文档与前端调用的单段路径
+		// 全部落进 method switch 吃 405，恢复出厂不可达。）
 		if r.Method != http.MethodPost {
 			fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
 			return
