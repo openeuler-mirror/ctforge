@@ -61,12 +61,43 @@
         </template>
         <template #op="{ row }">
           <t-space break-line>
+            <t-link theme="default" hover="color" @click="viewP = row; showView = true">查看</t-link>
             <t-link theme="primary" hover="color" :disabled="row.builtin" @click="openEdit(row)">编辑</t-link>
             <t-link theme="danger" hover="color" :disabled="row.builtin" @click="onDel(row)">删除</t-link>
           </t-space>
         </template>
       </t-table>
     </t-card>
+
+    <!-- 模式查看对话框（只读：内置条目处置建议等完整信息） -->
+    <t-dialog v-model:visible="showView" header="模式详情" width="560px" :footer="false" :confirm-btn="null">
+      <div v-if="viewP" class="view-body">
+        <div class="view-row">
+          <span class="view-label">名称</span>
+          <span class="view-value">
+            {{ viewP.name }}
+            <t-tag v-if="viewP.builtin" variant="outline" size="small">内置</t-tag>
+            <t-tag v-else variant="outline" size="small" theme="primary">自定义</t-tag>
+          </span>
+        </div>
+        <div class="view-row">
+          <span class="view-label">严重度</span>
+          <span class="view-value"><t-tag :theme="sevTheme(viewP.severity)" variant="light" size="small">{{ sevLabel(viewP.severity) }}</t-tag></span>
+        </div>
+        <div class="view-row">
+          <span class="view-label">消息关键词</span>
+          <span class="view-value mono">{{ (viewP.keywords || []).join('\n') || '—' }}</span>
+        </div>
+        <div class="view-row">
+          <span class="view-label">堆栈签名</span>
+          <span class="view-value mono">{{ (viewP.funcs || []).join('\n') || '—' }}</span>
+        </div>
+        <div class="view-row">
+          <span class="view-label">处置建议</span>
+          <span class="view-value">{{ viewP.advice || '—' }}</span>
+        </div>
+      </div>
+    </t-dialog>
 
     <!-- 模式编辑对话框 -->
     <t-dialog
@@ -137,6 +168,9 @@ const patterns = ref<CrashPattern[]>([]);
 const showEdit = ref(false);
 const saving = ref(false);
 const editing = ref<CrashPattern | null>(null);
+/** 只读查看（内置条目的处置建议等完整信息走这里） */
+const showView = ref(false);
+const viewP = ref<CrashPattern | null>(null);
 
 const emptyForm = () => ({
   name: '',
@@ -308,6 +342,29 @@ onMounted(() => fetchAll());
 }
 .dim {
   color: var(--td-text-color-placeholder);
+}
+.view-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.view-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.view-label {
+  flex: 0 0 84px;
+  font-size: 13px;
+  color: var(--td-text-color-secondary);
+  padding-top: 2px;
+}
+.view-value {
+  flex: 1;
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 .mono {
   font-family: 'SF Mono', Consolas, monospace;
