@@ -3,6 +3,7 @@ package history
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -22,8 +23,8 @@ type Event struct {
 
 type Manager struct {
 	mu      sync.RWMutex
-	saveMu  sync.Mutex    // 落盘串行：按进入顺序快照，后跑的 save 只会带更新的事件
-	flushMu sync.Mutex    // 序列化 saving 的 Add/Wait，避免 WaitGroup 并发复用
+	saveMu  sync.Mutex // 落盘串行：按进入顺序快照，后跑的 save 只会带更新的事件
+	flushMu sync.Mutex // 序列化 saving 的 Add/Wait，避免 WaitGroup 并发复用
 	saving  sync.WaitGroup
 	path    string
 	events  []*Event
@@ -47,6 +48,14 @@ func (m *Manager) load() error {
 	}
 	var evts []*Event
 	if err := json.Unmarshal(data, &evts); err != nil {
+		// 历史是遥测数据：一份坏文件不该拦住服务启动——main 对
+		// NewManager 失败是 log.Fatalf。Unmarshal 失败＝内容确定不可用，
+		// 先挪 .corrupt 留最近一代供人工抢救（重命名覆盖式，一代足够定位），
+		// 降级空历史继续跑；备份自身失败则原样上抛根因、不动原文件。
+		if rerr := os.Rename(m.path, m.path+".corrupt"); rerr == nil {
+			log.Printf("[history] 历史文件损坏，已备份为 %s.corrupt，从空历史继续: %v", m.path, err)
+			return nil
+		}
 		return err
 	}
 	m.events = evts
