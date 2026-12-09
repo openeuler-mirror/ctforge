@@ -279,7 +279,18 @@ static void crParseLine(const char *raw, crLine *out) {
         }
     }
     while (*p == ' ' || *p == '\t') p++;
-    if (!strncasecmp(p, "kernel: ", 8)) p += 8;
+    if (!strncasecmp(p, "kernel: ", 8)) {
+        p += 8;
+    } else {
+        /* journalctl short-unix 在时间戳与 kernel: 之间带主机名：
+         * "1733673600.100000 host kernel: msg"。跳过一个非空白 token
+         * （主机名）再认 kernel:；认不出保持原位——dmesg/klogctl 行
+         * 无主机名，普通用户态消息也不带 kernel: 标识 */
+        const char *q = p;
+        while (*q && *q != ' ' && *q != '\t') q++;
+        while (*q == ' ' || *q == '\t') q++;
+        if (!strncasecmp(q, "kernel: ", 8)) p = q + 8;
+    }
     /* 再去一次前导空白（kernel: 后常见双空格；帧行也常缩进） */
     while (*p == ' ' || *p == '\t') p++;
     size_t l = strlen(p);
@@ -616,6 +627,21 @@ static void crAppendEntry(crBuf *b, int *total, const char *source, const char *
 }
 
 /*
+ * 上一次启动日志是否值得单独产出 entry：有 panic 痕迹，且与 vmcore
+ * 不是同一次崩溃。kdump 落盘的那次崩溃恰好就是上一次启动——panic
+ * 原因行相同即视为同一现场，压制重复条目（一个崩溃只报一处）；
+ * 原因不同（vmcore 是旧崩溃、上次启动又崩了新的一次）则两边都留。
+ */
+static int crPrevBootIsNewCrash(const char *jprev, const char *vm_panic) {
+    if (!crHasPanicTrace(jprev)) return 0;
+    if (!vm_panic) return 1;
+    char *jp = crPanicReason(jprev);
+    int dup = jp && strcmp(vm_panic, jp) == 0;
+    free(jp);
+    return !dup;
+}
+
+/*
  * 宕机日志采集入口：三级数据源各产出至多一个 entry（取到即止的顺序
  * 在此协调）。
  */
@@ -628,20 +654,23 @@ char *ctc_crash_log_json(void) {
     /* 数据源一：kdump vmcore（存在即说明上次崩溃已落盘，权威源优先） */
     int total = 0;
     long long vmtime = 0;
+    char *vm_panic = NULL;
     char *vmcore_path = crFindVmcore(&vmtime);
     if (vmcore_path) {
         char *raw = crReadFile(vmcore_path);
         if (raw) {
+            vm_panic = crPanicReason(raw);
             crAppendEntry(&b, &total, "vmcore", raw, vmtime, vmcore_path);
             free(raw);
         }
         free(vmcore_path);
     }
     /* 数据源二：journalctl 上一次启动（含 panic 尾部；无 kdump 时的崩溃现场）。
-     * 只在文本确有 panic/oops 痕迹时产出 entry，普通开关机日志不算崩溃 */
+     * 只在文本确有 panic/oops 痕迹时产出 entry，普通开关机日志不算崩溃；
+     * 与 vmcore 同因（同一崩溃）时去重 */
     char *jprev = crJournalKernel(CR_PREV_BOOT);
     if (jprev) {
-        if (crHasPanicTrace(jprev))
+        if (crPrevBootIsNewCrash(jprev, vm_panic))
             crAppendEntry(&b, &total, "journal_prev", jprev, 0, NULL);
         free(jprev);
     }
@@ -668,6 +697,7 @@ char *ctc_crash_log_json(void) {
         crbPut(&b, ts);
     }
     crbPut(&b, "}");
+    free(vm_panic);
     free(kernel);
     free(ek);
     return b.p;
