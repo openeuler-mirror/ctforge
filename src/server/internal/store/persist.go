@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -48,6 +49,21 @@ func NewPersister(path string, st *Store) *Persister {
 	return &Persister{path: path, st: st}
 }
 
+// backupCorrupt 把损坏的状态文件挪到 <path>.corrupt 并返回包装错误。
+// Load 系列的调用方（main）对加载失败一律降级为空 store 继续运行，
+// 随后的第一次保存（审批变更/告警触发都会异步落盘）就会用近乎空的
+// 数据覆盖原文件——一次瞬时的坏文件被放大成不可逆的数据毁灭
+// （批准状态/告警环/发现标志/上下线时间戳一并抹掉）。先挪走再报错：
+// 数据保留最近一代供人工抢救（重命名覆盖式，一代足够定位）。
+// 只在 Unmarshal 失败（内容确定不可用）时调用；读错误（权限/IO）
+// 不算损坏，那种场景下后续保存多半同样失败，不会覆盖原文件。
+func backupCorrupt(path string, parseErr error) error {
+	if rerr := os.Rename(path, path+".corrupt"); rerr != nil {
+		return parseErr // 备份自身失败不淹没根因
+	}
+	return fmt.Errorf("状态文件损坏（已备份为 %s.corrupt）: %w", path, parseErr)
+}
+
 // Load 从磁盘恢复批准状态
 func (p *Persister) Load() error {
 	data, err := os.ReadFile(p.path)
@@ -59,7 +75,7 @@ func (p *Persister) Load() error {
 	}
 	var list []*PersistRecord
 	if err := json.Unmarshal(data, &list); err != nil {
-		return err
+		return backupCorrupt(p.path, err)
 	}
 	p.st.agentsMu.Lock()
 	defer p.st.agentsMu.Unlock()
@@ -266,7 +282,7 @@ func (p *Persister) LoadUninstall() error {
 	}
 	var f uninstallFile
 	if err := json.Unmarshal(data, &f); err != nil {
-		return err
+		return backupCorrupt(path, err)
 	}
 	p.st.reqMu.Lock()
 	defer p.st.reqMu.Unlock()
