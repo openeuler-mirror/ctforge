@@ -13,7 +13,7 @@
         <template #actions>
           <t-space :size="8">
             <t-button theme="default" :loading="matching" :disabled="!entries.length" @click="runMatch">匹配知识库</t-button>
-            <t-button theme="primary" :loading="loading" @click="fetchLog">重新采集</t-button>
+            <t-button theme="primary" :loading="loading" @click="fetchLog(true)">重新采集</t-button>
           </t-space>
         </template>
         <div v-if="res" class="summary">
@@ -22,6 +22,9 @@
           <span class="sum-item">崩溃现场：<span class="strong">{{ res.total }}</span> 处</span>
           <span v-if="matchRep" class="sum-item">知识库命中：<span class="strong">{{ matchRep.matched }}</span> 处</span>
         </div>
+        <t-alert v-else-if="fetchErr" theme="error" :close="false">
+          {{ fetchErr }}
+        </t-alert>
         <t-alert v-else-if="!loading" theme="info" :close="false">
           点击「重新采集」从目标主机提取崩溃现场（kdump 转储 / 上一次启动 / 当前启动三源）。
         </t-alert>
@@ -190,6 +193,8 @@ const props = defineProps<{ agentId: string }>();
 
 const loading = ref(false);
 const res = ref<CrashLogResult | null>(null);
+/** 采集失败提示（旧 Agent 不支持/离线无缓存等），空=无错 */
+const fetchErr = ref('');
 
 const entries = computed<CrashLogEntry[]>(() => res.value?.entries || []);
 
@@ -315,18 +320,24 @@ function resetTails(n: number) {
   openTails.value = map;
 }
 
-async function fetchLog() {
+async function fetchLog(force = false) {
   if (!props.agentId) return;
   /* 目标捕获：响应落地前主机可能已切换，迟到的旧主机响应整份丢弃 */
   const aid = props.agentId;
   loading.value = true;
   try {
-    const r = await getCrashLog(aid);
+    /* force=false 缓存优先（服务端 TTL 内直接回放）；「重新采集」强制重采 */
+    const r = await getCrashLog(aid, force);
     if (aid !== props.agentId) return;
     res.value = r;
     resetTails(r.entries?.length || 0);
-  } catch {
-    /* 拉取失败保留现有展示，由下一次显式采集重试 */
+    fetchErr.value = '';
+  } catch (e: any) {
+    if (aid !== props.agentId) return;
+    const msg = String(e?.message || e || '');
+    fetchErr.value = msg.toLowerCase().includes('unsupported')
+      ? '当前 Agent 版本不支持宕机采集，请先在「版本管理」中升级 Agent'
+      : msg || '采集失败';
   } finally {
     if (aid === props.agentId) loading.value = false;
   }
@@ -338,6 +349,7 @@ watch(
     res.value = null;
     matchRep.value = null;
     analysis.value = null;
+    fetchErr.value = '';
     aiOpen.value = false;
     fetchLog();
   },
