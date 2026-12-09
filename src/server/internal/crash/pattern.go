@@ -11,11 +11,11 @@ type Pattern struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Enabled  bool     `json:"enabled"`
-	Severity string   `json:"severity"`            // info | warning | critical
-	Keywords []string `json:"keywords,omitempty"`  // 消息线索：panic/事件/原文上的子串（任一命中）
-	Funcs    []string `json:"funcs,omitempty"`     // 堆栈线索：Call Trace 函数名（任一命中）
-	Advice   string   `json:"advice,omitempty"`    // 处置建议
-	Builtin  bool     `json:"builtin,omitempty"`   // 内置条目（不可删除，可停用）
+	Severity string   `json:"severity"`           // info | warning | critical
+	Keywords []string `json:"keywords,omitempty"` // 消息线索：panic/事件/原文上的子串（任一命中）
+	Funcs    []string `json:"funcs,omitempty"`    // 堆栈线索：Call Trace 函数名（任一命中）
+	Advice   string   `json:"advice,omitempty"`   // 处置建议
+	Builtin  bool     `json:"builtin,omitempty"`  // 内置条目（不可删除，可停用）
 }
 
 // patternIDSeed 为内置模式分配稳定 ID（自定义条目由 Manager 生成 ULID 风格 ID）。
