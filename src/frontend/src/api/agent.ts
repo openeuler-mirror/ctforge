@@ -508,7 +508,8 @@ export interface CrashLogResult {
   stale?: boolean; // 离线回看的缓存
 }
 
-export const getCrashLog = (id: string) => http.get<never, CrashLogResult>(`/agents/${id}/crash-log`);
+export const getCrashLog = (id: string, refresh = false) =>
+  http.get<never, CrashLogResult>(`/agents/${id}/crash-log${refresh ? '?refresh=1' : ''}`);
 
 export interface CrashMatchHit {
   pattern_id: string;
