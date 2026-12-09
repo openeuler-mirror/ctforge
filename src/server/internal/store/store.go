@@ -148,6 +148,11 @@ type Store struct {
 	tombstones map[string]bool
 	tombFile   string // 黑名单持久化路径（重启后不丢失）
 
+	// 宕机采集缓存持久化路径（空=不持久化）。独立文件而非并入
+	// approvals.json：崩溃现场整包可达几十 KB，混进主状态文件会放大
+	// 每次落盘的写入量；本文件只在采集成功时写一次。
+	crashPath string
+
 	// OnPersist 持久化回调：资产/备注等用户维护数据变更后触发落盘
 	// （main.go 里绑到 Persister.SaveAsync；nil 时无操作）
 	OnPersist func()
@@ -655,15 +660,83 @@ func (s *Store) CacheResult(agentID, kind string, data json.RawMessage) {
 }
 
 // CacheCrashLog 缓存最近一次宕机采集结果（匹配与 AI 分析复用；agent 离线回看）。
+// 开启持久化后同步落盘：采集本身是分钟级低频操作，写一个小文件的代价可忽略。
 func (s *Store) CacheCrashLog(agentID string, data json.RawMessage) {
 	s.agentsMu.Lock()
-	defer s.agentsMu.Unlock()
 	a, ok := s.agents[agentID]
-	if !ok {
+	if ok {
+		a.CrashLog = data
+		a.CrashLogAt = time.Now().UnixMilli()
+	}
+	s.agentsMu.Unlock()
+	if ok {
+		s.saveCrashCache()
+	}
+}
+
+// crashCacheEntry crash_cache.json 的落盘形态（compact JSON，大包不用缩进）。
+type crashCacheEntry struct {
+	AgentID string          `json:"agent_id"`
+	Data    json.RawMessage `json:"data"`
+	At      int64           `json:"at"` // UnixMilli
+}
+
+// EnableCrashPersist 开启宕机采集缓存持久化并恢复历史缓存。
+// 需在 Persister.Load 之后调用：恢复只回填已在内存中的主机记录
+// （持久化记录此时已建好），采集是批准后行为，不存在"缓存先于记录"。
+func (s *Store) EnableCrashPersist(path string) error {
+	s.crashPath = path
+	return s.loadCrashCache()
+}
+
+func (s *Store) loadCrashCache() error {
+	data, err := os.ReadFile(s.crashPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var list []crashCacheEntry
+	if err := json.Unmarshal(data, &list); err != nil {
+		// 损坏降级：挪走留证，空缓存继续（下次采集成功即重建）
+		_ = os.Rename(s.crashPath, s.crashPath+".corrupt")
+		return nil
+	}
+	s.agentsMu.Lock()
+	defer s.agentsMu.Unlock()
+	for _, e := range list {
+		if a, ok := s.agents[e.AgentID]; ok && len(e.Data) > 0 && e.At > 0 {
+			a.CrashLog, a.CrashLogAt = e.Data, e.At
+		}
+	}
+	return nil
+}
+
+func (s *Store) saveCrashCache() {
+	if s.crashPath == "" {
 		return
 	}
-	a.CrashLog = data
-	a.CrashLogAt = time.Now().UnixMilli()
+	s.agentsMu.RLock()
+	list := make([]crashCacheEntry, 0, 8)
+	for id, a := range s.agents {
+		if len(a.CrashLog) > 0 {
+			list = append(list, crashCacheEntry{AgentID: id, Data: a.CrashLog, At: a.CrashLogAt})
+		}
+	}
+	s.agentsMu.RUnlock()
+	if len(list) == 0 {
+		return
+	}
+	data, err := json.Marshal(list)
+	if err != nil {
+		return
+	}
+	tmp := s.crashPath + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, s.crashPath)
 }
 
 // CachedCrashLog 取缓存的宕机采集结果（无缓存返回 nil,0）。

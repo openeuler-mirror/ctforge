@@ -177,6 +177,10 @@ func main() {
 	if err := persister.LoadUninstall(); err != nil {
 		log.Printf("load uninstall requests: %v", err)
 	}
+	// 宕机采集缓存持久化：服务端重启后离线主机的崩溃现场仍可回看（失败降级继续）
+	if err := st.EnableCrashPersist(*dataDir + "/crash_cache.json"); err != nil {
+		log.Printf("load crash cache: %v", err)
+	}
 	agentSrv.OnApprovalChange = func() {
 		persister.SaveAsync()
 		_ = persister.SaveUninstall()

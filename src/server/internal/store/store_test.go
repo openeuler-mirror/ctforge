@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -602,5 +603,73 @@ func TestCrashLogCacheNotSerialized(t *testing.T) {
 	got, at := st.CachedCrashLog("cx")
 	if len(got) == 0 || at == 0 {
 		t.Fatal("定向缓存读取应可用")
+	}
+}
+
+// TestCrashCachePersistRoundTrip：宕机缓存落盘 → 新 Store 恢复回读。
+func TestCrashCachePersistRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/crash_cache.json"
+
+	st1 := New(dir)
+	st1.Register(&Agent{AgentID: "cx", Hostname: "cx", IP: "10.0.0.9", Approval: "approved"})
+	if err := st1.EnableCrashPersist(path); err != nil {
+		t.Fatalf("EnableCrashPersist: %v", err)
+	}
+	payload := json.RawMessage(`{"entries":[{"source":"vmcore","panic":"boom"}],"total":1}`)
+	st1.CacheCrashLog("cx", payload)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("缓存应已落盘: %v", err)
+	}
+
+	// 重启语义：新 Store + 同路径恢复，主机记录先就位
+	st2 := New(dir)
+	st2.Register(&Agent{AgentID: "cx", Hostname: "cx", IP: "10.0.0.9", Approval: "approved"})
+	if err := st2.EnableCrashPersist(path); err != nil {
+		t.Fatalf("恢复: %v", err)
+	}
+	got, at := st2.CachedCrashLog("cx")
+	if string(got) != string(payload) {
+		t.Fatalf("恢复内容不符: %s", string(got))
+	}
+	if at <= 0 {
+		t.Fatalf("恢复时间戳应保留: %d", at)
+	}
+}
+
+// TestCrashCachePersistCorrupt：损坏文件降级为空缓存，不阻塞启动。
+func TestCrashCachePersistCorrupt(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/crash_cache.json"
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := New(dir)
+	st.Register(&Agent{AgentID: "cx", Hostname: "cx", IP: "10.0.0.9", Approval: "approved"})
+	if err := st.EnableCrashPersist(path); err != nil {
+		t.Fatalf("损坏文件应降级继续: %v", err)
+	}
+	if got, _ := st.CachedCrashLog("cx"); len(got) != 0 {
+		t.Fatalf("降级后应为空缓存，实际 %s", string(got))
+	}
+	if _, err := os.Stat(path + ".corrupt"); err != nil {
+		t.Fatalf("损坏文件应挪 .corrupt: %v", err)
+	}
+}
+
+// TestCrashCachePersistUnknownAgent：恢复时主机记录缺失的条目跳过（不建僵尸记录）。
+func TestCrashCachePersistUnknownAgent(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/crash_cache.json"
+	if err := os.WriteFile(path, []byte(`[{"agent_id":"ghost","data":"{}","at":1700000000000}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := New(dir)
+	st.Register(&Agent{AgentID: "cx", Hostname: "cx", IP: "10.0.0.9", Approval: "approved"})
+	if err := st.EnableCrashPersist(path); err != nil {
+		t.Fatalf("EnableCrashPersist: %v", err)
+	}
+	if _, ok := st.GetAgent("ghost"); ok {
+		t.Fatal("不应为未知主机建立记录")
 	}
 }
