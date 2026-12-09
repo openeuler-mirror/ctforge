@@ -100,6 +100,68 @@
         description="未采集到崩溃现场（目标主机可能没有宕机记录）"
         style="padding: 40px 0"
       />
+      <!-- AI 堆栈分析：可用时按钮直触发，报告弹窗承载结论 -->
+      <t-card :bordered="false">
+        <template #title>
+          <t-space :size="8" align="center">
+            <t-icon name="rooten" />
+            <span>大模型堆栈分析</span>
+          </t-space>
+        </template>
+        <template #actions>
+          <t-button
+            theme="primary"
+            :loading="analyzing"
+            :disabled="!entries.length || !aiEnabled"
+            @click="runAI"
+          >
+            {{ analysis ? '重新分析' : '分析堆栈' }}
+          </t-button>
+        </template>
+        <t-alert v-if="!aiEnabled" theme="warning" :close="false">
+          AI 分析未启用：请先在系统设置中配置大模型 API Key，再回到此页分析崩溃堆栈。
+        </t-alert>
+        <template v-else>
+          <div v-if="analysis" class="ai-brief">
+            <p class="ai-summary">{{ analysis.summary }}</p>
+            <t-space :size="6" wrap style="margin-top: 8px">
+              <t-tag v-for="(iss, j) in analysis.issues.slice(0, 4)" :key="j" :theme="sevTheme(iss.level)" variant="light" size="small">
+                {{ iss.title }}
+              </t-tag>
+            </t-space>
+            <div class="ai-meta">{{ formatMs(analysis.analyzed_at) }} · 完整报告见弹窗</div>
+          </div>
+          <div v-else class="empty-hint" style="padding: 12px 0">
+            点击「分析堆栈」：崩溃现场 + 知识库命中结果一并交给大模型解读 Call Trace。
+          </div>
+        </template>
+      </t-card>
+
+      <!-- AI 报告弹窗 -->
+      <t-dialog
+        v-model:visible="aiOpen"
+        header="宕机分析报告"
+        width="720px"
+        :footer="false"
+        :confirm-btn="null"
+        @closed="aiOpen = false"
+      >
+        <div v-if="analysis" class="ai-report">
+          <h4>研判结论</h4>
+          <p class="ai-summary">{{ analysis.summary }}</p>
+          <h4>关键发现</h4>
+          <div v-for="(iss, j) in analysis.issues" :key="j" class="ai-issue">
+            <t-tag :theme="sevTheme(iss.level)" variant="light" size="small">{{ sevLabel(iss.level) }}</t-tag>
+            <span class="issue-title">{{ iss.title }}</span>
+            <div class="issue-detail">{{ iss.detail }}</div>
+          </div>
+          <h4>处置建议</h4>
+          <ul class="ai-suggests">
+            <li v-for="(s, j) in analysis.suggests" :key="j">{{ s }}</li>
+          </ul>
+          <div class="ai-meta">分析时间：{{ formatMs(analysis.analyzed_at) }}</div>
+        </div>
+      </t-dialog>
     </div>
   </t-loading>
 </template>
@@ -109,8 +171,11 @@ import { computed, onMounted, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 
 import {
+  analyzeCrash,
+  getAIStatus,
   getCrashLog,
   matchCrashLog,
+  type AIAnalysis,
   type CrashLogEntry,
   type CrashLogResult,
   type CrashMatchReport,
@@ -199,6 +264,39 @@ const SEV_THEME: Record<string, 'default' | 'warning' | 'danger'> = {
   critical: 'danger',
 };
 
+/** AI 可用性探测 + 分析触发（照 OverviewPanel 的 aiAvailable/runAI 模式） */
+const aiEnabled = ref(false);
+const analyzing = ref(false);
+const analysis = ref<AIAnalysis | null>(null);
+const aiOpen = ref(false);
+
+async function probeAI() {
+  try {
+    const st = await getAIStatus();
+    aiEnabled.value = !!st.enabled;
+  } catch {
+    aiEnabled.value = false;
+  }
+}
+
+async function runAI() {
+  if (!props.agentId || !aiEnabled.value) return;
+  const aid = props.agentId;
+  analyzing.value = true;
+  try {
+    const r = await analyzeCrash(aid);
+    if (aid !== props.agentId) return;
+    analysis.value = r.analysis;
+    /* 命中结果一并带回：顺手更新匹配卡，避免两按钮两份数据 */
+    if (r.match) matchRep.value = r.match;
+    aiOpen.value = true;
+  } catch {
+    /* 分析失败保留现有报告 */
+  } finally {
+    if (aid === props.agentId) analyzing.value = false;
+  }
+}
+
 function sevLabel(s: string): string {
   return SEV_LABEL[s] || s;
 }
@@ -239,10 +337,15 @@ watch(
   () => {
     res.value = null;
     matchRep.value = null;
+    analysis.value = null;
+    aiOpen.value = false;
     fetchLog();
   },
 );
-onMounted(() => fetchLog());
+onMounted(() => {
+  fetchLog();
+  probeAI();
+});
 </script>
 
 <style scoped>
@@ -392,6 +495,43 @@ onMounted(() => fetchLog());
   background: var(--td-bg-color-secondarycontainer, #f3f3f3);
   border-radius: 4px;
   padding: 6px 8px;
+}
+.ai-brief .ai-summary,
+.ai-report .ai-summary {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--td-text-color-primary);
+  margin: 0 0 4px;
+}
+.ai-report h4 {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  color: var(--td-text-color-primary);
+}
+.ai-issue {
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+.issue-title {
+  margin-left: 6px;
+  font-weight: 600;
+}
+.issue-detail {
+  margin: 4px 0 0 42px;
+  font-size: 12px;
+  color: var(--td-text-color-secondary);
+  word-break: break-all;
+}
+.ai-suggests {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.ai-meta {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
 }
 .empty-hint {
   font-size: 12px;
