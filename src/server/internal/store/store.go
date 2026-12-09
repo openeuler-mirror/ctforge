@@ -60,6 +60,7 @@ type Agent struct {
 	Services   json.RawMessage `json:"services,omitempty"`
 	PkgUpdates json.RawMessage `json:"pkg_updates,omitempty"`
 	Security   json.RawMessage `json:"security,omitempty"`
+	CrashLog   json.RawMessage `json:"crash_log,omitempty"` // 最近一次宕机采集（匹配/分析/离线回看复用）
 
 	// ctforged 守护进程状态（agent 注册后自动拉起并上报）
 	// running=运行中 started=刚拉起 failed=拉起失败 not_installed=未安装
@@ -69,6 +70,7 @@ type Agent struct {
 	ServicesAt     int64  `json:"services_at,omitempty"`
 	PkgAt          int64  `json:"pkg_at,omitempty"`
 	SecurityAt     int64  `json:"security_at,omitempty"`
+	CrashLogAt     int64  `json:"crash_log_at,omitempty"`
 
 	// 网络指标（心跳时采集，用于列表展示与趋势）
 	NetRxRate float64         `json:"net_rx_rate"` // 接收速率 B/s
@@ -647,6 +649,29 @@ func (s *Store) CacheResult(agentID, kind string, data json.RawMessage) {
 	case "security":
 		a.Security, a.SecurityAt = data, now
 	}
+}
+
+// CacheCrashLog 缓存最近一次宕机采集结果（匹配与 AI 分析复用；agent 离线回看）。
+func (s *Store) CacheCrashLog(agentID string, data json.RawMessage) {
+	s.agentsMu.Lock()
+	defer s.agentsMu.Unlock()
+	a, ok := s.agents[agentID]
+	if !ok {
+		return
+	}
+	a.CrashLog = data
+	a.CrashLogAt = time.Now().UnixMilli()
+}
+
+// CachedCrashLog 取缓存的宕机采集结果（无缓存返回 nil,0）。
+func (s *Store) CachedCrashLog(agentID string) (json.RawMessage, int64) {
+	s.agentsMu.RLock()
+	defer s.agentsMu.RUnlock()
+	a, ok := s.agents[agentID]
+	if !ok || len(a.CrashLog) == 0 {
+		return nil, 0
+	}
+	return a.CrashLog, a.CrashLogAt
 }
 
 // LogStats 汇总日志级别分布。

@@ -712,6 +712,57 @@ func (s *Server) handleKernelLog(w http.ResponseWriter, r *http.Request, id stri
 	handleAgentLog(s, w, r, id, proto.MsgKernelLog, &res)
 }
 
+// GET /api/agents/{id}/crash-log
+// 宕机采集：kdump vmcore / journalctl 上次启动 / 当前启动三源提取崩溃原因与
+// Call Trace。采集昂贵（journalctl 双查询），成功即缓存于 store；agent 离线或
+// 本次拉取失败时降级回看最近缓存（stale=true）。
+func (s *Server) handleCrashLog(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
+	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
+		return
+	}
+	serveCached := func() bool {
+		data, _ := s.st.CachedCrashLog(id)
+		if len(data) == 0 {
+			return false
+		}
+		var cached proto.CrashLogResult
+		if json.Unmarshal(data, &cached) != nil {
+			return false
+		}
+		cached.Stale = true
+		ok(w, cached)
+		return true
+	}
+	ac, online := s.agent.Get(id)
+	if !online {
+		if serveCached() {
+			return
+		}
+		fail(w, http.StatusBadGateway, 50201, "agent offline")
+		return
+	}
+	// journalctl 两级查询各 15s 超时 + vmcore 读取，整体预算放宽到 45s
+	resp, err := ac.Request(proto.MsgCrashLog, "", nil, 45*time.Second)
+	if err != nil {
+		if serveCached() {
+			return
+		}
+		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
+		return
+	}
+	var res proto.CrashLogResult
+	if err := proto.DecodePayload(resp, &res); err != nil {
+		fail(w, http.StatusInternalServerError, 50001, err.Error())
+		return
+	}
+	s.st.CacheCrashLog(id, resp.Payload)
+	ok(w, res)
+}
+
 // GET /api/agents/{id}/cron-log
 // 定时任务：cron 执行记录（用户+命令）。
 func (s *Server) handleCronLog(w http.ResponseWriter, r *http.Request, id string) {

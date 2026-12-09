@@ -891,6 +891,7 @@ type CrashLogResult struct {
 	Total       int             `json:"total"`
 	Kernel      string          `json:"kernel,omitempty"`
 	CollectedAt int64           `json:"collected_at"` // epoch 毫秒
+	Stale       bool            `json:"stale,omitempty"` // 服务端标记：离线回看的缓存结果（agent 不发）
 }
 
 type CronLogEntry struct {
