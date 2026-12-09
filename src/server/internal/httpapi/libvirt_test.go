@@ -22,10 +22,10 @@ func TestLibvirtDomainOK(t *testing.T) {
 	}
 
 	negative := []string{
-		"",                    // 空
-		"-vm", "--list",       // 选项注入面：首字符 - 
-		".vm", "_vm", "+vm",   // 选项注入面：首字符非字母数字
-		"vm x", "vm\t",        // 空白（表格解析按空格切列）
+		"",              // 空
+		"-vm", "--list", // 选项注入面：首字符 -
+		".vm", "_vm", "+vm", // 选项注入面：首字符非字母数字
+		"vm x", "vm\t", // 空白（表格解析按空格切列）
 		"vm;rm", "vm$(x)", "vm`id`", // shell 元字符
 		"vm|x", "vm\n", "vm/../../etc", // 路径与管道
 		// 65 字符越界

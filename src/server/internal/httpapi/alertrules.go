@@ -87,7 +87,7 @@ func validateAlertRule(r *store.AlertRule) string {
 	return ""
 }
 
-func (s *Server) handleAgentAlerts(w http.ResponseWriter, r * http.Request, id string) {
+func (s *Server) handleAgentAlerts(w http.ResponseWriter, r *http.Request, id string) {
 	if s.requirePerm(w, r, perms.PermAgentView, id) == nil {
 		return
 	}

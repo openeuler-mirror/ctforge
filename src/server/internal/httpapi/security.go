@@ -57,10 +57,10 @@ type PostureSummary struct {
 
 // Posture 安全态势响应
 type Posture struct {
-	Hosts   []PostureHost             `json:"hosts"`
-	Items   []PostureItem             `json:"items"` // 检查项聚合（态势页分布条用）
+	Hosts    []PostureHost               `json:"hosts"`
+	Items    []PostureItem               `json:"items"`     // 检查项聚合（态势页分布条用）
 	ItemsRaw map[string][]proto.SecCheck `json:"items_raw"` // host → 该机各检查项状态（基线矩阵用）
-	Summary PostureSummary            `json:"summary"`
+	Summary  PostureSummary              `json:"summary"`
 }
 
 // summarizeAudit 解析单主机缓存的 security_audit JSON，统计通过/警告/失败。
