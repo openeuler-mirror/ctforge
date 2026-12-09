@@ -274,4 +274,11 @@ onMounted(() => fetchAll());
   font-family: 'SF Mono', Consolas, monospace;
   font-size: 12px;
 }
+
+/* 手机端：表格经全局 max-content 方案横向滑动，clue-tag 不再卡 200px */
+@media (max-width: 639px) {
+  .clue-tag {
+    max-width: 140px;
+  }
+}
 </style>

@@ -533,6 +533,37 @@ onMounted(() => {
   font-size: 12px;
   color: var(--td-text-color-placeholder);
 }
+
+/* 手机端：帧行不再强制单行（横向滑动改为折行），弹窗收进视口 */
+@media (max-width: 639px) {
+  .summary {
+    gap: 6px 16px;
+  }
+  .frames {
+    overflow-x: visible;
+    padding: 8px 10px;
+  }
+  .frame-row {
+    flex-wrap: wrap;
+    white-space: normal;
+    line-height: 2;
+  }
+  .frame-raw {
+    word-break: break-all;
+  }
+  .hit-head {
+    flex-wrap: wrap;
+  }
+  .hit-conf {
+    margin-left: 0;
+  }
+  :deep(.t-dialog) {
+    width: calc(100vw - 24px) !important;
+  }
+  .ai-report .issue-detail {
+    margin-left: 0;
+  }
+}
 .empty-hint {
   font-size: 12px;
   color: var(--td-text-color-placeholder);
