@@ -165,3 +165,83 @@ func TestTerminalCloseOwnerPrefix(t *testing.T) {
 	}
 	_ = ac4
 }
+
+// seedOwnedTerm 播种一个指定 owner 的会话并登记清理
+func seedOwnedTerm(t *testing.T, id, owner string) *fakeTermAC {
+	t.Helper()
+	ac := &fakeTermAC{onClose: make(chan struct{})}
+	ts := &TermSession{ID: id, AgentID: "a1", ac: ac, owner: owner, suspended: true}
+	termReg.add(ts)
+	t.Cleanup(func() { termReg.remove(id) })
+	return ac
+}
+
+// TestTerminalsListExactOwnerMatch 网页终端列表的 owner 匹配必须精确三形态：
+// 用户名允许含冒号（CreateAccount 只校验长度）且大小写敏感——此前
+// list 的「剥最后冒号后缀 + EqualFold」让字面用户 evil 列出
+// ssh:dave:evil 的会话、bob 列出 BOB 的会话（id/备注/缓冲可见）。
+func TestTerminalsListExactOwnerMatch(t *testing.T) {
+	seedOwnedTerm(t, "w-v-ssh", "ssh:dave:evil")
+	seedOwnedTerm(t, "w-v-sess", "sess:dave:evil")
+	seedOwnedTerm(t, "w-v-case", "sess:BOB")
+	seedOwnedTerm(t, "w-own", "sess:evil")
+
+	mine := termReg.list("evil")
+	if len(mine) != 1 {
+		ids := []string{}
+		for _, m := range mine {
+			ids = append(ids, m["id"].(string))
+		}
+		t.Fatalf("evil 应只见自己的 1 个会话（后缀/大小写越权），实际 %v", ids)
+	}
+	if mine[0]["id"] != "w-own" {
+		t.Fatalf("evil 的会话应为 w-own，实际 %v", mine[0]["id"])
+	}
+	if got := termReg.list("bob"); len(got) != 0 {
+		t.Fatalf("bob 不应看到 BOB 的会话（大小写越权），实际 %d 个", len(got))
+	}
+	// 属主本人（含冒号用户名/大小写变体）精确可见
+	if got := termReg.list("dave:evil"); len(got) != 2 {
+		t.Fatalf("dave:evil 应看到自己的 2 个会话，实际 %d 个", len(got))
+	}
+	if got := termReg.list("BOB"); len(got) != 1 {
+		t.Fatalf("BOB 应看到自己的 1 个会话，实际 %d 个", len(got))
+	}
+}
+
+// TestTerminalCloseExactOwnerMatch 网页关闭终端的属主校验必须精确三形态：
+// 此前「剥最后冒号后缀 + EqualFold」——字面用户 evil 能关闭 dave:evil
+// 的会话（关闭直达：踢 ws、关 agent 侧终端、移除注册表）、bob 能关
+// BOB 的会话；而真正的属主 dave:evil 反而 403（两端都错）。
+func TestTerminalCloseExactOwnerMatch(t *testing.T) {
+	ac := seedOwnedTerm(t, "w-v-close", "ssh:dave:evil")
+	s := &Server{}
+
+	doClose := func(user string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodDelete, "/api/terminals/w-v-close", nil)
+		req = req.WithContext(context.WithValue(req.Context(), ctxSession, &auth.Session{Username: user, Role: auth.RoleOperator}))
+		rec := httptest.NewRecorder()
+		s.handleTerminalByID(rec, req)
+		return rec
+	}
+
+	if rec := doClose("evil"); rec.Code != http.StatusForbidden {
+		t.Fatalf("evil 关闭他人会话应 403，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	if termReg.get("w-v-close") == nil {
+		t.Fatal("越权关闭不得移除会话")
+	}
+	if ac.closeCalls.Load() != 0 {
+		t.Fatal("越权关闭不得触发 CloseTerm")
+	}
+	// 属主（含冒号用户名，ssh: 形态）可关；关闭动作到达 agent 侧
+	if rec := doClose("dave:evil"); rec.Code != http.StatusOK {
+		t.Fatalf("属主关闭应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	if termReg.get("w-v-close") != nil {
+		t.Fatal("属主关闭后应移除会话")
+	}
+	if ac.closeCalls.Load() != 1 {
+		t.Fatalf("应向 agent 恰好发送一次 terminal_close，实际 %d 次", ac.closeCalls.Load())
+	}
+}

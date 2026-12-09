@@ -115,18 +115,13 @@ func (r *termRegistry) list(owner string) []map[string]any {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	out := make([]map[string]any, 0, len(r.sessions))
-	// 查询方 username（去前缀：ssh:admin / sess:admin / admin 都取 admin）
-	want := owner
-	if i := strings.LastIndexByte(owner, ':'); i >= 0 {
-		want = owner[i+1:]
-	}
+	// 查询方 username 精确匹配三种属主形态（bare / ssh:user / sess:user）。
+	// 此前「剥最后冒号后缀 + EqualFold」：用户名允许含冒号且大小写敏感
+	// （accounts map key）——字面用户 evil 能列出 ssh:dave:evil 的会话、
+	// bob 能列出 BOB 的会话（id/备注/缓冲可见）。与 sshgateway 的
+	// listSuspendedUnified / resumeSuspended / deleteSuspended 同口径。
 	for _, s := range r.sessions {
-		got := s.owner
-		if i := strings.LastIndexByte(got, ':'); i >= 0 {
-			got = got[i+1:]
-		}
-		match := want == "" || strings.EqualFold(got, want)
-		if !match {
+		if s.owner != owner && s.owner != "ssh:"+owner && s.owner != "sess:"+owner {
 			continue
 		}
 		s.mu.Lock()
@@ -603,17 +598,16 @@ func (s *Server) handleTerminalByID(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, 40401, "session not found")
 		return
 	}
-	// 会话属主校验：仅创建人本人或 admin 可关闭他人会话。
-	// owner 与登录名同口径剥前缀（ssh:alice / sess:alice / alice 都取 alice）：
-	// SSH 网关注册的挂起会话 owner 带 ssh: 前缀，此前直接字符串比较，
-	// 用户本人经网页关闭自己的 SSH 挂起会话被误判为"其他用户"而 403
-	// （list() 早已按剥前缀口径匹配同一批会话）。
-	ownerName := ts.owner
-	if i := strings.LastIndexByte(ownerName, ':'); i >= 0 {
-		ownerName = ownerName[i+1:]
-	}
+	// 会话属主校验：仅创建人本人或 admin 可关闭他人会话。owner 精确匹配
+	// 三种属主形态（bare / ssh:user / sess:user，与 list() 同口径）：
+	// SSH 网关注册的挂起会话 owner 带 ssh: 前缀，裸比较会把本人误判为
+	// 「其他用户」而 403。此前「剥最后冒号后缀 + EqualFold」走到另一个
+	// 极端——用户名允许含冒号且大小写敏感（accounts map key），字面
+	// 用户 evil 能关闭 dave:evil 的会话、bob 能关闭 BOB 的会话（关闭
+	// 直达：踢 ws、关 agent 侧终端、移除注册表）。
 	sess := sessionFrom(r.Context())
-	if sess != nil && ownerName != "" && !strings.EqualFold(ownerName, sess.Username) && sess.Role != auth.RoleAdmin {
+	if sess != nil && sess.Role != auth.RoleAdmin &&
+		ts.owner != sess.Username && ts.owner != "ssh:"+sess.Username && ts.owner != "sess:"+sess.Username {
 		fail(w, http.StatusForbidden, 40300, "不能关闭其他用户的终端会话")
 		return
 	}
