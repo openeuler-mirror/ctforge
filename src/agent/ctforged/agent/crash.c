@@ -36,6 +36,43 @@
 
 static char *crKernelRelease(void);
 
+/* ---- 数据源一：kdump 落盘的崩溃 dmesg ---- */
+
+#define CR_CRASH_DIR "/var/crash"
+#define CR_VMCORE_NAME "vmcore-dmesg.txt"
+
+/*
+ * 扫描 /var/crash 找 mtime 最新的 vmcore-dmesg.txt。
+ * 兼容两种落盘布局：kdump 标准的子目录形态（/var/crash/<dir>/vmcore-dmesg.txt）
+ * 与直接放在顶层的形态。返回 malloc 的绝对路径；未找到返回 NULL。
+ */
+static char *crFindVmcore(void) {
+    DIR *d = opendir(CR_CRASH_DIR);
+    if (!d) return NULL;
+    char best[1024] = "";
+    long long best_mt = -1;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char path[1024];
+        if (e->d_type == DT_DIR || e->d_type == DT_UNKNOWN) {
+            /* 子目录形态：/var/crash/<dir>/vmcore-dmesg.txt */
+            snprintf(path, sizeof(path), "%s/%s/%s", CR_CRASH_DIR, e->d_name, CR_VMCORE_NAME);
+        } else {
+            /* 顶层直接文件形态 */
+            if (strcmp(e->d_name, CR_VMCORE_NAME)) continue;
+            snprintf(path, sizeof(path), "%s/%s", CR_CRASH_DIR, e->d_name);
+        }
+        struct stat st;
+        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+        if (st.st_size <= 0) continue;
+        long long mt = (long long)st.st_mtime;
+        if (mt > best_mt) { best_mt = mt; snprintf(best, sizeof(best), "%s", path); }
+    }
+    closedir(d);
+    return best_mt >= 0 ? strdup(best) : NULL;
+}
+
 /* ---- JSON 转义与动态缓冲（本文件 static 独立，与 loginlog.c 同风格） ---- */
 
 static char *crEsc(const char *s) {
@@ -65,6 +102,30 @@ static void crbPut(crBuf *b, const char *s) {
     b->n += l;
 }
 
+/* 整读一个文本文件（上限截断），返回 malloc 的 NUL 结尾缓冲；空文件/不可读返回 NULL */
+static char *crReadFile(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    size_t cap = 65536, n = 0;
+    char *buf = malloc(cap);
+    if (!buf) { fclose(f); return NULL; }
+    size_t r;
+    while ((r = fread(buf + n, 1, cap - n - 1, f)) > 0) {
+        n += r;
+        if (n >= CR_FILE_CAP) break;
+        if (n + 1 >= cap) {
+            cap *= 2;
+            char *nb = realloc(buf, cap);
+            if (!nb) break;
+            buf = nb;
+        }
+    }
+    fclose(f);
+    if (!n) { free(buf); return NULL; }
+    buf[n] = 0;
+    return buf;
+}
+
 /*
  * 宕机日志采集入口：三级数据源各产出至多一个 entry（取到即止的顺序
  * 在 ctc_crash_log_json 内协调）。本骨架先返回空集，采集/提取逐步落位。
@@ -74,7 +135,26 @@ char *ctc_crash_log_json(void) {
     char *ek = crEsc(kernel ? kernel : "");
     crBuf b;
     crbInit(&b);
-    crbPut(&b, "{\"entries\":[],\"total\":0");
+    crbPut(&b, "{\"entries\":[");
+    /* 数据源一：kdump vmcore（存在即说明上次崩溃已落盘，权威源优先） */
+    int total = 0;
+    char *vmcore_path = crFindVmcore();
+    if (vmcore_path) {
+        char *raw = crReadFile(vmcore_path);
+        if (raw) {
+            if (total) crbPut(&b, ",");
+            crbPut(&b, "{\"source\":\"vmcore\",\"panic\":\"\",\"frames\":[],\"events\":[],\"raw_tail\":\"(采集落位中)\"}");
+            total++;
+            free(raw);
+        }
+        free(vmcore_path);
+    }
+    crbPut(&b, "],\"total\":");
+    {
+        char n[16];
+        snprintf(n, sizeof(n), "%d", total);
+        crbPut(&b, n);
+    }
     if (ek && *ek) { crbPut(&b, ",\"kernel\":\""); crbPut(&b, ek); crbPut(&b, "\""); }
     crbPut(&b, ",\"collected_at\":");
     {
