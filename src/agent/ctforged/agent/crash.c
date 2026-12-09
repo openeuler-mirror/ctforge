@@ -497,11 +497,42 @@ static void crPutEvents(crBuf *b, const char *text) {
 }
 
 /*
- * 组装一个崩溃 entry。raw_tail 的提取在后续步骤落位，
- * 此处先输出空串占位，保证字段形状稳定（前端与知识库依赖同一契约）。
+ * 原文尾巴：保留崩溃文本最后 CR_RAW_TAIL_LINES 行（panic 现场、Call Trace
+ * 与寄存器上下文都集中在尾部），供前端原样展示与大模型做全文分析。
+ */
+static void crPutRawTail(crBuf *b, const char *text) {
+    if (!text || !text[0]) { crbPut(b, "\"\""); return; }
+    char ring[CR_RAW_TAIL_LINES][CR_MAX_LINE];
+    int cnt = 0, idx = 0, overflow = 0;
+    size_t pos = 0;
+    while (crNextLine(text, &pos, ring[idx], sizeof(ring[idx]))) {
+        idx = (idx + 1) % CR_RAW_TAIL_LINES;
+        if (cnt < CR_RAW_TAIL_LINES) cnt++; else overflow++;
+    }
+    crBuf t;
+    crbInit(&t);
+    /* 回读起点：写满过（发生滚动）从 idx 起是最旧行；未写满从 0 起 */
+    int start = (cnt < CR_RAW_TAIL_LINES) ? 0 : idx;
+    for (int i = 0; i < cnt; i++) {
+        const char *one = ring[(start + i) % CR_RAW_TAIL_LINES];
+        if (!one[0]) continue;
+        char *e = crEsc(one);
+        if (t.n) crbPut(&t, "\\n"); /* JSON 转义换行（两字符），不是真实换行字节 */
+        crbPut(&t, e);
+        free(e);
+    }
+    crbPut(b, "\"");
+    crbPut(b, t.p);
+    crbPut(b, "\"");
+    free(t.p);
+}
+
+/*
+ * 组装一个崩溃 entry。text 为归一化前的原始采集文本，path 供 vmcore
+ * 源标注崩溃文件位置（前端展示与后续取证用），无则传 NULL。
  */
 static void crAppendEntry(crBuf *b, int *total, const char *source, const char *text,
-                          long long mtime) {
+                          long long mtime, const char *path) {
     if (*total) crbPut(b, ",");
     crbPut(b, "{\"source\":\"");
     crbPut(b, source);
@@ -521,7 +552,16 @@ static void crAppendEntry(crBuf *b, int *total, const char *source, const char *
     crPutFrames(b, text);
     crbPut(b, ",\"events\":");
     crPutEvents(b, text);
-    crbPut(b, ",\"raw_tail\":\"\"}");
+    crbPut(b, ",\"raw_tail\":");
+    crPutRawTail(b, text);
+    if (path && *path) {
+        char *ep = crEsc(path);
+        crbPut(b, ",\"path\":\"");
+        crbPut(b, ep);
+        crbPut(b, "\"");
+        free(ep);
+    }
+    crbPut(b, "}");
     (*total)++;
 }
 
@@ -542,7 +582,7 @@ char *ctc_crash_log_json(void) {
     if (vmcore_path) {
         char *raw = crReadFile(vmcore_path);
         if (raw) {
-            crAppendEntry(&b, &total, "vmcore", raw, vmtime);
+            crAppendEntry(&b, &total, "vmcore", raw, vmtime, vmcore_path);
             free(raw);
         }
         free(vmcore_path);
@@ -552,14 +592,14 @@ char *ctc_crash_log_json(void) {
     char *jprev = crJournalKernel(CR_PREV_BOOT);
     if (jprev) {
         if (crHasPanicTrace(jprev))
-            crAppendEntry(&b, &total, "journal_prev", jprev, 0);
+            crAppendEntry(&b, &total, "journal_prev", jprev, 0, NULL);
         free(jprev);
     }
     /* 数据源三：journalctl 当前启动（运行期 oops/OOM/lockup 现场采集） */
     char *jcur = crJournalKernel(CR_CUR_BOOT);
     if (jcur) {
         if (crHasPanicTrace(jcur) || crHasAnomaly(jcur))
-            crAppendEntry(&b, &total, "journal_current", jcur, 0);
+            crAppendEntry(&b, &total, "journal_current", jcur, 0, NULL);
         free(jcur);
     }
     crbPut(&b, "],\"total\":");
