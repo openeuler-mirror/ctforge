@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -86,6 +87,15 @@ func (m *Manager) load() error {
 	}
 	var list []*Task
 	if err := json.Unmarshal(data, &list); err != nil {
+		// 任务文件坏一个字节不该拦住服务启动——main 对 NewManager
+		// 失败是 log.Fatalf。Unmarshal 失败＝内容确定不可用，先挪
+		// .corrupt 留最近一代供人工抢救（重命名覆盖式，一代足够定位），
+		// 降级空任务表继续跑（首次写入时自然落盘）；备份自身失败则
+		// 原样上抛根因、不动原文件。
+		if rerr := os.Rename(m.path, m.path+".corrupt"); rerr == nil {
+			log.Printf("[tasks] 任务文件损坏，已备份为 %s.corrupt，从空任务表继续: %v", m.path, err)
+			return nil
+		}
 		return err
 	}
 	for _, t := range list {
