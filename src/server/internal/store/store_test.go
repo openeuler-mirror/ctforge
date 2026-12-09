@@ -1,7 +1,9 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -580,5 +582,25 @@ func TestAddAlertTrimsOversizedRestoredRing(t *testing.T) {
 	}
 	if !foundCPU {
 		t.Fatal("收敛中把新到的少数 kind 逐出")
+	}
+}
+
+// TestCrashLogCacheNotSerialized：宕机缓存不进 Agent API 序列化，时间戳保留。
+func TestCrashLogCacheNotSerialized(t *testing.T) {
+	dir := t.TempDir()
+	st := New(dir)
+	st.Register(&Agent{AgentID: "cx", Hostname: "cx", IP: "10.0.0.9", Approval: "approved"})
+	st.CacheCrashLog("cx", json.RawMessage(`{"entries":[{"source":"vmcore"}],"total":1}`))
+	data, _ := json.Marshal(st.ListAgents())
+	if strings.Contains(string(data), "vmcore") || strings.Contains(string(data), `"crash_log":`) {
+		t.Fatal("宕机缓存泄漏进了 agents 列表序列化")
+	}
+	if !strings.Contains(string(data), "crash_log_at") {
+		t.Fatal("采集时间戳应保留在序列化中（采集新近度提示）")
+	}
+	// 缓存本体仍可经定向接口取回
+	got, at := st.CachedCrashLog("cx")
+	if len(got) == 0 || at == 0 {
+		t.Fatal("定向缓存读取应可用")
 	}
 }

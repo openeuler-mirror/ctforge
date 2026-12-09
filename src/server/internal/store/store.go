@@ -60,7 +60,9 @@ type Agent struct {
 	Services   json.RawMessage `json:"services,omitempty"`
 	PkgUpdates json.RawMessage `json:"pkg_updates,omitempty"`
 	Security   json.RawMessage `json:"security,omitempty"`
-	CrashLog   json.RawMessage `json:"crash_log,omitempty"` // 最近一次宕机采集（匹配/分析/离线回看复用）
+	// 宕机采集缓存不进 API 序列化（整包可达几十 KB，列表/详情每刷必带）；
+	// 只经 handleCrashLog / crash-log/match 定向回放，时间戳暴露采集新近度。
+	CrashLog json.RawMessage `json:"-"`
 
 	// ctforged 守护进程状态（agent 注册后自动拉起并上报）
 	// running=运行中 started=刚拉起 failed=拉起失败 not_installed=未安装
@@ -504,8 +506,9 @@ func (s *Store) AddLog(agentID string, e LogEntry) {
 //   - HBHistory/LatencyHist/NetRxHist/NetTxHist：append 会写共享底层数组
 //   - LastMetric：mergeMetric 分级合并会逐字段原地改写
 //
-// 其余指针/切片字段（LastHB/Services/PkgUpdates/Security/NetIfaces）
+// 其余指针/切片字段（LastHB/Services/PkgUpdates/Security/CrashLog/NetIfaces）
 // 只被整体替换、安装后不再改写，共享不可变对象是安全的。
+// CrashLog 不参与 API 序列化（json:"-"），仅 store 内部缓存持有。
 func cloneAgent(a *Agent) *Agent {
 	cp := *a
 	// LastMetric 的切片头（ptr/len/cap）与标量在合并时被原地改写：
@@ -674,7 +677,6 @@ func (s *Store) CachedCrashLog(agentID string) (json.RawMessage, int64) {
 	return a.CrashLog, a.CrashLogAt
 }
 
-// LogStats 汇总日志级别分布。
 func (s *Store) LogStats(agentID string) map[string]int {
 	s.logsMu.RLock()
 	defer s.logsMu.RUnlock()
