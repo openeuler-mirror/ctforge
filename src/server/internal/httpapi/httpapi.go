@@ -26,6 +26,7 @@ import (
 	"ctforge/server/internal/ai"
 	"ctforge/server/internal/auth"
 	"ctforge/server/internal/captcha"
+	"ctforge/server/internal/crash"
 	"ctforge/server/internal/deploy"
 	"ctforge/server/internal/history"
 	"ctforge/server/internal/identity"
@@ -55,6 +56,7 @@ type Server struct {
 	pf        *portfwd.Manager
 	ai        *ai.Analyzer
 	aiCfgPath string
+	crashKB   *crash.Manager
 	dataDir   string // 运行时数据目录（持久化 deploy_config 等）
 	settings  *store.Settings
 	tsdb      *tsdb.Writer // 时序库（nil = 未启用；监控面板查询转发用）
@@ -76,6 +78,7 @@ type Deps struct {
 	AI        *ai.Analyzer
 	Settings  *store.Settings
 	AICfgPath string
+	CrashKB   *crash.Manager
 	DataDir   string       // 运行时数据目录（持久化 deploy_config.json）
 	TSDb      *tsdb.Writer // 时序库查询器（nil = 未启用）
 }
@@ -85,10 +88,11 @@ func New(d Deps) *Server {
 		st: d.Store, agent: d.Agent, auth: d.Auth,
 		captcha: captcha.NewManager(),
 		mux:     http.NewServeMux(),
-		ident: d.Ident, tasks: d.Tasks, rules: d.Rules,
+		ident:   d.Ident, tasks: d.Tasks, rules: d.Rules,
 		engine: d.Engine, deploy: d.Deploy,
 		perms: d.Perms, hist: d.Hist, pf: d.PF,
 		ai: d.AI, aiCfgPath: d.AICfgPath,
+		crashKB: d.CrashKB,
 		dataDir: d.DataDir, settings: d.Settings,
 		tsdb: d.TSDb,
 	}
@@ -243,6 +247,10 @@ func (s *Server) routes() {
 
 	// AI
 	s.mux.HandleFunc("/api/ai/config", s.withAuth(auth.RoleAdmin, s.handleAIConfig))
+
+	// 宕机知识库（全局）
+	s.mux.HandleFunc("/api/crash/patterns", s.withAuth(auth.RoleViewer, s.handleCrashPatterns))
+	s.mux.HandleFunc("/api/crash/patterns/", s.withAuth(auth.RoleViewer, s.handleCrashPatternByID))
 
 	// 安全中心（全局）：态势聚合 / 全量复检
 	s.mux.HandleFunc("/api/security/posture", s.withAuth(auth.RoleViewer, s.handleSecurityPosture))
