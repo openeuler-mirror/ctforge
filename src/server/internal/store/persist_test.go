@@ -2,7 +2,9 @@ package store
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -182,5 +184,98 @@ func TestPersisterDiscoveredRoundtrip(t *testing.T) {
 	}
 	if _, ok := s2.GetAgent("e-1"); !ok {
 		t.Fatal("已注册未批准的 agent 不得被剪枝误删（批准状态凭空消失）")
+	}
+}
+
+// TestPersisterAlertsRoundtrip 告警环必须随持久化往返：不落盘则重启即
+// 无声消警——未解决告警（主机带病运行的可见凭据）与已解决历史（审计
+// 窗口）一并蒸发，面板绿灯直到同一故障重新触发。配套触发器：新增/解决
+// 即落盘，否则「上次落盘后已解决」的告警会按旧快照复活为未解决（幽灵
+// 告警）；状态型合并不触发——监控按心跳重复触发，逐次落盘只有写放大。
+func TestPersisterAlertsRoundtrip(t *testing.T) {
+	s1 := New()
+	s1.Register(&Agent{AgentID: "a1", Hostname: "h1", MachineID: "m1", Approval: "approved"})
+
+	var persists int
+	s1.OnPersist = func() { persists++ }
+	s1.AddAlert(&Alert{ID: "al-1", AgentID: "a1", Kind: "net_down", Level: "warning", Title: "网络断开", Detail: "链路失联", CreatedAt: 100})
+	if persists != 1 {
+		t.Fatalf("新增告警应触发落盘，实际 %d 次", persists)
+	}
+	s1.AddAlert(&Alert{ID: "al-2", AgentID: "a1", Kind: "ssh_login", Level: "info", Title: "SSH 登录", Detail: "u@h", CreatedAt: 200})
+	if persists != 2 {
+		t.Fatalf("事件型告警逐条新增也应触发落盘，实际 %d 次", persists)
+	}
+	s1.ResolveAlertByID("a1", "al-2")
+	if persists != 3 {
+		t.Fatalf("按 ID 解决应触发落盘（防幽灵复活），实际 %d 次", persists)
+	}
+	s1.AddAlert(&Alert{ID: "al-3", AgentID: "a1", Kind: "net_down", Level: "critical", Title: "网络断开", Detail: "升级详情", CreatedAt: 300})
+	if persists != 3 {
+		t.Fatalf("状态型合并不应逐次落盘（心跳重复触发写放大），实际 %d 次", persists)
+	}
+	s1.AddAlert(&Alert{ID: "al-4", AgentID: "a1", Kind: "disk_full", Level: "critical", Title: "磁盘将满", Detail: "95%", CreatedAt: 400})
+	if persists != 4 {
+		t.Fatalf("新增告警应触发落盘，实际 %d 次", persists)
+	}
+	s1.ResolveAlert("a1", "disk_full")
+	if persists != 5 {
+		t.Fatalf("kind 级解决应触发落盘，实际 %d 次", persists)
+	}
+	s1.ResolveAlert("a1", "no_such_kind")
+	if persists != 5 {
+		t.Fatalf("空转解决（无匹配）不应触发落盘，实际 %d 次", persists)
+	}
+
+	path := filepath.Join(t.TempDir(), "persist.json")
+	if err := NewPersister(path, s1).Save(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "al-1") || !strings.Contains(string(data), "al-2") {
+		t.Fatal("告警环（未解决+已解决）必须随持久化落盘")
+	}
+
+	s2 := New()
+	if err := NewPersister(path, s2).Load(); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := s2.GetAgent("a1")
+	if !ok {
+		t.Fatal("agent 应随重启恢复")
+	}
+	var unresolved, resolvedByID, resolvedKind int
+	for _, e := range a.Alerts {
+		switch e.ID {
+		case "al-1":
+			if e.Resolved {
+				t.Fatal("al-1 应保持未解决")
+			}
+			if e.Detail != "升级详情" || e.Level != "critical" {
+				t.Fatalf("al-1 应为落盘时的合并态，实际 %+v", e)
+			}
+			unresolved++
+		case "al-2":
+			if !e.Resolved || e.ResolvedAt == 0 {
+				t.Fatalf("al-2 解决历史应保留解决态，实际 %+v", e)
+			}
+			resolvedByID++
+		case "al-4":
+			if !e.Resolved || e.ResolvedAt == 0 {
+				t.Fatalf("al-4 解决历史应保留解决态，实际 %+v", e)
+			}
+			resolvedKind++
+		case "al-3":
+			t.Fatal("状态型合并不得新增条目（al-3 应并入 al-1）")
+		}
+	}
+	if unresolved != 1 {
+		t.Fatal("未解决告警应随重启恢复（否则重启即无声消警）")
+	}
+	if resolvedByID != 1 || resolvedKind != 1 {
+		t.Fatal("已解决告警历史应随重启恢复（审计窗口不得蒸发）")
 	}
 }

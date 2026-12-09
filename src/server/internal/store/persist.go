@@ -33,6 +33,7 @@ type PersistRecord struct {
 	DiskPercent   float64    `json:"disk_percent,omitempty"`
 	Asset         *AssetInfo `json:"asset,omitempty"`      // CMDB 资产信息（责任人/环境等，管理员维护）
 	AlertRule     *AlertRule `json:"alert_rule,omitempty"` // 主机级告警规则（流量/SSH 登录阈值）
+	Alerts        []*Alert   `json:"alerts,omitempty"`     // 告警环快照（未解决告警+已解决历史）：不落盘则重启即无声消警
 }
 
 type Persister struct {
@@ -104,6 +105,13 @@ func (p *Persister) Load() error {
 		a.OfflineCount = r.OfflineCount
 		a.Asset = r.Asset
 		a.AlertRule = r.AlertRule
+		// 告警环恢复：未解决告警是运维事实（主机带病运行的可见凭据），
+		// 已解决历史是审计窗口——不恢复=重启无声消警。恢复态可能带出
+		// 超上限旧环（旧版本/手改数据），收敛到环上限。
+		if len(r.Alerts) > 0 {
+			a.Alerts = r.Alerts
+			trimAlertsLocked(a)
+		}
 		if r.OSVersion != "" {
 			a.OSVersion = r.OSVersion
 			a.Kernel = r.Kernel
@@ -135,6 +143,24 @@ func snapshotAlertRule(r *AlertRule) *AlertRule {
 	return &cp
 }
 
+// snapshotAlerts 深拷贝告警环（与 snapshotAsset 同一原因：marshal 在
+// agentsMu 外跑，而 AddAlert/Resolve 对既有元素原地改写——共享指针会
+// 读到撕裂状态）。nil 元素占位保持环序与长度语义。
+func snapshotAlerts(src []*Alert) []*Alert {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]*Alert, len(src))
+	for i, e := range src {
+		if e == nil {
+			continue
+		}
+		ec := *e
+		out[i] = &ec
+	}
+	return out
+}
+
 // records 取当前批准状态快照（锁内深拷贝，Asset 不与活对象共享）。
 func (p *Persister) records() []*PersistRecord {
 	p.st.agentsMu.RLock()
@@ -157,6 +183,7 @@ func (p *Persister) records() []*PersistRecord {
 			DiskPercent: a.DiskPercent,
 			Asset:       snapshotAsset(a.Asset),
 			AlertRule:   snapshotAlertRule(a.AlertRule),
+			Alerts:      snapshotAlerts(a.Alerts),
 		})
 	}
 	return list
