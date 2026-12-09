@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -63,6 +64,15 @@ func (m *Manager) load() error {
 	}
 	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
+		// 路由配置坏一个字节不该拦住整个监控栈启动——main 对
+		// NewManager 失败是 log.Fatalf。Unmarshal 失败＝内容确定不可用，
+		// 先挪 .corrupt 留最近一代供人工抢救（重命名覆盖式，一代足够定位），
+		// 降级空配置继续跑；备份自身失败则原样上抛根因、不动原文件。
+		if rerr := os.Rename(m.path, m.path+".corrupt"); rerr == nil {
+			log.Printf("[rules] 配置文件损坏，已备份为 %s.corrupt，从空配置继续: %v", m.path, err)
+			m.cfg = &Config{Rules: []*Rule{}}
+			return nil
+		}
 		return err
 	}
 	m.cfg = &cfg
