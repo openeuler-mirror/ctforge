@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -238,5 +239,52 @@ func TestUpdateValidatesCronBeforeMutating(t *testing.T) {
 	// 副作用检查二：启用态不应被覆盖
 	if !m.tasks["t1"].Enabled {
 		t.Fatalf("被拒绝的更新请求不应有副作用：任务不应被禁用")
+	}
+}
+
+// TestNewManagerBacksUpCorruptFile 任务文件损坏必须先抢救再降级：main 对
+// NewManager 失败是 log.Fatalf——任务文件坏一个字节不该拦住整个服务启动。
+// 抢救副本留最近一代供人工恢复；降级后的首次写入不得殃及副本。
+func TestNewManagerBacksUpCorruptFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	garbage := []byte("{not json")
+	if err := os.WriteFile(path, garbage, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(path)
+	if err != nil {
+		t.Fatalf("损坏的任务文件应降级为空任务表继续运行（main 对该失败是 Fatal），实际 err=%v", err) // RED on HEAD
+	}
+	bak, err := os.ReadFile(path + ".corrupt")
+	if err != nil {
+		t.Fatalf("损坏文件应被备份为 .corrupt 供人工抢救: %v", err) // RED on HEAD
+	}
+	if string(bak) != string(garbage) {
+		t.Fatalf("备份内容应与原文件逐字节一致，实际 %q", bak)
+	}
+
+	// 降级后服务可继续：建任务正常入库落盘，原路径写新快照，副本原样
+	if err := m.Create(&Task{Name: "hello", Cron: "*/5 * * * *", Command: "echo hi"}); err != nil {
+		t.Fatalf("降级后的管理器应可正常建任务: %v", err)
+	}
+	if bak2, err := os.ReadFile(path + ".corrupt"); err != nil || string(bak2) != string(garbage) {
+		t.Fatalf("降级后的落盘不得破坏抢救副本: %v", err)
+	}
+	m2, err := NewManager(path)
+	if err != nil {
+		t.Fatalf("降级后落盘的新快照应可重载: %v", err)
+	}
+	if got := m2.List(); len(got) != 1 || got[0].Name != "hello" {
+		t.Fatalf("重载后应为降级后保存的任务，实际 %d 条", len(got))
+	}
+
+	// 读错误（此处路径是目录）不算损坏：不上备份、原样上抛——文件可能
+	// 是好的，降级反而会掩盖真实故障
+	dirPath := filepath.Join(t.TempDir(), "tasks.json")
+	if err := os.Mkdir(dirPath, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewManager(dirPath); err == nil {
+		t.Fatal("读错误应原样上抛，不走降级")
 	}
 }
