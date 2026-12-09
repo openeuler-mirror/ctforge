@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,6 +84,10 @@ type Manager struct {
 	loginLogMax  int
 }
 
+// errCorrupt 账户文件内容确定不可用（已挪 .corrupt 备份，可安全降级回
+// 首次启动语义）。
+var errCorrupt = errors.New("accounts file corrupt")
+
 func NewManager(path string) (*Manager, error) {
 	m := &Manager{
 		path:         path,
@@ -93,10 +98,11 @@ func NewManager(path string) (*Manager, error) {
 		loginLogMax:  2000,
 	}
 	if err := m.load(); err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
+		if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errCorrupt) {
 			return nil, err
 		}
-		// 首次启动：创建默认管理员
+		// 首次启动或损坏降级：重建默认管理员（MustChange 强制首登
+		// 改密）——空账户表没有恢复入口，无人能登录等于服务仍不可用
 		if err := m.createDefaultAdmin(); err != nil {
 			return nil, err
 		}
@@ -129,6 +135,14 @@ func (m *Manager) load() error {
 	}
 	var list []*Account
 	if err := json.Unmarshal(data, &list); err != nil {
+		// 账户文件坏一个字节不该拦住服务启动——main 对 NewManager
+		// 失败是 log.Fatalf。内容确定不可用：先挪 .corrupt 留最近一代
+		// 供人工找回旧账户（重命名覆盖式），交 NewManager 降级回首次
+		// 启动语义。备份失败原样上抛根因、不动原文件。
+		if rerr := os.Rename(m.path, m.path+".corrupt"); rerr == nil {
+			log.Printf("[auth] 账户文件损坏，已备份为 %s.corrupt，将重建默认管理员: %v", m.path, err)
+			return errCorrupt
+		}
 		return err
 	}
 	for _, a := range list {

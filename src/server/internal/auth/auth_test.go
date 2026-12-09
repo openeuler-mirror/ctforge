@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -253,5 +255,60 @@ func TestUpdateAccountValidatesBeforeMutating(t *testing.T) {
 	}
 	if s2.Role != RoleOperator {
 		t.Fatalf("被拒绝的更新请求不应有副作用：角色应保持 operator，实际 %s", s2.Role)
+	}
+}
+
+// TestNewManagerBacksUpCorruptFile 账户文件损坏必须先抢救再降级：main 对
+// NewManager 失败是 log.Fatalf——账户文件坏一个字节不该拦住整个服务启动。
+// 降级回首次启动语义：重建默认管理员（空账户表没有恢复入口，无人能登录
+// 等于服务仍然不可用）；抢救副本留最近一代供人工找回旧账户。
+func TestNewManagerBacksUpCorruptFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "accounts.json")
+	garbage := []byte("{not json")
+	if err := os.WriteFile(path, garbage, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(path)
+	if err != nil {
+		t.Fatalf("损坏的账户文件应降级重建默认管理员（main 对该失败是 Fatal），实际 err=%v", err) // RED on HEAD
+	}
+	bak, err := os.ReadFile(path + ".corrupt")
+	if err != nil {
+		t.Fatalf("损坏文件应被备份为 .corrupt 供人工找回旧账户: %v", err) // RED on HEAD
+	}
+	if string(bak) != string(garbage) {
+		t.Fatalf("备份内容应与原文件逐字节一致，实际 %q", bak)
+	}
+
+	// 降级后有人能登录：默认管理员 admin/admin123，MustChange 强制改密
+	acc, ok := m.CheckPassword("admin", "admin123")
+	if !ok {
+		t.Fatal("降级后应有可登录的默认管理员 admin/admin123")
+	}
+	if acc.Role != RoleAdmin || !acc.MustChange {
+		t.Fatalf("默认管理员应为 admin 角色且强制改密，实际 role=%s mustChange=%v", acc.Role, acc.MustChange)
+	}
+
+	// 降级后的首次落盘写新快照，副本原样
+	if bak2, err := os.ReadFile(path + ".corrupt"); err != nil || string(bak2) != string(garbage) {
+		t.Fatalf("降级后的落盘不得破坏抢救副本: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []*Account
+	if err := json.Unmarshal(data, &list); err != nil || len(list) != 1 {
+		t.Fatalf("原路径应为降级后保存的账户快照（1 个默认管理员），实际 %s err=%v", data, err)
+	}
+
+	// 读错误（此处路径是目录）不算损坏：不上备份、原样上抛——文件可能
+	// 是好的，降级反而会掩盖真实故障
+	dirPath := filepath.Join(t.TempDir(), "accounts.json")
+	if err := os.Mkdir(dirPath, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewManager(dirPath); err == nil {
+		t.Fatal("读错误应原样上抛，不走降级")
 	}
 }
