@@ -64,3 +64,57 @@ var builtinPatterns = []Pattern{
 		Advice:   "结合 panic 原因行与堆栈判断根因；开启 kdump 收集 vmcore 以便离线分析。",
 	},
 }
+
+// storagePatterns 追加在 builtinPatterns 之后：文件系统 / 块设备 / 硬件错误
+// 侧的常见崩溃与损坏模式（与内核侧模式分两个函数便于阅读与裁剪）。
+var storagePatterns = []Pattern{
+	{
+		ID: "kb-ext4-error", Name: "EXT4 文件系统错误", Enabled: true, Severity: "critical", Builtin: true,
+		Keywords: []string{"EXT4-fs error"},
+		Funcs:    []string{"ext4_journal_check_start", "ext4_find_entry", "ext4_lookup", "ext4_map_blocks"},
+		Advice:   "文件系统元数据或日志异常。检查磁盘健康（SMART）与是否异常断电，必要时 fsck；持续性错误应尽快迁移数据。",
+	},
+	{
+		ID: "kb-xfs-error", Name: "XFS 文件系统错误", Enabled: true, Severity: "critical", Builtin: true,
+		Keywords: []string{"XFS"},
+		Funcs:    []string{"xfs_da_read_buf", "xfs_bmapi_read", "xfs_log_force", "xfs_ail_push"},
+		Advice:   "XFS 报元数据损坏或 IO 失败。先核查底层设备（多路径/RAID 卡）日志；xfs_repair 需在卸载后执行。",
+	},
+	{
+		ID: "kb-btrfs-error", Name: "BTRFS 文件系统错误", Enabled: true, Severity: "critical", Builtin: true,
+		Keywords: []string{"BTRFS error", "BTRFS warning"},
+		Advice:   "BTRFS 事务中止多为底层 IO 错误传导。检查设备健康与 csum 校验错误计数，评估 btrfs scrub/rescue。",
+	},
+	{
+		ID: "kb-nfs-hang", Name: "NFS 服务端无响应", Enabled: true, Severity: "warning", Builtin: true,
+		Keywords: []string{"nfs: server", "NFS: server not responding"},
+		Funcs:    []string{"nfs_wait_on_request", "rpc_wait_bit_killable"},
+		Advice:   "NFS 请求超时导致任务堆积。排查网络质量与服务端负载；评估 softer 挂载选项与 timeo/retrans 调优。",
+	},
+	{
+		ID: "kb-io-error", Name: "块设备 IO 错误", Enabled: true, Severity: "critical", Builtin: true,
+		Keywords: []string{"I/O error", "medium error", "critical target error", "offline device"},
+		Funcs:    []string{"blk_update_request", "scsi_io_completion"},
+		Advice:   "底层盘/链路读写失败。核对 SMART 与 dmesg 中 SCSI 错误，检查线缆/HBA/RAID 卡；坏盘尽快替换。",
+	},
+	{
+		ID: "kb-hw-error", Name: "硬件机器检查（MCE）", Enabled: true, Severity: "critical", Builtin: true,
+		Keywords: []string{"Machine check", "Hardware Error", "mce:"},
+		Funcs:    []string{"do_machine_check"},
+		Advice:   "CPU/内存/总线级硬件错误。用 mcelog/rasdaemon 定位 DIMM 或 CPU 槽位，联系硬件维保更换部件。",
+	},
+	{
+		ID: "kb-segfault", Name: "用户态进程段错误", Enabled: true, Severity: "info", Builtin: true,
+		Keywords: []string{"segfault at"},
+		Advice:   "用户态崩溃（非内核宕机）。结合进程名排查应用缺陷或依赖库；内核侧通常无需处置。",
+	},
+	{
+		ID: "kb-kernel-oops", Name: "内核 oops（未致死）", Enabled: true, Severity: "warning", Builtin: true,
+		Keywords: []string{"Oops:"},
+		Advice:   "oops 后进程被杀但内核通常存活。记录堆栈并观察是否复发；连续 oops 应按 panic 同级处理。",
+	},
+}
+
+func init() {
+	builtinPatterns = append(builtinPatterns, storagePatterns...)
+}
