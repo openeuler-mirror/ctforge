@@ -140,3 +140,47 @@ func TestPersisterAlertRuleRoundtrip(t *testing.T) {
 		t.Error("GetAgent leaked live alert rule pointer")
 	}
 }
+
+// TestPersisterDiscoveredRoundtrip Discovered 标志必须随持久化往返保留：
+// 恢复丢失后，PruneDiscovered 对「重启前在播、重启后停播」的 pending
+// 预记录失效——僵尸「待接入」永不清理。反向保护：已注册未批准（非广播
+// 预记录）的 agent 不得因补 True 被误剪——离线 3 分钟批准状态就凭空消失。
+func TestPersisterDiscoveredRoundtrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "persist.json")
+
+	s1 := New()
+	s1.Discover(&Agent{AgentID: "d-1", Hostname: "hd", IP: "10.0.0.9"})  // 广播发现：pending+discovered
+	s1.Register(&Agent{AgentID: "e-1", Hostname: "he", MachineID: "me"}) // 注册上线
+	s1.SetApproval("e-1", "pending", "")                                 // 已注册未批准：不是广播预记录
+	if err := NewPersister(path, s1).Save(); err != nil {
+		t.Fatal(err)
+	}
+
+	s2 := New()
+	if err := NewPersister(path, s2).Load(); err != nil {
+		t.Fatal(err)
+	}
+	d, ok := s2.GetAgent("d-1")
+	if !ok {
+		t.Fatal("pending 发现记录应随重启恢复")
+	}
+	if !d.Discovered {
+		t.Fatal("Discovered 应随持久化往返保留（丢失即剪枝免疫，僵尸待接入永不清理）")
+	}
+	e, ok := s2.GetAgent("e-1")
+	if !ok {
+		t.Fatal("已注册未批准的 agent 应随重启恢复")
+	}
+	if e.Discovered {
+		t.Fatal("已注册（非广播预记录）的 agent 不得被标成 Discovered——会被 PruneDiscovered 误删")
+	}
+
+	// 行为后果：停播的 pending 预记录重启后仍可剪；enrolled-pending 保留
+	s2.PruneDiscovered(0)
+	if _, ok := s2.GetAgent("d-1"); ok {
+		t.Fatal("重启后停播的 pending 发现记录应仍可被剪枝")
+	}
+	if _, ok := s2.GetAgent("e-1"); !ok {
+		t.Fatal("已注册未批准的 agent 不得被剪枝误删（批准状态凭空消失）")
+	}
+}
