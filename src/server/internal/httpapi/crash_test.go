@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"ctforge/server/internal/agentconn"
+	"ctforge/server/internal/ai"
 	"ctforge/server/internal/auth"
 	"ctforge/server/internal/crash"
 	"ctforge/server/internal/monitor"
@@ -245,4 +246,102 @@ func mustData(t *testing.T, rec *httptest.ResponseRecorder) json.RawMessage {
 		t.Fatalf("业务码非 0: %d body=%s", env.Code, rec.Body.String())
 	}
 	return env.Data
+}
+
+// TestCrashAnalyzeWithFakeGateway：假 OpenAI 网关走完 crash-analyze 全链——
+// 缓存现场 → 知识库匹配 → prompt 组装 → 网关调用 → analysis+match 一并返回。
+// 同时断言喂给网关的 prompt 里带上了堆栈函数与未命中提示（prompt 组装回归）。
+func TestCrashAnalyzeWithFakeGateway(t *testing.T) {
+	s, admin, _ := newCrashTestServer(t)
+
+	var gotSys, gotUser string
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model    string `json:"model"`
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		for _, m := range body.Messages {
+			if m.Role == "system" {
+				gotSys = m.Content
+			} else {
+				gotUser = m.Content
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"summary\":\"OOM 引发 panic\",\"issues\":[{\"title\":\"内存耗尽\",\"level\":\"critical\",\"detail\":\"stress-ng 触发\",\"metric\":\"4GB\"}],\"suggests\":[\"限制内存压力\"]}"}}]}`))
+	}))
+	defer gw.Close()
+	s.ai = ai.NewAnalyzer(&ai.Config{Enabled: true, BaseURL: gw.URL, APIKey: "test-key", Model: "fake-model"})
+
+	s.st.CacheCrashLog("cr-host", proto.MustPayload(&proto.CrashLogResult{
+		Kernel:      "5.10.0-crash",
+		CollectedAt: 1700000000000,
+		Entries: []proto.CrashLogEntry{{
+			Source:  "journal_prev",
+			Panic:   "Kernel panic - not syncing: Attempted to kill init",
+			Frames:  []proto.CrashFrame{{Func: "do_exit", Raw: "do_exit+0x1/0x2"}},
+			Events:  []proto.CrashEvent{{Kind: "oom", Line: "Out of memory: Killed process 1 (init)"}},
+			RawTail: "Out of memory: Killed process 1 (init)",
+		}},
+	}))
+
+	rec := serveCrash(s, admin, http.MethodPost, "/api/agents/cr-host/crash-analyze", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("AI 分析应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Analysis ai.Analysis       `json:"analysis"`
+		Match    crash.MatchReport `json:"match"`
+	}
+	if err := json.Unmarshal(mustData(t, rec), &out); err != nil {
+		t.Fatalf("解码: %v", err)
+	}
+	if out.Analysis.Summary != "OOM 引发 panic" || len(out.Analysis.Suggests) != 1 {
+		t.Fatalf("analysis 不符: %+v", out.Analysis)
+	}
+	if out.Match.Matched != 1 || len(out.Match.Reports[0].Hits) == 0 {
+		t.Fatalf("match 不符: %+v", out.Match)
+	}
+	if !strings.Contains(gotSys, "内核") {
+		t.Fatalf("system prompt 应为内核工程师人设：%q", gotSys[:min(60, len(gotSys))])
+	}
+	if !strings.Contains(gotUser, "do_exit") || !strings.Contains(gotUser, "Out of memory") {
+		t.Fatalf("user prompt 应携带堆栈与事件线索：%q", gotUser[:min(120, len(gotUser))])
+	}
+}
+
+// TestCrashAnalyzeDisabledGateway：AI 未启用 → 40010，提示配置 API Key。
+func TestCrashAnalyzeDisabledGateway(t *testing.T) {
+	s, admin, _ := newCrashTestServer(t)
+	s.ai = nil
+	rec := serveCrash(s, admin, http.MethodPost, "/api/agents/cr-host/crash-analyze", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("AI 未启用应 400，实际 %d", rec.Code)
+	}
+	var env struct {
+		Code int `json:"code"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &env)
+	if env.Code != 40010 {
+		t.Fatalf("业务码应 40010，实际 %d", env.Code)
+	}
+}
+
+// TestCrashAnalyzeNoSites：缓存里没有崩溃现场 → 40011（无可分析内容）。
+func TestCrashAnalyzeNoSites(t *testing.T) {
+	s, admin, _ := newCrashTestServer(t)
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"}}]}`))
+	}))
+	defer gw.Close()
+	s.ai = ai.NewAnalyzer(&ai.Config{Enabled: true, BaseURL: gw.URL, APIKey: "k", Model: "m"})
+	s.st.CacheCrashLog("cr-host", proto.MustPayload(&proto.CrashLogResult{Kernel: "k", Entries: nil}))
+	rec := serveCrash(s, admin, http.MethodPost, "/api/agents/cr-host/crash-analyze", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("无现场应 400，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
 }
