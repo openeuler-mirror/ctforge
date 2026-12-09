@@ -2,6 +2,7 @@ package notify
 
 import (
 	"encoding/base64"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -56,5 +57,46 @@ func TestHTMLBodyEscapesAgentData(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("htmlBody 缺少 %q: %s", want, body)
 		}
+	}
+}
+
+// TestSendEmailSessionTimeout email 路径的会话预算：对"收下连接后不再
+// 说话"的服务器（tcp tarpit——真实世界对应防火墙 DROP 或僵死的 SMTP
+// 网关），发送必须在预算内报错返回。旧实现 tls.Dial 与 smtp.SendMail
+// 均无 deadline：monitor 每次告警通知泄漏一个永久阻塞的 goroutine，
+// notify/test 端点同步发送则永久挂起。
+func TestSendEmailSessionTimeout(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("无法建立本地监听: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c // 沉默服务器：连接保持打开、既不 greeting 也不读
+		}
+	}()
+	s := NewSender()
+	s.timeout = 300 * time.Millisecond // 测试用短预算
+	ch := &Channel{
+		Type: "email", Enabled: true,
+		SMTPHost: "127.0.0.1", SMTPPort: ln.Addr().(*net.TCPAddr).Port,
+		From: "ctforge@example.com", To: []string{"ops@example.com"},
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Send(ch, &Message{Title: "probe", Content: "body", Level: "warning", At: time.Now()})
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatalf("对沉默服务器的发送不应成功")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("sendEmail 对沉默服务器阻塞超过 5s：会话无 deadline")
 	}
 }
