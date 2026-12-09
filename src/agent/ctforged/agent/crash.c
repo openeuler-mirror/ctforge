@@ -44,9 +44,10 @@ static char *crKernelRelease(void);
 /*
  * 扫描 /var/crash 找 mtime 最新的 vmcore-dmesg.txt。
  * 兼容两种落盘布局：kdump 标准的子目录形态（/var/crash/<dir>/vmcore-dmesg.txt）
- * 与直接放在顶层的形态。返回 malloc 的绝对路径；未找到返回 NULL。
+ * 与直接放在顶层的形态。返回 malloc 的绝对路径（mtime 经出参带回）；未找到返回 NULL。
  */
-static char *crFindVmcore(void) {
+static char *crFindVmcore(long long *mtime_out) {
+    if (mtime_out) *mtime_out = 0;
     DIR *d = opendir(CR_CRASH_DIR);
     if (!d) return NULL;
     char best[1024] = "";
@@ -70,7 +71,9 @@ static char *crFindVmcore(void) {
         if (mt > best_mt) { best_mt = mt; snprintf(best, sizeof(best), "%s", path); }
     }
     closedir(d);
-    return best_mt >= 0 ? strdup(best) : NULL;
+    if (best_mt < 0) return NULL;
+    if (mtime_out) *mtime_out = best_mt;
+    return strdup(best);
 }
 
 /* ---- JSON 转义与动态缓冲（本文件 static 独立，与 loginlog.c 同风格） ---- */
@@ -186,9 +189,162 @@ static char *crJournalKernel(int which) {
     return buf;
 }
 
+/* ---- 行遍历、前缀归一化与崩溃要点提取 ---- */
+
+#define CR_MAX_LINE 2048
+
+typedef struct {
+    long long epoch_sec;      /* journalctl short-unix 行首墙钟秒，0=无 */
+    double rel_sec;           /* dmesg [123.456] 相对秒，<0=无 */
+    char text[CR_MAX_LINE];   /* 剥掉全部前缀后的消息文本 */
+} crLine;
+
+/*
+ * 行遍历：取 text 中从 *pos 起的下一行（剥掉行尾 \r\n）拷入 line。
+ * 返回 1 表示取到一行（可能是空行），0 表示遍历结束；*pos 前进到下一行行首。
+ */
+static int crNextLine(const char *text, size_t *pos, char *line, size_t cap) {
+    if (!text || !pos || !line || cap < 2) return 0;
+    size_t start = *pos;
+    if (!text[start]) return 0;
+    const char *p = text + start;
+    const char *nl = strchr(p, '\n');
+    size_t raw = nl ? (size_t)(nl - p) : strlen(p);
+    size_t n = raw < cap - 1 ? raw : cap - 1;
+    memcpy(line, p, n);
+    line[n] = 0;
+    while (n > 0 && line[n - 1] == '\r') line[--n] = 0;
+    *pos = nl ? (start + raw + 1) : (start + raw);
+    return 1;
+}
+
+/*
+ * 归一化一行原始日志，剥掉三类前缀：
+ *   1. journalctl short-unix 的行首墙钟时间戳（<epoch 秒.微秒>，整数部分即秒）
+ *   2. dmesg 相对时间戳（[ 1234.567890]）
+ *   3. klogctl 级别标签（<3>）与 journalctl 短格式 "kernel: " 标识
+ * 归一化结果（含时间元数据）写入 out。
+ */
+static void crParseLine(const char *raw, crLine *out) {
+    if (!raw || !out) return;
+    memset(out, 0, sizeof(*out));
+    out->rel_sec = -1;
+    const char *p = raw;
+    while (*p == ' ' || *p == '\t') p++;
+    /* <3> 级别标签（klogctl 形态） */
+    if (*p == '<') {
+        const char *q = p + 1;
+        while (*q >= '0' && *q <= '9') q++;
+        if (*q == '>' && q > p + 1) p = q + 1;
+    }
+    if (*p == '[') {
+        /* dmesg 相对时间戳 */
+        char *end = NULL;
+        double v = strtod(p + 1, &end);
+        if (end && *end == ']' && v >= 0) {
+            out->rel_sec = v;
+            p = end + 1;
+        }
+    } else {
+        /* journalctl short-unix：<epoch_sec>.<micro>（整数部分即墙钟秒） */
+        const char *q = p, *dot = NULL;
+        while ((*q >= '0' && *q <= '9') || *q == '.') {
+            if (*q == '.') { if (dot) break; dot = q; }
+            q++;
+        }
+        if (dot && q > dot + 1 && (*q == ' ' || *q == '\t')) {
+            out->epoch_sec = strtoll(p, NULL, 10);
+            p = q;
+        }
+    }
+    while (*p == ' ' || *p == '\t') p++;
+    if (!strncasecmp(p, "kernel: ", 8)) p += 8;
+    size_t l = strlen(p);
+    while (l > 0 && (p[l - 1] == '\r' || p[l - 1] == '\n')) l--;
+    if (l >= CR_MAX_LINE) l = CR_MAX_LINE - 1;
+    memcpy(out->text, p, l);
+    out->text[l] = 0;
+}
+
+/* 归一化后的行是否为崩溃原因行（panic/oops/BUG/保护性异常） */
+static int crIsPanicLine(const char *t) {
+    if (!t) return 0;
+    return !strncmp(t, "Kernel panic", 12) || !strncmp(t, "Oops:", 5) ||
+           !strncmp(t, "BUG:", 4) ||
+           !strncmp(t, "general protection fault", 24) ||
+           !strncmp(t, "Unable to handle", 16);
+}
+
+/*
+ * 提取崩溃原因：第一处 panic/oops 行的归一化文本。
+ * 命中返回 malloc 的 JSON 字符串值（带引号），未命中返回 NULL。
+ */
+static char *crPanicReason(const char *text) {
+    if (!text) return NULL;
+    char line[CR_MAX_LINE];
+    size_t pos = 0;
+    while (crNextLine(text, &pos, line, sizeof(line))) {
+        crLine ln;
+        crParseLine(line, &ln);
+        if (!ln.text[0] || !crIsPanicLine(ln.text)) continue;
+        char *esc = crEsc(ln.text);
+        size_t cap = strlen(esc) + 3;
+        char *out = malloc(cap);
+        if (out) snprintf(out, cap, "\"%s\"", esc);
+        free(esc);
+        return out;
+    }
+    return NULL;
+}
+
+/*
+ * 崩溃时刻：优先 panic/oops 行自带的墙钟时间；没有时退而取日志的
+ * 最后一行墙钟时间（上一次启动日志的尾部≈崩溃前瞬间）；都没有再退
+ * 回调用方给的场景兜底（vmcore 文件 mtime）。全部不可得返回 0。
+ */
+static long long crCrashTime(const char *text, long long fallback) {
+    if (!text) return fallback;
+    char line[CR_MAX_LINE];
+    size_t pos = 0;
+    long long last_ep = 0;
+    while (crNextLine(text, &pos, line, sizeof(line))) {
+        crLine ln;
+        crParseLine(line, &ln);
+        if (ln.epoch_sec > 0) last_ep = ln.epoch_sec;
+        if (!ln.text[0] || !crIsPanicLine(ln.text)) continue;
+        if (ln.epoch_sec > 0) return ln.epoch_sec;
+    }
+    return last_ep > 0 ? last_ep : fallback;
+}
+
+/*
+ * 组装一个崩溃 entry。frames/events/raw_tail 的提取在后续步骤落位，
+ * 此处先输出空集占位，保证字段形状稳定（前端与知识库依赖同一契约）。
+ */
+static void crAppendEntry(crBuf *b, int *total, const char *source, const char *text,
+                          long long mtime) {
+    if (*total) crbPut(b, ",");
+    crbPut(b, "{\"source\":\"");
+    crbPut(b, source);
+    crbPut(b, "\",\"crash_time\":");
+    {
+        char t[32];
+        snprintf(t, sizeof(t), "%lld", crCrashTime(text, mtime));
+        crbPut(b, t);
+    }
+    crbPut(b, ",\"panic\":");
+    {
+        char *panic = crPanicReason(text);
+        crbPut(b, panic ? panic : "null");
+        free(panic);
+    }
+    crbPut(b, ",\"frames\":[],\"events\":[],\"raw_tail\":\"\"}");
+    (*total)++;
+}
+
 /*
  * 宕机日志采集入口：三级数据源各产出至多一个 entry（取到即止的顺序
- * 在 ctc_crash_log_json 内协调）。本骨架先返回空集，采集/提取逐步落位。
+ * 在此协调）。
  */
 char *ctc_crash_log_json(void) {
     char *kernel = crKernelRelease();
@@ -198,13 +354,12 @@ char *ctc_crash_log_json(void) {
     crbPut(&b, "{\"entries\":[");
     /* 数据源一：kdump vmcore（存在即说明上次崩溃已落盘，权威源优先） */
     int total = 0;
-    char *vmcore_path = crFindVmcore();
+    long long vmtime = 0;
+    char *vmcore_path = crFindVmcore(&vmtime);
     if (vmcore_path) {
         char *raw = crReadFile(vmcore_path);
         if (raw) {
-            if (total) crbPut(&b, ",");
-            crbPut(&b, "{\"source\":\"vmcore\",\"panic\":\"\",\"frames\":[],\"events\":[],\"raw_tail\":\"(采集落位中)\"}");
-            total++;
+            crAppendEntry(&b, &total, "vmcore", raw, vmtime);
             free(raw);
         }
         free(vmcore_path);
@@ -213,21 +368,15 @@ char *ctc_crash_log_json(void) {
      * 只在文本确有 panic/oops 痕迹时产出 entry，普通开关机日志不算崩溃 */
     char *jprev = crJournalKernel(CR_PREV_BOOT);
     if (jprev) {
-        if (crHasPanicTrace(jprev)) {
-            if (total) crbPut(&b, ",");
-            crbPut(&b, "{\"source\":\"journal_prev\",\"panic\":\"\",\"frames\":[],\"events\":[],\"raw_tail\":\"(采集落位中)\"}");
-            total++;
-        }
+        if (crHasPanicTrace(jprev))
+            crAppendEntry(&b, &total, "journal_prev", jprev, 0);
         free(jprev);
     }
     /* 数据源三：journalctl 当前启动（运行期 oops/OOM/lockup 现场采集） */
     char *jcur = crJournalKernel(CR_CUR_BOOT);
     if (jcur) {
-        if (crHasPanicTrace(jcur) || crHasAnomaly(jcur)) {
-            if (total) crbPut(&b, ",");
-            crbPut(&b, "{\"source\":\"journal_current\",\"panic\":\"\",\"frames\":[],\"events\":[],\"raw_tail\":\"(采集落位中)\"}");
-            total++;
-        }
+        if (crHasPanicTrace(jcur) || crHasAnomaly(jcur))
+            crAppendEntry(&b, &total, "journal_current", jcur, 0);
         free(jcur);
     }
     crbPut(&b, "],\"total\":");
