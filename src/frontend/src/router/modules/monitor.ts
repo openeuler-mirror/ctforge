@@ -597,6 +597,17 @@ export default [
         },
       },
       {
+        // 宕机知识库（crash patterns）：内置+自定义崩溃模式管理，
+        // 主机详情「宕机分析」的堆栈匹配数据源
+        path: 'crashkb',
+        name: 'CrashKB',
+        component: () => import('@/pages/system/crashkb/index.vue'),
+        meta: {
+          title: { zh_CN: '宕机知识库', en_US: 'Crash KB'}, perm: 'agent.syslog',
+          icon: shallowRef(AlarmIcon),
+        },
+      },
+      {
         // 通知配置已迁至告警中心（/alerts/notify）；旧链接重定向兼容（?query 透传）
         path: 'notify',
         name: 'SystemNotifyMoved',
