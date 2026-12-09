@@ -549,6 +549,29 @@ static void crPutRawTail(crBuf *b, const char *text) {
 }
 
 /*
+ * 提取 Tainted 标志（如 "Tainted: G W  O  E"）——污染标志决定崩溃是否
+ * 可能与闭源模块、固件错误或强制卸载相关，是宕机归因与上游报障的重要
+ * 上下文。返回 malloc 的 JSON 字符串值（带引号）；未找到返回 NULL。
+ */
+static char *crTaintedFlags(const char *text) {
+    if (!text) return NULL;
+    char line[CR_MAX_LINE];
+    size_t pos = 0;
+    while (crNextLine(text, &pos, line, sizeof(line))) {
+        crLine ln;
+        crParseLine(line, &ln);
+        if (!ln.text[0] || strncmp(ln.text, "Tainted:", 8)) continue;
+        char *esc = crEsc(ln.text);
+        size_t cap = strlen(esc) + 3;
+        char *out = malloc(cap);
+        if (out) snprintf(out, cap, "\"%s\"", esc);
+        free(esc);
+        return out;
+    }
+    return NULL;
+}
+
+/*
  * 组装一个崩溃 entry。text 为归一化前的原始采集文本，path 供 vmcore
  * 源标注崩溃文件位置（前端展示与后续取证用），无则传 NULL。
  */
@@ -573,6 +596,12 @@ static void crAppendEntry(crBuf *b, int *total, const char *source, const char *
     crPutFrames(b, text);
     crbPut(b, ",\"events\":");
     crPutEvents(b, text);
+    crbPut(b, ",\"tainted\":");
+    {
+        char *tnt = crTaintedFlags(text);
+        crbPut(b, tnt ? tnt : "null");
+        free(tnt);
+    }
     crbPut(b, ",\"raw_tail\":");
     crPutRawTail(b, text);
     if (path && *path) {
