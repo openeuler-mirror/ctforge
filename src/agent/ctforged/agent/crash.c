@@ -259,6 +259,8 @@ static void crParseLine(const char *raw, crLine *out) {
     }
     while (*p == ' ' || *p == '\t') p++;
     if (!strncasecmp(p, "kernel: ", 8)) p += 8;
+    /* 再去一次前导空白（kernel: 后常见双空格；帧行也常缩进） */
+    while (*p == ' ' || *p == '\t') p++;
     size_t l = strlen(p);
     while (l > 0 && (p[l - 1] == '\r' || p[l - 1] == '\n')) l--;
     if (l >= CR_MAX_LINE) l = CR_MAX_LINE - 1;
@@ -318,7 +320,120 @@ static long long crCrashTime(const char *text, long long fallback) {
 }
 
 /*
- * 组装一个崩溃 entry。frames/events/raw_tail 的提取在后续步骤落位，
+ * 识别一行 Call Trace 帧：归一化行内应含 <func>+0xHEX/0xHEX [module]。
+ * 兼容新旧内核两种形态（老内核帧行带 [<addr>] 地址前缀，扫描时从最后一个
+ * +0x 反推函数名可同时覆盖）。`?` 开头的不确定帧同样视为帧。
+ * 返回 1 并填充 func/raw/module（module 可为空串）；不像帧返回 0。
+ */
+static int crParseFrame(const char *t, char *func, size_t fcap, char *raw, size_t rcap,
+                        char *module, size_t mcap) {
+    if (!t || !func || !raw || !module || !fcap || !rcap || !mcap) return 0;
+    func[0] = 0; raw[0] = 0; module[0] = 0;
+    /* 找最后一个 +0x（帧行的偏移标记；地址前缀里若也有 +0x 会被后面校验排除） */
+    const char *plus = NULL;
+    for (const char *q = t; (q = strstr(q, "+0x")) != NULL; q += 3) plus = q;
+    if (!plus) return 0;
+    /* +0x 后必须是十六进制并以 /0x 收尾（帧的 size 段） */
+    const char *q = plus + 3;
+    while (*q && ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f') || (*q >= 'A' && *q <= 'F'))) q++;
+    if (strncmp(q, "/0x", 3)) return 0;
+    /* 从 + 往回扫函数名（内核符号字符集：字母数字 _ . $） */
+    const char *fs = plus;
+    while (fs > t) {
+        char c = fs[-1];
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '$')
+            fs--;
+        else break;
+    }
+    if (fs == plus || fs < t) return 0;
+    size_t fl = (size_t)(plus - fs);
+    if (fl >= fcap) fl = fcap - 1;
+    memcpy(func, fs, fl);
+    func[fl] = 0;
+    /* raw 段：func+0xOFF/0xSIZE */
+    const char *re = q + 3;
+    while (*re && ((*re >= '0' && *re <= '9') || (*re >= 'a' && *re <= 'f') || (*re >= 'A' && *re <= 'F'))) re++;
+    size_t rl = (size_t)(re - fs);
+    if (rl >= rcap) rl = rcap - 1;
+    memcpy(raw, fs, rl);
+    raw[rl] = 0;
+    /* 可选模块标签 [xfs]（仅在 raw 段之后的第一个方括号） */
+    const char *m = *re ? strchr(re, '[') : NULL;
+    if (m && (m == re || m[-1] == ' ')) {
+        const char *me = strchr(m + 1, ']');
+        if (me && me > m + 1) {
+            size_t ml = (size_t)(me - m - 1);
+            if (ml >= mcap) ml = mcap - 1;
+            memcpy(module, m + 1, ml);
+            module[ml] = 0;
+        }
+    }
+    return 1;
+}
+
+/*
+ * 提取全部 Call Trace 帧（跨多个 Trace 段累计，上限 CR_MAX_FRAMES）。
+ * 帧序列直接作为 JSON 数组写入 b。
+ */
+static void crPutFrames(crBuf *b, const char *text) {
+    crBuf f;
+    crbInit(&f);
+    int n = 0, in_trace = 0;
+    char line[CR_MAX_LINE];
+    size_t pos = 0;
+    while (crNextLine(text, &pos, line, sizeof(line)) && n < CR_MAX_FRAMES) {
+        crLine ln;
+        crParseLine(line, &ln);
+        if (!ln.text[0]) continue;
+        if (!strncmp(ln.text, "Call Trace:", 11) || strstr(ln.text, "--- interrupt ---")) {
+            in_trace = 1;
+            continue;
+        }
+        if (!in_trace) continue;
+        /* 标记行：跳过但不终止段 */
+        if (!strcmp(ln.text, "<TASK>") || !strcmp(ln.text, "</TASK>") ||
+            !strcmp(ln.text, "<IRQ>") || !strcmp(ln.text, "</IRQ>") ||
+            !strcmp(ln.text, "<EOE>"))
+            continue;
+        /* 寄存器/上下文头行（RIP:/Code:/Comm: 等）：终止本段，防止误当帧行 */
+        if (!strncmp(ln.text, "RIP:", 4) || !strncmp(ln.text, "EIP:", 4) ||
+            !strncmp(ln.text, "NIP:", 4) || !strncmp(ln.text, "Code:", 5) ||
+            !strncmp(ln.text, "CR2:", 4) || !strncmp(ln.text, "Comm:", 5) ||
+            !strncmp(ln.text, "CPU:", 4) || !strncmp(ln.text, "Pid:", 4) ||
+            !strncmp(ln.text, "Tainted:", 8) || !strncmp(ln.text, "Hardware", 8) ||
+            !strncmp(ln.text, "Mem-Info:", 9) || !strncmp(ln.text, "RSP:", 4) ||
+            !strncmp(ln.text, "LR:", 3) || !strncmp(ln.text, "GPR", 3)) {
+            in_trace = 0;
+            continue;
+        }
+        char func[256], raw[512], module[128];
+        if (!crParseFrame(ln.text, func, sizeof(func), raw, sizeof(raw), module, sizeof(module))) {
+            /* 非帧行（RIP:/Comm:/--- end trace --- 等）终止本段，等待下一个 Trace 段 */
+            in_trace = 0;
+            continue;
+        }
+        char *ef = crEsc(func), *er = crEsc(raw), *em = crEsc(module);
+        if (n) crbPut(&f, ",");
+        if (module[0]) {
+            char one[512 + 256 + 128];
+            snprintf(one, sizeof(one), "{\"func\":\"%s\",\"raw\":\"%s\",\"module\":\"%s\"}", ef, er, em);
+            crbPut(&f, one);
+        } else {
+            char one[512 + 256];
+            snprintf(one, sizeof(one), "{\"func\":\"%s\",\"raw\":\"%s\"}", ef, er);
+            crbPut(&f, one);
+        }
+        free(ef); free(er); free(em);
+        n++;
+    }
+    crbPut(b, "[");
+    crbPut(b, f.p);
+    crbPut(b, "]");
+    free(f.p);
+}
+
+/*
+ * 组装一个崩溃 entry。events/raw_tail 的提取在后续步骤落位，
  * 此处先输出空集占位，保证字段形状稳定（前端与知识库依赖同一契约）。
  */
 static void crAppendEntry(crBuf *b, int *total, const char *source, const char *text,
@@ -338,7 +453,9 @@ static void crAppendEntry(crBuf *b, int *total, const char *source, const char *
         crbPut(b, panic ? panic : "null");
         free(panic);
     }
-    crbPut(b, ",\"frames\":[],\"events\":[],\"raw_tail\":\"\"}");
+    crbPut(b, ",\"frames\":");
+    crPutFrames(b, text);
+    crbPut(b, ",\"events\":[],\"raw_tail\":\"\"}");
     (*total)++;
 }
 
