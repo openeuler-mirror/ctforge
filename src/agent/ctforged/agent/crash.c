@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/klog.h>
 #include <sys/stat.h>
 
 #define CR_FILE_CAP (8 * 1024 * 1024) /* 单文件读取上限（与 loginlog 对齐） */
@@ -186,6 +187,26 @@ static char *crJournalKernel(int which) {
     pclose(f);
     if (!n) { free(buf); return NULL; }
     buf[n] = 0;
+    return buf;
+}
+
+/* ---- 兜底数据源：klogctl 内核环形缓冲 ---- */
+
+/*
+ * journalctl 缺席（非 systemd 主机）或查询为空时，退回 klogctl(READ_ALL)
+ * 直接读当前启动的内核环形缓冲。行形如 "<lv>[123.456] msg"，前缀由
+ * crParseLine 统一归一化；相对时间戳换不出墙钟，crash_time 走兜底路径。
+ * 返回 malloc 文本；读不到返回 NULL。
+ */
+static char *crKlogDump(void) {
+    int cap = klogctl(10 /* SYSLOG_ACTION_SIZE_BUFFER */, NULL, 0);
+    if (cap <= 0) cap = 512 * 1024;
+    if (cap > (int)CR_FILE_CAP) cap = (int)CR_FILE_CAP;
+    char *buf = malloc((size_t)cap + 1);
+    if (!buf) return NULL;
+    int r = klogctl(3 /* READ_ALL */, buf, cap);
+    if (r <= 0) { free(buf); return NULL; }
+    buf[r] = 0;
     return buf;
 }
 
@@ -595,8 +616,10 @@ char *ctc_crash_log_json(void) {
             crAppendEntry(&b, &total, "journal_prev", jprev, 0, NULL);
         free(jprev);
     }
-    /* 数据源三：journalctl 当前启动（运行期 oops/OOM/lockup 现场采集） */
+    /* 数据源三：journalctl 当前启动（运行期 oops/OOM/lockup 现场采集）；
+     * journalctl 缺席或无输出时退回 klogctl 读内核环形缓冲 */
     char *jcur = crJournalKernel(CR_CUR_BOOT);
+    if (!jcur) jcur = crKlogDump();
     if (jcur) {
         if (crHasPanicTrace(jcur) || crHasAnomaly(jcur))
             crAppendEntry(&b, &total, "journal_current", jcur, 0, NULL);
