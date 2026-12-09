@@ -42,10 +42,13 @@
         <div v-else class="empty-hint">未提取到 panic 原因行</div>
         <div v-if="e.path" class="path-line mono">崩溃文件：{{ e.path }}</div>
 
-        <!-- Call Trace 帧序列（终端风格） -->
+        <!-- Call Trace 帧序列（终端风格，可折叠——长堆栈默认展开但可收起） -->
         <div v-if="e.frames && e.frames.length" class="trace-block">
-          <div class="block-title">Call Trace（{{ e.frames.length }} 帧）</div>
-          <div class="frames mono">
+          <div class="block-title" @click="toggleFrames(i)">
+            Call Trace（{{ e.frames.length }} 帧）
+            <t-icon :name="openFrames[i] ? 'chevron-up' : 'chevron-down'" />
+          </div>
+          <div v-show="openFrames[i]" class="frames mono">
             <div v-for="(f, j) in e.frames" :key="j" class="frame-row">
               <span class="frame-idx">#{{ j }}</span>
               <span class="frame-func">{{ f.func }}</span>
@@ -243,6 +246,13 @@ function eventTheme(kind: string): 'danger' | 'warning' | 'primary' | 'default' 
 /** 原文尾巴折叠态（默认收起，第一现场默认展开） */
 const openTails = ref<Record<number, boolean>>({});
 
+/** Call Trace 折叠态（核心证据，默认展开） */
+const openFrames = ref<Record<number, boolean>>({});
+
+function toggleFrames(i: number) {
+  openFrames.value = { ...openFrames.value, [i]: !openFrames.value[i] };
+}
+
 /** 知识库匹配报告（与 entries 按索引对齐） */
 const matching = ref(false);
 const matchRep = ref<CrashMatchReport | null>(null);
@@ -318,6 +328,9 @@ function resetTails(n: number) {
   const map: Record<number, boolean> = {};
   for (let i = 0; i < n; i++) map[i] = i === 0;
   openTails.value = map;
+  const fmap: Record<number, boolean> = {};
+  for (let i = 0; i < n; i++) fmap[i] = true;
+  openFrames.value = fmap;
 }
 
 async function fetchLog(force = false) {
