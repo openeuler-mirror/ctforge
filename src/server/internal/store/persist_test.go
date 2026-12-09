@@ -384,3 +384,28 @@ func TestPersisterLoadUninstallBacksUpCorruptFile(t *testing.T) {
 		t.Fatalf("备份内容应与原文件一致，实际 %q", bak)
 	}
 }
+
+// TestOnlineOfflineEventsPersistTimestamps 写时间戳的事件必须即落盘：
+// SetOnline 的 false→true 转变与 AddOfflineEvent 此前不触发任何保存，
+// OnlineAt/OfflineAt 只能等一次无关的状态变更顺带落盘——静默期（无
+// 审批/告警/资产变更）的一次重启会把最近一次上线/掉线时刻留在盘外，
+// 重启后离线主机恰好缺失时间锚点（r217 往返修复的完整性缺口）。
+func TestOnlineOfflineEventsPersistTimestamps(t *testing.T) {
+	s := New()
+	s.Register(&Agent{AgentID: "a1", Hostname: "h1", MachineID: "m1", Approval: "approved"})
+
+	var persists int
+	s.OnPersist = func() { persists++ }
+	s.SetOnline("a1", true) // false→true 转变：写上线时刻，应即落盘
+	if persists != 1 {
+		t.Fatalf("上线转变应触发落盘，实际 %d 次", persists) // RED on HEAD
+	}
+	s.SetOnline("a1", true) // 已在线的重复调用：无转变，不触发
+	if persists != 1 {
+		t.Fatalf("非转变的重复 SetOnline 不应触发落盘，实际 %d 次", persists)
+	}
+	s.AddOfflineEvent("a1") // 掉线：写掉线时刻与计数，应即落盘
+	if persists != 2 {
+		t.Fatalf("掉线事件应触发落盘，实际 %d 次", persists) // RED on HEAD
+	}
+}
