@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -161,6 +162,37 @@ func validateRule(r *Rule) error {
 	return nil
 }
 
+// validateChannel 拒绝发送器根本无法投递的渠道配置。渠道此前不校验
+// 直接入库：缺 SMTP 主机/收件人、缺 URL 或非 http(s)、端口越界、
+// 未知类型/格式的渠道保存成功、界面显示已启用，随后每条匹配告警都
+// 在投递时静默失败——运维只能靠「通知怎么一直没来」倒推。校验集
+// 镜像 Sender 的发送要求，并保留发送器同一约定：SMTPPort 0 表示
+// 默认端口（587），From 缺省回落 Username，webhook 格式缺省 wecom。
+func validateChannel(c *notify.Channel) error {
+	switch c.Type {
+	case "email":
+		if c.SMTPHost == "" || len(c.To) == 0 {
+			return fmt.Errorf("%w: email 渠道 %q 缺少 smtp_host 或收件人", ErrInvalidConfig, c.ID)
+		}
+		if c.SMTPPort < 0 || c.SMTPPort > 65535 {
+			return fmt.Errorf("%w: email 渠道 %q 的 smtp_port %d 越界（0 表示默认端口，1-65535）", ErrInvalidConfig, c.ID, c.SMTPPort)
+		}
+	case "webhook":
+		u, err := url.Parse(c.URL)
+		if c.URL == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("%w: webhook 渠道 %q 的 url %q 无效（需 http(s) 地址）", ErrInvalidConfig, c.ID, c.URL)
+		}
+		switch c.Format {
+		case "", "wecom", "json":
+		default:
+			return fmt.Errorf("%w: webhook 渠道 %q 的 format %q 无效（合法值 wecom/json，缺省 wecom）", ErrInvalidConfig, c.ID, c.Format)
+		}
+	default:
+		return fmt.Errorf("%w: 渠道 %q 的 type %q 无效（合法值 email/webhook）", ErrInvalidConfig, c.ID, c.Type)
+	}
+	return nil
+}
+
 // parseWindow 解析 "H:M-H:M" 时段为起止分钟数；ok=false 表示
 // 格式或范围无效。inWindows 与配置校验共用：接受集保持一致。
 func parseWindow(w string) (start, end int, ok bool) {
@@ -184,6 +216,11 @@ func (m *Manager) SetCfg(cfg *Config) error {
 				return err
 			}
 		}
+		for _, c := range cfg.Channels {
+			if err := validateChannel(c); err != nil {
+				return err
+			}
+		}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -192,6 +229,9 @@ func (m *Manager) SetCfg(cfg *Config) error {
 }
 
 func (m *Manager) UpsertChannel(c *notify.Channel) error {
+	if err := validateChannel(c); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i, e := range m.cfg.Channels {
