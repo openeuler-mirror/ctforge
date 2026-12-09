@@ -874,12 +874,12 @@ type AlertRule struct {
 // 检查仍覆盖），成功登录通知默认关（按需开启）。
 func DefaultAlertRule() *AlertRule {
 	return &AlertRule{
-		TrafficRxBps:  50 * 1024 * 1024,
-		TrafficTxBps:  50 * 1024 * 1024,
-		TrafficSec:    30,
-		SSHEnabled:    true,
-		SSHFailLimit:  20,
-		SSHWindowSec:  60,
+		TrafficRxBps: 50 * 1024 * 1024,
+		TrafficTxBps: 50 * 1024 * 1024,
+		TrafficSec:   30,
+		SSHEnabled:   true,
+		SSHFailLimit: 20,
+		SSHWindowSec: 60,
 	}
 }
 
@@ -931,6 +931,13 @@ func (s *Store) AddAlert(al *Alert) bool {
 	}
 	a.Alerts = append(a.Alerts, al)
 	trimAlertsLocked(a)
+	// 新增告警触发落盘（OnPersist→SaveAsync 非阻塞）：未解决告警随后
+	// 随状态快照持久化，重启不再无声消警。合并分支不触发——状态型告警
+	// 按心跳重复触发，逐次落盘只有写放大；重启最多回看一条旧 Detail，
+	// 解决态由 Resolve 路径持久化兜底。
+	if s.OnPersist != nil {
+		s.OnPersist()
+	}
 	return true
 }
 
@@ -982,6 +989,10 @@ func (s *Store) ResolveAlertByID(agentID, alertID string) bool {
 		if al.ID == alertID && !al.Resolved {
 			al.Resolved = true
 			al.ResolvedAt = time.Now().UnixMilli()
+			// 解决即落盘（防重启幽灵复活，见 ResolveAlert 同注释）
+			if s.OnPersist != nil {
+				s.OnPersist()
+			}
 			return true
 		}
 	}
@@ -996,11 +1007,18 @@ func (s *Store) ResolveAlert(agentID, kind string) {
 		return
 	}
 	now := time.Now().UnixMilli()
+	resolved := false
 	for _, al := range a.Alerts {
 		if al.Kind == kind && !al.Resolved {
 			al.Resolved = true
 			al.ResolvedAt = now
+			resolved = true
 		}
+	}
+	// 解决即落盘：否则重启后已解决告警按上次快照「复活」为未解决
+	// （幽灵告警）。空转（无匹配未解决项）不触发。
+	if resolved && s.OnPersist != nil {
+		s.OnPersist()
 	}
 }
 
