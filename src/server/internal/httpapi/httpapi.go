@@ -515,6 +515,8 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleCrashLog(w, r, id)
+	case "crash-analyze":
+		s.handleCrashAnalyze(w, r, id)
 	case "cron-log":
 		s.handleCronLog(w, r, id)
 	case "pkg-log":

@@ -100,11 +100,11 @@ type EventBrief struct {
 
 // TaskBrief 定时任务执行摘要
 type TaskBrief struct {
-	Task   string `json:"task"`
-	Host   string `json:"host"`
-	OK     bool   `json:"ok"`
-	At     string `json:"at"`
-	Note   string `json:"note,omitempty"` // 失败原因 / 超时
+	Task string `json:"task"`
+	Host string `json:"host"`
+	OK   bool   `json:"ok"`
+	At   string `json:"at"`
+	Note string `json:"note,omitempty"` // 失败原因 / 超时
 }
 
 // DutyData 值班摘要输入
@@ -137,6 +137,60 @@ func FmtTime(ms int64) string {
 		return ""
 	}
 	return time.UnixMilli(ms).Format("2006-01-02 15:04")
+}
+
+// ==================== 宕机分析 prompt ====================
+//
+// 链路与威胁研判/值班摘要一致：崩溃现场 + 知识库匹配结果 → OpenAI 兼容
+// 端点 → 约定 JSON 输出。人设换成内核工程师，重点是解读 Call Trace。
+
+// CrashSysPrompt 宕机分析人设：内核崩溃堆栈解读。
+func CrashSysPrompt() string {
+	return `你是一位资深 Linux 内核工程师，专门分析服务器宕机与内核崩溃。用户会给你一台主机采集到的崩溃现场数据（JSON 格式）：崩溃来源（kdump 转储 / 上一次启动日志 / 当前启动日志）、崩溃时间、panic 原因行、Call Trace 堆栈帧（函数名与模块）、伴生事件（OOM/lockup/文件系统与 IO 错误等）、内核污染标志、日志原文尾巴，以及宕机知识库的匹配结果（命中模式与置信度）。你需要：
+1. summary：2-3 句话给出崩溃根因判断——直接死因、更深层原因、与知识库命中是否互相印证
+2. issues：逐条列出关键发现（每条含 title/level/detail/metric；detail 点明依据的堆栈函数或日志行，metric 填相关数值或状态）；若知识库未命中（未知崩溃），请在 issues 里明确标注并深入分析堆栈
+3. suggests：给出可执行的处置建议（每条一句话，按优先级排序；涉及更换硬件、升级内核或驱动时给出具体方向）
+
+` + jsonContract
+}
+
+// CrashHitBrief 知识库命中摘要（喂给 prompt 的精简形态）。
+type CrashHitBrief struct {
+	Pattern    string  `json:"pattern"`
+	Confidence float64 `json:"confidence"`
+	Reason     string  `json:"reason,omitempty"`
+}
+
+// CrashSiteBrief 单个崩溃现场摘要（raw_tail 已收敛）。
+type CrashSiteBrief struct {
+	Source    string          `json:"source"`
+	CrashTime string          `json:"crash_time,omitempty"`
+	Panic     string          `json:"panic,omitempty"`
+	Frames    []string        `json:"frames,omitempty"` // "func+off/size [mod]"
+	Events    []string        `json:"events,omitempty"` // "kind: line"
+	Tainted   string          `json:"tainted,omitempty"`
+	RawTail   string          `json:"raw_tail,omitempty"`
+	Hits      []CrashHitBrief `json:"kb_hits,omitempty"`
+}
+
+// CrashData 宕机分析输入。
+type CrashData struct {
+	Host   string           `json:"host"`
+	Kernel string           `json:"kernel,omitempty"`
+	Stale  bool             `json:"stale,omitempty"` // 基于离线缓存的现场
+	Note   string           `json:"note,omitempty"`  // 如 知识库未命中提示
+	Sites  []CrashSiteBrief `json:"sites"`
+}
+
+// BuildCrashPrompt 组装宕机分析 prompt。
+func BuildCrashPrompt(d CrashData) string {
+	j, _ := json.Marshal(d)
+	return fmt.Sprintf(`目标主机：%s
+
+崩溃现场与知识库匹配数据：
+%s
+
+请分析这次宕机的根因。`, d.Host, j)
 }
 
 // TrimDetail 截断过长的 detail（告警 detail 可能带大段输出，喂模型前收敛）。
