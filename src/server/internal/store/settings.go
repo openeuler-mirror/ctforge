@@ -47,7 +47,9 @@ func (s *Settings) SetAutoApprove(v bool) error {
 	return s.saveLocked()
 }
 
-// Load 从磁盘恢复设置（文件缺失/损坏时保持默认值）
+// Load 从磁盘恢复设置（文件缺失时保持默认值；损坏时失败关闭：
+// 挪 .corrupt 留证并返回错误，开关落到保守值「人工确认」——
+// main 对加载错误只记日志继续启动，返回错误仅供日志定位）。
 func (s *Settings) Load() error {
 	if s == nil {
 		return nil
@@ -65,7 +67,14 @@ func (s *Settings) Load() error {
 		AutoApprove *bool `json:"auto_approve"`
 	}
 	if err := json.Unmarshal(data, &f); err != nil {
-		return err
+		// 损坏失败关闭：文件读得出来但内容不可用时，管理员的意图
+		// 已不可知，准入开关的保守值是「人工确认」（false）。
+		// 若保持内存默认 true，一次坏文件＋重启就把管理员显式
+		// 关闭的开关静默拉回「握手即自动批准」。挪 .corrupt 留证
+		// （同 persist/rules 的损坏降级约定），随后首次保存写回
+		// 的是保守值，不会覆盖抢救线索。
+		s.autoApprove = false
+		return backupCorrupt(s.path, err)
 	}
 	if f.AutoApprove != nil {
 		s.autoApprove = *f.AutoApprove
