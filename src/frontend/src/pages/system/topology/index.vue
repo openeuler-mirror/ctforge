@@ -64,6 +64,9 @@ function sparkline(values: number[]): string {
 }
 
 async function fetchTopo() {
+  // 单飞守卫：10s 轮询在上一拉取在飞时不再叠加（慢后端下先发后到的
+  // 旧响应会把拓扑数据回退一个周期，请求也会越积越多）
+  if (loading.value) return;
   loading.value = true;
   try {
     const d = await getTopology();
@@ -71,6 +74,8 @@ async function fetchTopo() {
     nodes.value = d.nodes || [];
     (d.nodes || []).forEach((n: any) => recordLatency(n.id, n.latency || 0));
     render(d);
+  } catch {
+    // 拉取失败保留旧快照：下次轮询自动重试；不吞成 unhandled rejection
   } finally {
     loading.value = false;
   }
