@@ -408,15 +408,57 @@ func TestSSHTripAndCoolDown(t *testing.T) {
 		t.Fatal("ssh_brute 应保持（状态型未恢复）")
 	}
 
-	// 冷却：把窗口事件时间改到窗口外，sweep 应解决
+	// 冷却：静默满一个窗口（事件与最近失败时刻都改到窗口外），sweep 应解决
 	e.sshMu.Lock()
 	for i := range e.sshEvents["ssh1"] {
 		e.sshEvents["ssh1"][i].at = time.Now().Add(-2 * time.Minute)
+	}
+	if s := e.sshStat["ssh1"]; s != nil {
+		s.LastFailAt = time.Now().Add(-2 * time.Minute).UnixMilli()
 	}
 	e.sshMu.Unlock()
 	e.sshSweep()
 	if kinds := activeAlertKinds(st, "ssh1"); kinds["ssh_brute"] {
 		t.Fatal("窗口冷却后应自动解决")
+	}
+}
+
+// TestSSHBruteAlertSurvivesWindowAfterTrip 攻击恰在达标后停止时，
+// ssh_brute 告警必须存活整个窗口（冷却＝静默满一个窗口），而不是
+// 下一轮 5s sweep 就解决：trip 时窗口事件被清空（防单次新失败立即
+// 重触发），sweep 只看事件的话告警存活仅数秒——操作员收到 critical
+// 通知打开控制台时告警已解决；且 alerted 随 clear 删除后，burst-pause
+// 型攻击每轮 burst 都重新首报通知＝刷屏（连续攻击反而只通知一次）。
+func TestSSHBruteAlertSurvivesWindowAfterTrip(t *testing.T) {
+	e, st := newTestEngine(t)
+	registerOnlineAgent(t, st, "sq1")
+	st.SetAlertRule("sq1", &store.AlertRule{SSHEnabled: true, SSHFailLimit: 5, SSHWindowSec: 60})
+
+	report := func(n int, ips string) {
+		e.ReportAnomaly("sq1", "sq1", proto.AnomalyPayload{Kind: "ssh_fail", Count: n, IPs: ips, Detail: "fails"})
+	}
+	report(5, "1.1.1.1") // 一次 burst 达标
+	if !activeAlertKinds(st, "sq1")["ssh_brute"] {
+		t.Fatal("达阈值应告警 ssh_brute")
+	}
+
+	// 攻击停止（窗口已在 trip 时清空）：立刻 sweep 数轮不应解决
+	for i := 0; i < 3; i++ {
+		e.sshSweep()
+	}
+	if !activeAlertKinds(st, "sq1")["ssh_brute"] {
+		t.Fatal("trip 后攻击停止：告警被下一轮 sweep 立即解决（冷却应持续整个窗口）") // RED on HEAD
+	}
+
+	// 静默满一个窗口（最近失败时刻改到窗口外）：sweep 解决
+	e.sshMu.Lock()
+	if s := e.sshStat["sq1"]; s != nil {
+		s.LastFailAt = time.Now().Add(-2 * time.Minute).UnixMilli()
+	}
+	e.sshMu.Unlock()
+	e.sshSweep()
+	if activeAlertKinds(st, "sq1")["ssh_brute"] {
+		t.Fatal("窗口静默期满后应自动解决")
 	}
 }
 

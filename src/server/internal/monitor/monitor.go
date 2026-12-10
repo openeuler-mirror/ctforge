@@ -509,8 +509,17 @@ func (e *Engine) sshSweep() {
 				break
 			}
 		}
+		lastFail := int64(0)
+		if s := e.sshStat[id]; s != nil {
+			lastFail = s.LastFailAt
+		}
 		e.sshMu.Unlock()
-		if !fresh {
+		// 冷却＝静默满一个窗口：事件面之外还要看最近失败时刻。
+		// trip 时窗口被清空（防单次新失败立即重触发），只看事件的话
+		// 攻击恰好停止时告警在下一轮 5s sweep 就被解决——存活仅数秒，
+		// 且 alerted 随 clear 删除后 burst-pause 型攻击每轮 burst
+		// 都重新首报通知＝刷屏（连续攻击反而只通知一次）。
+		if !fresh && (lastFail <= 0 || now.UnixMilli()-lastFail >= int64(rule.SSHWindowSec)*1000) {
 			e.clear(id, "ssh_brute")
 		}
 	}
