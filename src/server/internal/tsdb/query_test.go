@@ -1,8 +1,10 @@
 package tsdb
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -30,7 +32,7 @@ func TestQueryRangeParsesMatrix(t *testing.T) {
 	defer srv.Close()
 
 	w := NewWriter(srv.URL)
-	series, err := w.QueryRange(`ctforge_net_rx_bytes_per_sec{agent_id="a1"}`,
+	series, err := w.QueryRange(context.Background(), `ctforge_net_rx_bytes_per_sec{agent_id="a1"}`,
 		time.Unix(1700000000, 0), time.Unix(1700000100, 0), 30*time.Second)
 	if err != nil {
 		t.Fatalf("QueryRange: %v", err)
@@ -54,7 +56,7 @@ func TestQueryRangeParsesMatrix(t *testing.T) {
 
 func TestQueryRangeDisabled(t *testing.T) {
 	w := NewWriter("")
-	if _, err := w.QueryRange("x", time.Now(), time.Now(), time.Minute); err != ErrDisabled {
+	if _, err := w.QueryRange(context.Background(), "x", time.Now(), time.Now(), time.Minute); err != ErrDisabled {
 		t.Errorf("disabled query err = %v, want ErrDisabled", err)
 	}
 }
@@ -95,7 +97,7 @@ func TestQueryRangeSkipsNonFinite(t *testing.T) {
 	defer srv.Close()
 
 	w := NewWriter(srv.URL)
-	series, err := w.QueryRange(`x`, time.Unix(1700000000, 0), time.Unix(1700000100, 0), 30*time.Second)
+	series, err := w.QueryRange(context.Background(), `x`, time.Unix(1700000000, 0), time.Unix(1700000100, 0), 30*time.Second)
 	if err != nil {
 		t.Fatalf("QueryRange: %v", err)
 	}
@@ -107,5 +109,44 @@ func TestQueryRangeSkipsNonFinite(t *testing.T) {
 	}
 	if series[0].Points[0].V != 1024 {
 		t.Errorf("唯一存活点应为 1024，实际 %+v", series[0].Points[0])
+	}
+}
+
+// TestQueryRangeHonorsContext ctx 取消必须立刻中止查询：此前查询完全
+// 无视 ctx（裸 http.Get），上游黑洞时只能干等满 5s 客户端超时——面板
+// 整批 15 族最坏挂 75s，浏览器断开后服务端仍继续白打满。
+func TestQueryRangeHonorsContext(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done() // 黑洞上游：收下请求，永不回应
+	}))
+	defer srv.Close()
+	w := NewWriter(srv.URL)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := w.QueryRange(ctx, `x`, time.Unix(1700000000, 0), time.Unix(1700000100, 0), 30*time.Second)
+	if err == nil {
+		t.Fatal("黑洞上游 + ctx 超时应返回错误")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("ctx 到点应立刻中止查询，实际耗时 %v（干等满 5s 客户端超时＝无视 ctx）", elapsed)
+	}
+
+	// 预先过期的 ctx：连上游都不该碰，立即返回错误
+	var hits atomic.Int32
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv2.Close()
+	w2 := NewWriter(srv2.URL)
+	expired, cancel2 := context.WithCancel(context.Background())
+	cancel2()
+	if _, err := w2.QueryRange(expired, `x`, time.Unix(1700000000, 0), time.Unix(1700000100, 0), 30*time.Second); err == nil {
+		t.Fatal("已取消的 ctx 应立即返回错误")
+	}
+	if hits.Load() != 0 {
+		t.Error("已取消的 ctx 不应发起上游请求")
 	}
 }

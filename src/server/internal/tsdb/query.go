@@ -6,10 +6,12 @@
 package tsdb
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"net/url"
 	"strconv"
 	"time"
@@ -41,10 +43,15 @@ type vmQueryResponse struct {
 }
 
 // QueryRange 执行一次 query_range，返回按 label 拆组的序列。
+// ctx 贯穿底层 HTTP 请求：调用方（面板 handler 的整批预算/浏览器断开）
+// 取消即立刻中止在途查询，不再各自干等满 5s 客户端超时。
 // disabled/网络错误返回错误——调用方决定降级（面板显示「时序库不可用」）。
-func (w *Writer) QueryRange(expr string, start, end time.Time, step time.Duration) ([]Series, error) {
+func (w *Writer) QueryRange(ctx context.Context, expr string, start, end time.Time, step time.Duration) ([]Series, error) {
 	if w.disabled {
 		return nil, ErrDisabled
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	q := url.Values{}
 	q.Set("query", expr)
@@ -52,7 +59,11 @@ func (w *Writer) QueryRange(expr string, start, end time.Time, step time.Duratio
 	q.Set("end", strconv.FormatInt(end.Unix(), 10))
 	q.Set("step", formatPromStep(step))
 
-	resp, err := w.http.Get(w.url + "/api/v1/query_range?" + q.Encode())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.url+"/api/v1/query_range?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := w.http.Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -1,11 +1,21 @@
 package httpapi
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"ctforge/server/internal/auth"
+	"ctforge/server/internal/perms"
+	"ctforge/server/internal/store"
+	"ctforge/server/internal/tsdb"
 )
 
 // TestTSDBRangeLadder 区间阶梯不变量：预设齐全（含秒级 1m/3m/5m/10m）、步长随区间
@@ -217,5 +227,59 @@ func TestTSDBResolveWindow(t *testing.T) {
 		if _, _, _, _, errMsg := tsdbResolveWindow(bv, now); errMsg == "" {
 			t.Errorf("case %d: expected error, got none", i)
 		}
+	}
+}
+
+// TestTSDBBatchBudgetStopsHungVM VM 黑洞型不可达（挂起不回包）时面板
+// 查询必须有整批预算：此前 15 族串行、每族各自干等满 5s 客户端超时，
+// 单次轮询挂死 75s 且每轮重来；浏览器断开后服务端也无视请求取消
+// 继续白打满。预算（测试收窄到 200ms）到点：在途中止、余族速断，
+// 按既有语义交出降级矩阵（200 + 失败家族留空，不整体 500/503）。
+func TestTSDBBatchBudgetStopsHungVM(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done() // 黑洞上游：收下请求，永不回应
+	}))
+	defer up.Close()
+
+	st := store.New(t.TempDir())
+	authMgr, err := auth.NewManager(filepath.Join(t.TempDir(), "auth.json"))
+	if err != nil {
+		t.Fatalf("auth.NewManager: %v", err)
+	}
+	permsMgr, err := perms.NewManager(filepath.Join(t.TempDir(), "perms.json"))
+	if err != nil {
+		t.Fatalf("perms.NewManager: %v", err)
+	}
+	s := &Server{st: st, auth: authMgr, perms: permsMgr, tsdb: tsdb.NewWriter(up.URL)}
+
+	oldBudget := tsdbQueryBudget
+	tsdbQueryBudget = 200 * time.Millisecond
+	defer func() { tsdbQueryBudget = oldBudget }()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/agents/a1/tsdb?range=1h", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxSession,
+		&auth.Session{Username: "admin", Role: auth.RoleAdmin}))
+	rec := httptest.NewRecorder()
+
+	start := time.Now()
+	s.handleTSDb(rec, req, "a1")
+	elapsed := time.Since(start)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("预算到点应交出降级矩阵（200），实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("VM 黑洞 + 整批预算应在预算量级返回，实际 %v（HEAD 上 15 族 × 5s 客户端超时挂死 75s）", elapsed)
+	}
+	var resp struct {
+		Data struct {
+			Series map[string]json.RawMessage `json:"series"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析响应失败: %v body=%s", err, rec.Body.String())
+	}
+	if len(resp.Data.Series) != 0 {
+		t.Fatalf("黑洞上游时各族应留空，实际 %d 族", len(resp.Data.Series))
 	}
 }

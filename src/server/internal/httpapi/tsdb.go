@@ -22,6 +22,7 @@
 package httpapi
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -108,6 +109,13 @@ const (
 // 样本有几秒查询不可见（官方行为），实时曲线必须零落库延迟直出。
 const tsdbLiveSpan = time.Minute
 
+// tsdbQueryBudget 面板单批查询（15 族串行）的整批时间预算。健康 VM
+// 全批通常 <1s，预算只在病态上游介入：VM 黑洞型不可达（SYN 丢弃/
+// 挂起不回）时每族查询各自耗满 5s 客户端超时，无预算则单次轮询挂死
+// 75s 且每轮重来。预算到点：在途查询被 ctx 中止，余族即刻返回错误
+// 并按既有语义留空——坏局面 ~10s 交出部分/空矩阵。var 供测试收窄。
+var tsdbQueryBudget = 10 * time.Second
+
 // tsdbBaseStep 自定义跨度的基础步长：归入最小能覆盖的预设档取其步长，
 // 超出 30d 档的跨度用 1h。与预设阶梯共用一张表，不另设一套映射。
 func tsdbBaseStep(span time.Duration) time.Duration {
@@ -190,10 +198,16 @@ func (s *Server) handleTSDb(w http.ResponseWriter, r *http.Request, id string) {
 	}
 
 	series := make(map[string][]tsdb.Series, len(tsdbFamilies))
+	// 整批预算（见 tsdbQueryBudget）：VM 半死时 15 族串行最坏 15×5s=75s
+	// 轮询挂死；预算到点在途中止、余族速断（ctx 已过期，构造请求即返
+	// 错）——失败家族留空走既有降级语义。浏览器断开（r.Context() 取消）
+	// 沿同一路径立即止损，不再白打满。
+	ctx, cancel := context.WithTimeout(r.Context(), tsdbQueryBudget)
+	defer cancel()
 	for key, metric := range tsdbFamilies {
 		step := tsdbStepFor(key, baseStep)
 		expr := fmt.Sprintf("max_over_time(%s{agent_id=%q}[%s])", metric, id, formatStep(step))
-		ss, err := s.tsdb.QueryRange(expr, start, end, step)
+		ss, err := s.tsdb.QueryRange(ctx, expr, start, end, step)
 		if err != nil {
 			// 家族级失败不整体 500：该家族留空（无数据/无此指标），
 			// 面板各自空态。整体性错误（禁用/断连）上面已拦。
