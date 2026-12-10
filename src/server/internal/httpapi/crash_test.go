@@ -345,3 +345,38 @@ func TestCrashAnalyzeNoSites(t *testing.T) {
 		t.Fatalf("无现场应 400，实际 %d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestCrashPatternResetRoute：恢复出厂是文档与前端调用的单段端点
+// POST /api/crash/patterns/reset——切段后 id="reset"、action 为空。
+// 旧守卫误要求双段（action=="reset" && id=="reset"），单段路径全部
+// 落进 method switch 吃 405，UI 的恢复出厂按钮完全不可用。
+func TestCrashPatternResetRoute(t *testing.T) {
+	s, admin, _ := newCrashTestServer(t)
+
+	// 先停用一个内置，让 reset 有东西可清
+	rec := serveCrash(s, admin, http.MethodPost, "/api/crash/patterns/kb-oom/disable", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("停用内置应 200，实际 %d", rec.Code)
+	}
+
+	// 前端调用的单段文档路径：恢复出厂必须可用
+	rec = serveCrash(s, admin, http.MethodPost, "/api/crash/patterns/reset", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("恢复出厂应 200，实际 %d body=%s", rec.Code, rec.Body.String()) // RED on HEAD: 405
+	}
+	var list []crash.Pattern
+	if err := json.Unmarshal(mustData(t, rec), &list); err != nil {
+		t.Fatalf("出厂列表解码: %v", err)
+	}
+	for _, p := range list {
+		if p.ID == "kb-oom" && !p.Enabled {
+			t.Fatalf("恢复出厂后停用记录应被清空，kb-oom 应恢复启用，实际 %+v", p)
+		}
+	}
+
+	// 旧守卫下反而能触发破坏性 reset 的未文档化双段路径必须关死
+	rec = serveCrash(s, admin, http.MethodPost, "/api/crash/patterns/reset/reset", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("未文档化双段路径不应触发 reset，应 404，实际 %d", rec.Code)
+	}
+}
