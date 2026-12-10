@@ -206,3 +206,61 @@ func TestNewManagerBacksUpCorruptFile(t *testing.T) {
 		t.Fatal("读错误应原样上抛，不走降级")
 	}
 }
+
+// TestHasAnyGrantIgnoresExpiredGrants 过期授权不得再计入"存在显式授权"：
+// HasAnyGrant 是调用方（httpapi.hasPerm、httpapi 账户面、sshgateway）决定
+// "严格按 RBAC 判定还是按账户角色兜底"的开关。限时授权到期一刻，
+// Check/Effective* 已全拒——若此处仍计为"有授权"，按角色兜底的账户（如
+// admin）会被一张过期授权整体锁死，且这是过期授权唯一还能产生的效应。
+// 包语义是"过期自动失效"：过期即归零，兜底路径恢复。
+func TestHasAnyGrantIgnoresExpiredGrants(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/perms.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	past := time.Now().Add(-time.Hour).UnixMilli()
+	future := time.Now().Add(time.Hour).UnixMilli()
+
+	// 无授权：不算
+	if m.HasAnyGrant("alice") {
+		t.Fatal("无任何授权时不应计为有显式授权")
+	}
+	// 过期用户授权：不得计入（应回落账户角色兜底）
+	if err := m.UpsertGrant(&Grant{Username: "alice", Permissions: []string{PermCmdExec}, ExpiresAt: past}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	if m.HasAnyGrant("alice") {
+		t.Fatal("过期授权不得计入 HasAnyGrant：限时授权到期会把按角色兜底的账户一并锁死") // RED on HEAD
+	}
+	// 续期后：计入
+	if err := m.UpsertGrant(&Grant{Username: "alice", Permissions: []string{PermCmdExec}, ExpiresAt: future}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	if !m.HasAnyGrant("alice") {
+		t.Fatal("有效授权应计入 HasAnyGrant")
+	}
+	// 永不过期（ExpiresAt=0）：计入
+	if err := m.UpsertGrant(&Grant{Username: "bob", Permissions: []string{PermAgentView}}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	if !m.HasAnyGrant("bob") {
+		t.Fatal("永不过期的授权应计入 HasAnyGrant")
+	}
+	// 过期组授权：成员不得计入
+	if err := m.UpsertUserGroup(&UserGroup{ID: "ug1", Name: "u", Members: []string{"carol"}}); err != nil {
+		t.Fatalf("UpsertUserGroup: %v", err)
+	}
+	if err := m.UpsertGroupGrant(&Grant{Username: "ug1", Permissions: []string{PermCmdExec}, ExpiresAt: past}); err != nil {
+		t.Fatalf("UpsertGroupGrant: %v", err)
+	}
+	if m.HasAnyGrant("carol") {
+		t.Fatal("过期组授权不得计入成员的 HasAnyGrant")
+	}
+	// 组授权续期后：成员计入
+	if err := m.UpsertGroupGrant(&Grant{Username: "ug1", Permissions: []string{PermCmdExec}, ExpiresAt: future}); err != nil {
+		t.Fatalf("UpsertGroupGrant: %v", err)
+	}
+	if !m.HasAnyGrant("carol") {
+		t.Fatal("有效组授权应计入成员的 HasAnyGrant")
+	}
+}
