@@ -112,6 +112,17 @@ static int parse_login_line(const char *msg, char *user, size_t usz,
     return -1;
 }
 
+/* 行级水位决策：返回 1 = 新行该处理，0 = 跳过（已处理过 / 时钟异常）。
+ * max_ts 只收正常时刻的行——未来戳行（时钟回拨矫正下的旧日志，
+ * ts 超出 now 2s 容差）不报也不推水位：推了会把水位顶到未来，时钟
+ * 追上之前的真实事件全被去重门吞掉（检测暗窗）；先跳过则等时钟追上
+ * 后照常处理（本就是真实发生过的事件）。 */
+static int ssh_line_ts_take(time_t ts, time_t now, time_t last_ts, time_t *max_ts) {
+    if (ts > now + 2) return 0;
+    if (ts > *max_ts) *max_ts = ts;
+    return ts > last_ts;
+}
+
 /* 每次心跳调用；内部 15s 节流。扫描窗口内 sshd 日志增量：
  * 新成功登录 → ssh_login 事件（逐条）；新失败 → ssh_fail 聚合
  * （count + 来源 IP 样本）。服务端滑动窗口累计判定；旧服务端不识别
@@ -168,8 +179,9 @@ void ctc_anomaly_check(int fd, ctc_anomaly *st) {
             if (ts <= 0) continue;
             msg = colon + 1;
         }
-        if (ts > max_ts) max_ts = ts;
-        if (ts <= st->last_ts) continue; /* 已处理过（含轮转回卷的旧行） */
+        /* 已处理过的旧行（含轮转回卷）照旧跳过；未来戳行连水位都不推
+         * （防检测暗窗，时钟追上后照常处理）。 */
+        if (!ssh_line_ts_take(ts, now, st->last_ts, &max_ts)) continue;
 
         int is_login = strstr(msg, "Accepted password") != NULL ||
                        strstr(msg, "Accepted publickey") != NULL;
@@ -177,16 +189,16 @@ void ctc_anomaly_check(int fd, ctc_anomaly *st) {
                       strstr(msg, "Invalid user") != NULL;
         if (!is_login && !is_fail) continue;
 
-        /* 基线边界（仅首扫判定）：启动前的开机历史行与时钟异常行
-         * （回拨矫正下的未来旧戳）只推进水位不上报；启动后的实时行
-         * 照常上报——静默主机的第一批实时事件不再被首扫整体吞掉。 */
-        int hist = first ? (ts <= st->boot_ts || ts > now + 2) : 0;
+        /* 基线边界（仅首扫判定）：启动前的开机历史行只建基线不上报；
+         * 启动后的实时行照常上报——静默主机的第一批实时事件不再被
+         * 首扫整体吞掉。时钟异常（未来戳）行已在水位决策处整体跳过。 */
+        int hist = first ? (ts <= st->boot_ts) : 0;
         char user[64] = {0}, ip[SSH_IP_MAX] = {0};
         if (parse_login_line(msg, user, sizeof(user), ip, sizeof(ip)) != 0) {
             if (is_fail && !hist) new_fails++; /* 解析不出细节也计数 */
             continue;
         }
-        if (hist) continue; /* 开机历史/时钟异常行：建基线不报 */
+        if (hist) continue; /* 开机历史行：建基线不报 */
 
         if (is_login) {
             if (sent_logins < SSH_MAX_LOGINS) {
