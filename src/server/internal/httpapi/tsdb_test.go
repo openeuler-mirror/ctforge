@@ -96,25 +96,25 @@ func TestTSDBBaseStep(t *testing.T) {
 		span time.Duration
 		want time.Duration
 	}{
-		{time.Minute, time.Second},                        // 恰在 1m 档
-		{90 * time.Second, time.Second},                   // →3m 档（同为 1s）
-		{3 * time.Minute, time.Second},                    // 恰在 3m 档
-		{3*time.Minute + time.Second, time.Second},        // →5m 档（同为 1s）
-		{5 * time.Minute, time.Second},                    // 恰在 5m 档
-		{10 * time.Minute, time.Second},                   // →10m 档
-		{10*time.Minute + time.Second, 5 * time.Second},   // →1h 档
+		{time.Minute, time.Second},                      // 恰在 1m 档
+		{90 * time.Second, time.Second},                 // →3m 档（同为 1s）
+		{3 * time.Minute, time.Second},                  // 恰在 3m 档
+		{3*time.Minute + time.Second, time.Second},      // →5m 档（同为 1s）
+		{5 * time.Minute, time.Second},                  // 恰在 5m 档
+		{10 * time.Minute, time.Second},                 // →10m 档
+		{10*time.Minute + time.Second, 5 * time.Second}, // →1h 档
 		{45 * time.Minute, 5 * time.Second},
 		{time.Hour, 5 * time.Second},
-		{time.Hour + time.Minute, 30 * time.Second},       // →6h 档
+		{time.Hour + time.Minute, 30 * time.Second}, // →6h 档
 		{6 * time.Hour, 30 * time.Second},
-		{6*time.Hour + time.Second, time.Minute},          // →12h 档
+		{6*time.Hour + time.Second, time.Minute}, // →12h 档
 		{12 * time.Hour, time.Minute},
-		{12*time.Hour + time.Second, 2 * time.Minute},     // →24h 档
+		{12*time.Hour + time.Second, 2 * time.Minute}, // →24h 档
 		{24 * time.Hour, 2 * time.Minute},
-		{24*time.Hour + time.Second, 15 * time.Minute},    // →7d 档
+		{24*time.Hour + time.Second, 15 * time.Minute}, // →7d 档
 		{7 * 24 * time.Hour, 15 * time.Minute},
-		{7*24*time.Hour + time.Second, time.Hour},         // →30d 档
-		{31 * 24 * time.Hour, time.Hour},                  // 超出最大档
+		{7*24*time.Hour + time.Second, time.Hour}, // →30d 档
+		{31 * 24 * time.Hour, time.Hour},          // 超出最大档
 	}
 	for _, c := range cases {
 		if got := tsdbBaseStep(c.span); got != c.want {
@@ -177,7 +177,7 @@ func TestTSDBResolveWindow(t *testing.T) {
 	if errMsg != "" || label != "3m" || base != time.Second {
 		t.Fatalf("preset 3m: label=%q base=%s err=%q", label, base, errMsg)
 	}
-	if !start.Equal(now.Add(-3*time.Minute)) {
+	if !start.Equal(now.Add(-3 * time.Minute)) {
 		t.Errorf("3m window start = %s", start)
 	}
 
@@ -204,14 +204,14 @@ func TestTSDBResolveWindow(t *testing.T) {
 
 	// 非法参数族：逐一给出 400 文案
 	bad := []url.Values{
-		q("start", "1000"),                    // 缺 end
-		q("end", "2000"),                      // 缺 start
-		q("start", "abc", "end", "2000"),      // 非数字
-		q("start", "2000", "end", "1000"),     // end ≤ start
-		q("start", "1000", "end", "1030"),     // 跨度 30s < 1 分钟
-		q("start", "0", "end", "9999999999"),  // 跨度 > 31 天
-		q(),                                   // 无任何参数
-		q("range", "3h"),                      // 未知预设
+		q("start", "1000"),                   // 缺 end
+		q("end", "2000"),                     // 缺 start
+		q("start", "abc", "end", "2000"),     // 非数字
+		q("start", "2000", "end", "1000"),    // end ≤ start
+		q("start", "1000", "end", "1030"),    // 跨度 30s < 1 分钟
+		q("start", "0", "end", "9999999999"), // 跨度 > 31 天
+		q(),                                  // 无任何参数
+		q("range", "3h"),                     // 未知预设
 	}
 	for i, bv := range bad {
 		if _, _, _, _, errMsg := tsdbResolveWindow(bv, now); errMsg == "" {

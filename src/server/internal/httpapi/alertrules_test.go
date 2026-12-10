@@ -67,7 +67,7 @@ func TestAlertRulesGetPut(t *testing.T) {
 	}
 	var got struct {
 		Data struct {
-			Rule      store.AlertRule  `json:"rule"`
+			Rule      store.AlertRule   `json:"rule"`
 			SSHStatus monitor.SSHStatus `json:"ssh_status"`
 		} `json:"data"`
 	}
