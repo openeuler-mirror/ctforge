@@ -10,7 +10,7 @@
         </t-space>
       </template>
       <template #actions>
-        <t-space :size="8">
+        <t-space v-if="canManage" :size="8">
           <t-popconfirm content="恢复出厂知识库将清空自定义条目与停用记录，确定？" @confirm="onReset">
             <t-button theme="default" variant="outline">恢复出厂</t-button>
           </t-popconfirm>
@@ -57,13 +57,13 @@
           <span v-if="!(row.funcs || []).length" class="dim">—</span>
         </template>
         <template #enabled="{ row }">
-          <t-switch :model-value="row.enabled" @change="(v: any) => toggle(row, !!v)" />
+          <t-switch :model-value="row.enabled" :disabled="!canManage" @change="(v: any) => toggle(row, !!v)" />
         </template>
         <template #op="{ row }">
           <t-space break-line>
             <t-link theme="default" hover="color" @click="viewP = row; showView = true">查看</t-link>
-            <t-link theme="primary" hover="color" :disabled="row.builtin" @click="openEdit(row)">编辑</t-link>
-            <t-link theme="danger" hover="color" :disabled="row.builtin" @click="onDel(row)">删除</t-link>
+            <t-link v-if="canManage" theme="primary" hover="color" :disabled="row.builtin" @click="openEdit(row)">编辑</t-link>
+            <t-link v-if="canManage" theme="danger" hover="color" :disabled="row.builtin" @click="onDel(row)">删除</t-link>
           </t-space>
         </template>
       </t-table>
@@ -148,6 +148,8 @@ import { computed, onMounted, ref } from 'vue';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 
+import { getRole } from '@/utils/auth';
+
 import {
   createCrashPattern,
   deleteCrashPattern,
@@ -163,6 +165,8 @@ import {
  * 不可删改；自定义条目全量 CRUD。模式 = 消息关键词 + 堆栈函数签名
  * 双线索，双命中强置信。
  */
+/** 写操作门槛：与后端 requireOperator 对齐——admin/operator 可管理，viewer 只读 */
+const canManage = getRole() === 'admin' || getRole() === 'operator';
 const loading = ref(false);
 const patterns = ref<CrashPattern[]>([]);
 const showEdit = ref(false);
