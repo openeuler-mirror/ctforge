@@ -152,13 +152,33 @@ function onTransferChange(val: any) {
   selectedAgents.value = (val || []) as string[];
 }
 
-async function fetchTasks() {
+/* 操作成功后立即刷新：必须「新替旧」——在飞的旧响应（动作前发出）后到
+ * 会把刚保存/删除的行回退一个周期，token 丢弃过期响应 */
+let fetchToken = 0;
+
+async function doFetch(myToken = ++fetchToken) {
   loading.value = true;
   try {
-    tasks.value = await listTasks();
+    const list = await listTasks();
+    if (myToken !== fetchToken) return;
+    tasks.value = list;
+  } catch {
+    // 拉取失败保留旧快照：下次轮询自动重试；不吞成 unhandled rejection
   } finally {
     loading.value = false;
   }
+}
+
+async function fetchTasks() {
+  // 单飞守卫：15s 轮询在上一拉取在飞时不再叠加（慢后端下先发后到的
+  // 旧响应会把列表数据回退一个周期，请求也会越积越多）
+  if (loading.value) return;
+  await doFetch();
+}
+
+async function fetchLatest() {
+  const myToken = ++fetchToken;
+  await doFetch(myToken);
 }
 
 async function fetchRecords() {
@@ -212,7 +232,7 @@ async function doSave() {
     else await createTask(payload);
     MessagePlugin.success('已保存');
     showEdit.value = false;
-    fetchTasks();
+    fetchLatest();
   } catch (e: any) {
     MessagePlugin.error(e.message || '保存失败');
   } finally {
@@ -254,7 +274,7 @@ function onDelete(row: CronTask) {
       try {
         await deleteTask(row.id);
         MessagePlugin.success('已删除');
-        fetchTasks();
+        fetchLatest();
       } catch (e: any) {
         MessagePlugin.error(e.message || '删除失败');
       }
