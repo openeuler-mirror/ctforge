@@ -47,10 +47,23 @@ static char *llEsc(const char *s) {
 }
 
 typedef struct { char *p; size_t n, cap; } llBuf;
-static void llbInit(llBuf *b) { b->cap = 8192; b->n = 0; b->p = malloc(b->cap); b->p[0] = 0; }
+/* OOM 语义：分配失败置 p=NULL，Put 变 no-op，最终 return NULL——
+ * 调用方（agent.c 派发）对 NULL result 有统一兜底，不崩进程 */
+static void llbInit(llBuf *b) {
+    b->cap = 8192; b->n = 0;
+    b->p = malloc(b->cap);
+    if (!b->p) { b->cap = 0; return; }
+    b->p[0] = 0;
+}
 static void llbPut(llBuf *b, const char *s) {
+    if (!b->p) return;
     size_t l = strlen(s);
-    while (b->n + l + 1 > b->cap) { b->cap *= 2; b->p = realloc(b->p, b->cap); }
+    while (b->n + l + 1 > b->cap) {
+        b->cap *= 2;
+        char *np = realloc(b->p, b->cap);
+        if (!np) { free(b->p); b->p = NULL; b->cap = 0; b->n = 0; return; }
+        b->p = np;
+    }
     memcpy(b->p + b->n, s, l + 1);
     b->n += l;
 }
@@ -76,6 +89,7 @@ static char *llReadPlain(const char *path, size_t *len) {
     }
     fclose(f);
     if (!n) { free(buf); return NULL; }
+    buf[n] = 0; /* 下游按 C 字符串消费（strtok_r 按行拆）：显式终止 */
     *len = n;
     return buf;
 }
@@ -101,6 +115,7 @@ static char *llReadGz(const char *path, size_t *len) {
     }
     gzclose(g);
     if (!buf || !n) { free(buf); return NULL; }
+    buf[n] = 0; /* 同 llReadPlain：字符串消费需终止符 */
     *len = n;
     return buf;
 }
@@ -117,7 +132,8 @@ static char *llReadUtmpSet(const char *base, size_t *len) {
         char *d = llReadGz(p, &l);
         if (!d) continue;
         char *na = realloc(acc, acc_len + l);
-        if (na) { memcpy(na + acc_len, d, l); acc = na; acc_len += l; }
+        if (!na) { free(d); break; } /* 拼不动即止：不静音丢段 */
+        memcpy(na + acc_len, d, l); acc = na; acc_len += l;
         free(d);
     }
     snprintf(p, sizeof(p), "%s.1", base);
@@ -126,7 +142,8 @@ static char *llReadUtmpSet(const char *base, size_t *len) {
         char *d = pass == 0 ? llReadPlain(p, &l) : llReadPlain(base, &l);
         if (!d) continue;
         char *na = realloc(acc, acc_len + l);
-        if (na) { memcpy(na + acc_len, d, l); acc = na; acc_len += l; }
+        if (!na) { free(d); break; } /* 同上：拼接失败即止 */
+        memcpy(na + acc_len, d, l); acc = na; acc_len += l;
         free(d);
     }
     *len = acc_len;
