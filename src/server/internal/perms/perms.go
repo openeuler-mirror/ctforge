@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -328,6 +329,15 @@ func (m *Manager) load() error {
 	}
 	var s persistShape
 	if err := json.Unmarshal(data, &s); err != nil {
+		// 权限库坏一个字节不该拦住服务启动——main 对 NewManager
+		// 失败是 log.Fatalf。Unmarshal 失败＝内容确定不可用，先挪
+		// .corrupt 留最近一代供人工抢救（重命名覆盖式，一代足够定位），
+		// 降级空权限表继续跑（首次写入时自然落盘）；备份自身失败则
+		// 原样上抛根因、不动原文件。
+		if rerr := os.Rename(m.path, m.path+".corrupt"); rerr == nil {
+			log.Printf("[perms] 权限库损坏，已备份为 %s.corrupt，从空权限表继续: %v", m.path, err)
+			return nil
+		}
 		return err
 	}
 	for _, g := range s.Groups {
