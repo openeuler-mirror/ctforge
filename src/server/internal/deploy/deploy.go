@@ -213,8 +213,11 @@ esac
 if [ "$CTFD_ONLY" = "1" ] && [ "$FORCE_AGENT" != "1" ]; then
     echo "==> 仅安装 ctforged 模式"
     CTFD_TMPBIN=$(mktemp /tmp/ctforged.XXXXXX)
-    # ctforged 下载地址（由服务端生成时硬编码）
-    CTFD_URL="__CTFD_URL__"
+    # ctforged 下载地址（由服务端生成时硬编码）；必须带 arch 参数：
+    # 服务端 /download/ctforged 按 arch 路由（arm64→ctforged-arm64，
+    # 缺省按 amd64 兼容旧行为），不带参数时 aarch64 主机拿到 amd64
+    # 二进制，systemd 启动即 Exec format error
+    CTFD_URL="__CTFD_URL__?arch=$BIN_ARCH"
     echo "    架构: $BIN_ARCH  地址: $CTFD_URL"
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL -o "$CTFD_TMPBIN" "$CTFD_URL" 2>/dev/null || { echo "错误：ctforged 下载失败"; exit 1; }

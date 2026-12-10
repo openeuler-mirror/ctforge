@@ -100,3 +100,25 @@ func TestGenScriptProcdBranchGuardsOnlyProcd(t *testing.T) {
 		t.Fatalf("SysV init 分支缺失（procd 收窄后由其承接 init.d 系统）")
 	}
 }
+
+// TestGenScriptCtfdOnlyDownloadCarriesArch --ctforged-only 模式的 ctforged
+// 下载地址必须带 ?arch=$BIN_ARCH。服务端 /download/ctforged 按 arch 参数
+// 路由（arm64→ctforged-arm64，缺省按 amd64 兼容旧行为）：不带参数时
+// aarch64 主机在该模式下拿到 amd64 二进制，安装流程一路成功，systemd
+// 启动即 Exec format error——脚本明明检测了架构（aarch64|arm64 →
+// BIN_ARCH="arm64"），主安装路径的 agent 下载也带 arch 参数，唯独此
+// 模式漏带。断言用渲染后的实际 URL 形态（__CTFD_URL__ 占位符在产物中
+// 已被替换）。
+func TestGenScriptCtfdOnlyDownloadCarriesArch(t *testing.T) {
+	script := GenScript(&ScriptParams{ServerHost: "192.168.122.1", ServerPort: 9000})
+	// 渲染后的 ctfd 下载地址必须携带 arch 参数
+	if !strings.Contains(script, "/download/ctforged?arch=$BIN_ARCH") {
+		t.Fatalf("--ctforged-only 的 ctforged 下载地址未带 arch 参数：aarch64 主机会拿到 amd64 二进制，systemd 启动 Exec format error") // RED on HEAD
+	}
+	// 架构检测必须先于该下载地址（否则展开时 $BIN_ARCH 为空，缺省回 amd64 同样错）
+	archDecl := strings.Index(script, `BIN_ARCH="amd64"`)
+	ctfdUse := strings.Index(script, "/download/ctforged?arch=$BIN_ARCH")
+	if archDecl < 0 || ctfdUse < archDecl {
+		t.Fatalf("架构检测必须位于 --ctforged-only 下载地址之前（archDecl=%d ctfdUse=%d）", archDecl, ctfdUse)
+	}
+}
