@@ -90,20 +90,40 @@ function formatMs(ms: number) {
   return ms ? dayjs(ms).format('MM-DD HH:mm:ss') : '-';
 }
 
-async function fetchAlerts() {
+/* 操作成功后立即刷新：必须「新替旧」——在飞的旧响应（解决动作前发出）
+ * 后到会把刚解决的行放回未解决列表，token 丢弃过期响应 */
+let fetchToken = 0;
+
+async function doFetch(myToken = ++fetchToken) {
   loading.value = true;
   try {
-    alerts.value = await listAlerts(includeResolved.value);
+    const list = await listAlerts(includeResolved.value);
+    if (myToken !== fetchToken) return;
+    alerts.value = list;
+  } catch {
+    // 拉取失败保留旧快照：下次轮询自动重试；不吞成 unhandled rejection
   } finally {
     loading.value = false;
   }
+}
+
+async function fetchAlerts() {
+  // 单飞守卫：15s 轮询在上一拉取在飞时不再叠加（慢后端下先发后到的
+  // 旧响应会把列表数据回退一个周期，请求也会越积越多）
+  if (loading.value) return;
+  await doFetch();
+}
+
+async function fetchLatest() {
+  const myToken = ++fetchToken;
+  await doFetch(myToken);
 }
 
 async function onResolve(row: AlertItem) {
   try {
     await resolveAlert(row.agent_id, row.kind);
     MessagePlugin.success('已标记解决');
-    fetchAlerts();
+    fetchLatest();
   } catch (e: any) {
     MessagePlugin.error(e.message || '操作失败');
   }
