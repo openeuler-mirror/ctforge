@@ -234,24 +234,61 @@ func (m *Manager) GetSSHPublicKeys(username string) []string {
 	return nil
 }
 
-func (m *Manager) Login(username, password, ip, ua string) (*Session, error) {
+// loginFailLocked 记录一次失败登录的审计与登录日志（调用方须已持有写锁）。
+func (m *Manager) loginFailLocked(username, ip, ua, auditDetail, reason string) error {
+	m.auditLocked(username, "login", "", ip, false, auditDetail)
+	m.loginLogLocked(username, "login", false, reason, ip, ua)
+	return errors.New(reason)
+}
+
+// loginFailUnlocked 记录一次失败登录（未持锁路径：短暂取写锁后调用
+// loginFailLocked）。用户可见错误串与旧实现逐字相同。
+func (m *Manager) loginFailUnlocked(username, ip, ua, auditDetail, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.loginFailLocked(username, ip, ua, auditDetail, reason)
+}
+
+func (m *Manager) Login(username, password, ip, ua string) (*Session, error) {
+	// bcrypt 在锁外算。m.mu 同时守着会话表，每个已认证请求都要拿
+	// 读锁过 Verify——旧实现把整个登录（含 ~60-100ms 的 bcrypt 比
+	// 较）全程握在写锁里，一次登录无论对错都把全部 API 流量冻住，
+	// 而登录入口恰是未认证攻击者可以随意并发驱动的接口。
+	// 三段式：读锁快照 → 锁外比较 → 写锁复验＋签发。
+	m.mu.RLock()
 	a, ok := m.accounts[username]
+	var hash string
+	disabled := false
+	if ok {
+		hash = a.Password
+		disabled = a.Disabled
+	}
+	m.mu.RUnlock()
+
 	if !ok {
-		m.auditLocked(username, "login", "", ip, false, "user not found")
-		m.loginLogLocked(username, "login", false, "用户名或密码错误", ip, ua)
-		return nil, errors.New("用户名或密码错误")
+		return nil, m.loginFailUnlocked(username, ip, ua, "user not found", "用户名或密码错误")
+	}
+	if disabled {
+		return nil, m.loginFailUnlocked(username, ip, ua, "account disabled", "账户已被禁用")
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		return nil, m.loginFailUnlocked(username, ip, ua, "bad password", "用户名或密码错误")
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok = m.accounts[username]
+	// 复验：比较在锁外运行的这段时间里，账户可能被禁用/删除/改密。
+	// 只有针对同一份哈希验证通过的登录才准签发——管理员改密、禁用
+	// 与删除必须即时生效，不能被在途的旧凭据登录绕过。
+	if !ok {
+		return nil, m.loginFailLocked(username, ip, ua, "user not found", "用户名或密码错误")
 	}
 	if a.Disabled {
-		m.auditLocked(username, "login", "", ip, false, "account disabled")
-		m.loginLogLocked(username, "login", false, "账户已被禁用", ip, ua)
-		return nil, errors.New("账户已被禁用")
+		return nil, m.loginFailLocked(username, ip, ua, "account disabled", "账户已被禁用")
 	}
-	if bcrypt.CompareHashAndPassword([]byte(a.Password), []byte(password)) != nil {
-		m.auditLocked(username, "login", "", ip, false, "bad password")
-		m.loginLogLocked(username, "login", false, "用户名或密码错误", ip, ua)
-		return nil, errors.New("用户名或密码错误")
+	if a.Password != hash {
+		return nil, m.loginFailLocked(username, ip, ua, "password changed during login", "用户名或密码错误")
 	}
 	a.LastLogin = time.Now()
 	s := &Session{

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestManagerLifecycle(t *testing.T) {
@@ -310,5 +311,41 @@ func TestNewManagerBacksUpCorruptFile(t *testing.T) {
 	}
 	if _, err := NewManager(dirPath); err == nil {
 		t.Fatal("读错误应原样上抛，不走降级")
+	}
+}
+
+// TestLoginDoesNotHoldLockAcrossBcrypt Login 不得把写锁握过 bcrypt 比较。
+// m.mu 同时守着会话表——每个已认证请求的 Verify 都要拿读锁；旧实现把
+// 整个登录（含数十 ms 的 bcrypt 比较）全程握在写锁里，一次登录无论对
+// 错都阻塞全部 API 流量，而登录入口恰是未认证攻击者可随意并发驱动的
+// 接口。探针＝登录进行期间做一次廉价写操作（AddAudit，纯内存 µs 级）
+// 并计时：旧树要排到整个 bcrypt 做完（远超 25ms 预算），新树即刻完成。
+func TestLoginDoesNotHoldLockAcrossBcrypt(t *testing.T) {
+	dir := t.TempDir()
+	mgr, err := NewManager(filepath.Join(dir, "accounts.json"))
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	if err := mgr.CreateAccount("lockprobe", "password6", RoleViewer, "", "test"); err != nil {
+		t.Fatalf("CreateAccount failed: %v", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = mgr.Login("lockprobe", "wrong-password", "127.0.0.1", "probe")
+	}()
+
+	// 5ms 起跑让位：登录 goroutine 必已进入 Login——旧树已握上写锁，
+	// 新树已进入锁外比较段。
+	time.Sleep(5 * time.Millisecond)
+
+	start := time.Now()
+	mgr.AddAudit("probe", "probe-op", "", "127.0.0.1", true, "")
+	elapsed := time.Since(start)
+	<-done
+
+	if elapsed > 25*time.Millisecond {
+		t.Fatalf("登录进行中一次廉价写操作耗时 %v：写锁被握过 bcrypt，全部 API 流量被冻结", elapsed) // RED on HEAD
 	}
 }
