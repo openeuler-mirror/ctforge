@@ -44,12 +44,12 @@ type sshEvent struct {
 
 // SSHStatus 主机详情「SSH 登录告警」面板的状态快照。
 type SSHStatus struct {
-	WindowSec    int    `json:"window_sec"`              // 当前规则统计窗口
-	WindowFails  int    `json:"window_fails"`            // 窗口内累计失败次数
-	LastIPs      string `json:"last_ips,omitempty"`      // 最近一轮失败来源 IP
-	LastFailAt   int64  `json:"last_fail_at,omitempty"`  // 最近失败（毫秒）
-	LastLoginAt  int64  `json:"last_login_at,omitempty"` // 最近成功登录（毫秒）
-	LastLogin    string `json:"last_login,omitempty"`    // 最近登录 "user from ip"
+	WindowSec   int    `json:"window_sec"`              // 当前规则统计窗口
+	WindowFails int    `json:"window_fails"`            // 窗口内累计失败次数
+	LastIPs     string `json:"last_ips,omitempty"`      // 最近一轮失败来源 IP
+	LastFailAt  int64  `json:"last_fail_at,omitempty"`  // 最近失败（毫秒）
+	LastLoginAt int64  `json:"last_login_at,omitempty"` // 最近成功登录（毫秒）
+	LastLogin   string `json:"last_login,omitempty"`    // 最近登录 "user from ip"
 }
 
 func NewEngine(st *store.Store, r *rules.Manager, s *notify.Sender) *Engine {
@@ -212,6 +212,13 @@ func (e *Engine) check() {
 func (e *Engine) checkTraffic() {
 	for _, a := range e.st.ListAgents() {
 		if a.Approval != "approved" || !a.Online || a.AlertRule == nil {
+			// 跳过即断续：冻结的 trafficStreak 跨过离线/未批准/规则
+			// 摘除期，重连首轮读的还是离线前的陈旧 NetRxRate（指标
+			// 未刷新），冻结计数＋陈旧速率直达 need 轮 → 凭旧数据
+			// 假告警。30s 主循环对资源 streak 已有同款处理（见
+			// check() 离线分支注释），快循环跳过时同样清零 streak，
+			// 恢复评估从零重新积累。
+			delete(e.trafficStreak, a.AgentID+"|net_spike")
 			continue
 		}
 		rule := store.EffectiveAlertRule(a)

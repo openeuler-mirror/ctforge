@@ -179,7 +179,7 @@ func TestStreakResetAcrossOffline(t *testing.T) {
 }
 
 // TestOfflineResetsHighSwapStreak 离线同样必须打断 high_swap 的连续
-//命中计数：swap 是后加的监控项，离线分支的 streak 重置清单只列了
+// 命中计数：swap 是后加的监控项，离线分支的 streak 重置清单只列了
 // cpu/mem/disk。闪断主机（掉线前一轮 swap 超阈）重连首轮读的仍是
 // 离线前的陈旧 LastMetric，冻结的计数直达 2 轮 → 假告警——与
 // TestStreakResetAcrossOffline 已固化的语义完全同族。
@@ -337,6 +337,45 @@ func TestTrafficRuleZeroSideThresholdIdleHost(t *testing.T) {
 	e.checkTraffic()
 	if kinds := activeAlertKinds(st, "tz1"); !kinds["net_spike"] {
 		t.Fatal("配置了阈值的方向超阈应告警")
+	}
+}
+
+// TestTrafficStreakResetAcrossOffline 离线同样必须打断流量规则的
+// 连续命中计数：checkTraffic 的跳过分支（未批准/离线/无规则）从不
+// 重置 trafficStreak——超阈 1 轮后掉线的 agent 重连首轮（读的还是
+// 离线前的陈旧 NetRxRate）冻结计数直达 need 轮 → 凭旧数据假告警，
+// 与 TestStreakResetAcrossOffline（资源侧）/TestOfflineResetsHighSwapStreak
+// 已固化的语义完全同族。规则摘除后恢复的同款冻结一并覆盖。
+func TestTrafficStreakResetAcrossOffline(t *testing.T) {
+	e, st := newTestEngine(t)
+	registerOnlineAgent(t, st, "to1")
+
+	// 规则：阈值 10MB/s、持续 10s（→need=2 轮）
+	st.SetAlertRule("to1", &store.AlertRule{TrafficEnabled: true, TrafficRxBps: 10 << 20, TrafficTxBps: 10 << 20, TrafficSec: 10})
+
+	// 在线超阈 1 轮：streak=1，不到 2 不告警
+	st.RecordNet("to1", 20<<20, 0, 1, nil)
+	e.checkTraffic()
+	if activeAlertKinds(st, "to1")["net_spike"] {
+		t.Fatal("首轮流量超阈即告警（应连续 2 轮）")
+	}
+
+	// 掉线一轮：离线必须重置 streak
+	st.SetOnline("to1", false)
+	e.checkTraffic()
+
+	// 重连，速率仍高（NetRxRate 未刷新）：首轮不得告警——
+	// 离线打断了连续性，防毛刺保护要重新积累
+	st.SetOnline("to1", true)
+	e.checkTraffic()
+	if activeAlertKinds(st, "to1")["net_spike"] {
+		t.Fatal("离线重连后首轮流量超阈不应直接告警（streak 应被离线重置）") // RED on HEAD
+	}
+
+	// 重连后第 2 轮仍超阈：正常告警（保护语义未被破坏）
+	e.checkTraffic()
+	if !activeAlertKinds(st, "to1")["net_spike"] {
+		t.Fatal("重连后连续 2 轮流量超阈未产生告警（streak 重置过度？）")
 	}
 }
 
