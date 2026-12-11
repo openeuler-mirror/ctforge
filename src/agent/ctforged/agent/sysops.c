@@ -81,10 +81,21 @@ static char *xesc(const char *s) {
 }
 
 typedef struct { char *p; size_t n, cap; } xbuf;
-static void xb_init(xbuf *b) { b->cap = 8192; b->n = 0; b->p = malloc(b->cap); b->p[0] = 0; }
+static void xb_init(xbuf *b) {
+    b->cap = 8192; b->n = 0;
+    b->p = malloc(b->cap);
+    if (!b->p) { b->cap = 0; return; } /* OOM：退役缓冲，后续 xb_put 全部 no-op，最终返回 NULL 交给派发层兜底 */
+    b->p[0] = 0;
+}
 static void xb_put(xbuf *b, const char *s) {
+    if (!b->p) return; /* 缓冲已退役：no-op */
     size_t l = strlen(s);
-    while (b->n + l + 1 > b->cap) { b->cap *= 2; b->p = realloc(b->p, b->cap); }
+    while (b->n + l + 1 > b->cap) {
+        b->cap *= 2;
+        char *np = realloc(b->p, b->cap);
+        if (!np) { free(b->p); b->p = NULL; b->cap = 0; b->n = 0; return; } /* 扩容失败：退役而非解引用 NULL */
+        b->p = np;
+    }
     memcpy(b->p + b->n, s, l + 1);
     b->n += l;
 }
