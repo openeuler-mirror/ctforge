@@ -87,6 +87,19 @@ func (s *Server) handleCtforge(w http.ResponseWriter, r *http.Request, id string
 		fail(w, http.StatusBadRequest, 40001, "module name required")
 		return
 	}
+	// 模块名同 daemon 门（payload.c do_one_insmod_impl 的 [A-Za-z0-9_-]，
+	// 前者恰好是合法文件名成分——路径穿越/换行被拒）。垃圾名在此拒绝，
+	// 不再烧一次 20s 超时的 agent RPC 往返；daemon 侧签名门仍是最终边界
+	if needModule && !isCtforgeModuleIdent(req.Module) {
+		fail(w, http.StatusBadRequest, 40005, "invalid module name")
+		return
+	}
+	// mod 子命令 subcmd 透传 ctforged（agent 侧 512 缓冲区截断）：
+	// 长度封顶，服务端拒绝比静默截断可预期
+	if sub == "mod" && len(req.Subcmd) > 512 {
+		fail(w, http.StatusBadRequest, 40005, "mod subcmd too long")
+		return
+	}
 	// insmod 参数（kmod module-params / elf 子进程 argv）：空格
 	// 分隔的 key=value 词法，长度封顶（agent 侧同样封顶）
 	if sub == "insmod" {
@@ -263,16 +276,18 @@ type ctforgeEventRecord struct {
 	Msg    string          `json:"msg"`
 }
 
-// isCtforgeModuleIdent 模块名是标识符（与 daemon 侧 kmod/模块名校验同口径），
-// 该值不进 shell（过滤在服务端内存做），校验只为尽早拒绝脏输入
+// isCtforgeModuleIdent 模块名是标识符（与 daemon 侧模块名白名单同口径：
+// payload.c do_one_insmod_impl 只收 [A-Za-z0-9_-]——合法文件名成分，
+// 路径穿越/换行进不来），该值不进 shell（过滤在服务端内存做），
+// 校验只为尽早拒绝脏输入
 func isCtforgeModuleIdent(s string) bool {
 	if len(s) == 0 || len(s) > 64 {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(c >= '0' && c <= '9')) {
+		if !(c == '_' || c == '-' || (c >= 'a' && c <= 'z') ||
+			(c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
 			return false
 		}
 	}
