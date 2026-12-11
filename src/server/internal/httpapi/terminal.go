@@ -82,7 +82,14 @@ func (r *termRegistry) get(id string) *TermSession {
 	return r.sessions[id]
 }
 
+// remove 从注册表移除会话＝会话销毁：必须先停输出泵。
+// CloseTerm 只把输出通道从 agent 连接的 map 里删掉而不 close 它，
+// deliverTermOutput 从此再也找不到通道——若无人 StopPump，泵 goroutine
+// 会永远阻塞在通道接收上，连同 256KB 回放缓冲的会话一起泄漏。
 func (r *termRegistry) remove(id string) {
+	if s := r.get(id); s != nil {
+		s.StopPump()
+	}
 	r.mu.Lock()
 	delete(r.sessions, id)
 	r.mu.Unlock()
@@ -141,7 +148,9 @@ func (r *termRegistry) list(owner string) []map[string]any {
 	return out
 }
 
-// CloseByAgent agent 掉线时清理其会话
+// CloseByAgent agent 掉线时清理其会话。agent 已不在，其输出通道永远无人
+// close——统一走 remove（内含停泵），否则该 agent 的每个终端会话
+// 各漏一个泵 goroutine＋256KB 回放缓冲。
 func (r *termRegistry) closeByAgent(agentID string) {
 	r.mu.Lock()
 	ids := make([]string, 0)
@@ -152,9 +161,7 @@ func (r *termRegistry) closeByAgent(agentID string) {
 	}
 	r.mu.Unlock()
 	for _, id := range ids {
-		r.mu.Lock()
-		delete(r.sessions, id)
-		r.mu.Unlock()
+		r.remove(id)
 	}
 }
 
@@ -229,7 +236,7 @@ func (s *TermSession) StartPump() {
 	}()
 }
 
-// StopPump 停止输出泵（SSH resume 接管时调用）。幂等：泵未运行时为空操作。
+// StopPump 停止输出泵（SSH resume 接管、会话销毁时调用）。幂等：泵未运行时为空操作。
 func (s *TermSession) StopPump() {
 	s.mu.Lock()
 	if s.pumpDone != nil {
@@ -266,11 +273,9 @@ func (r *termRegistry) Add(s *TermSession) {
 	r.sessions[s.ID] = s
 }
 
-// Remove 按 ID 移除会话（SSH deleteSuspended 用）
+// Remove 按 ID 移除会话（SSH deleteSuspended 用）；与 remove 同口径：移除即销毁，先停泵
 func (r *termRegistry) Remove(id string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.sessions, id)
+	r.remove(id)
 }
 
 // Session 按 ID 返回终端会话（SSH 网关 resume 接管时停泵/续写缓冲用）

@@ -245,3 +245,87 @@ func TestTerminalCloseExactOwnerMatch(t *testing.T) {
 		t.Fatalf("应向 agent 恰好发送一次 terminal_close，实际 %d 次", ac.closeCalls.Load())
 	}
 }
+
+// newPumpSession 构造一个输出泵已在运行的会话并注册。out 是无人 close、
+// 无人投递的孤儿通道（CloseTerm 后 deliverTermOutput 找不到通道）——
+// 泵只能靠 StopPump 退出，正是销毁路径的真实形态。
+func newPumpSession(t *testing.T, id, agentID string) chan []byte {
+	t.Helper()
+	// 缓冲 1：探测字节先进通道再由泵抽走（HEAD），或永留通道（修复树）。
+	// 无缓冲通道 len 恒 0，探测将永远观察不到「字节滞留」信号。
+	out := make(chan []byte, 1)
+	ts := &TermSession{
+		ID:        id,
+		AgentID:   agentID,
+		owner:     "alice",
+		suspended: true,
+		ac:        &fakeTermAC{onClose: make(chan struct{})},
+		sshOut:    out,
+	}
+	ts.StartPump()
+	termReg.add(ts)
+	return out
+}
+
+// probePumpExited 探测泵是否已退出：向孤儿通道投一个字节，留 100ms 让
+// 阻塞在 select 上的泵抽走它。泵存活（HEAD）时字节微秒级被消费进回放
+// 缓冲（len==0 持续成立）；泵已退出（修复树）时字节永远留在通道里。
+func probePumpExited(t *testing.T, label string, out chan []byte) {
+	t.Helper()
+	exited := false
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case out <- []byte("probe"):
+		default:
+		}
+		time.Sleep(100 * time.Millisecond)
+		if len(out) != 0 {
+			exited = true
+			break
+		}
+	}
+	if !exited {
+		t.Fatalf("%s：会话已销毁但输出泵仍存活（孤儿通道探测字节被持续抽走）——泵 goroutine 连同 256KB 回放缓冲的会话一起永久泄漏", label) // RED on HEAD
+	}
+}
+
+// TestAPICloseStopsPump API 主动关闭（POST /api/terminals/{id}/close）销毁会话必须停泵。
+// CloseTerm 只把输出通道从 agent 连接的 term map 里删掉而不 close 它，
+// 此前该路径只摘注册表条目：泵 goroutine 永远阻塞在通道接收上。
+func TestAPICloseStopsPump(t *testing.T) {
+	out := newPumpSession(t, "term-pump-api", "pa1")
+	s := &Server{}
+	req := httptest.NewRequest(http.MethodPost, "/api/terminals/term-pump-api/close", nil)
+	req = req.WithContext(context.WithValue(req.Context(), ctxSession, &auth.Session{Username: "alice", Role: auth.RoleOperator}))
+	rec := httptest.NewRecorder()
+	s.handleTerminalByID(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("本人关闭应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	if termReg.get("term-pump-api") != nil {
+		t.Fatal("API close 后会话应已从注册表移除")
+	}
+	probePumpExited(t, "API close", out)
+}
+
+// TestAgentOfflineStopsPump agent 掉线清理（main.go 回调）必须停泵：
+// agent 已不在，其输出通道永远无人 close。
+func TestAgentOfflineStopsPump(t *testing.T) {
+	out := newPumpSession(t, "term-pump-off", "pa2")
+	CleanupTermByAgent("pa2")
+	if termReg.get("term-pump-off") != nil {
+		t.Fatal("agent 掉线清理后应移除其全部会话")
+	}
+	probePumpExited(t, "agent offline", out)
+}
+
+// TestSSHDeleteStopsPump SSH 网关 deleteSuspended 走的导出 Remove 同样必须停泵。
+func TestSSHDeleteStopsPump(t *testing.T) {
+	out := newPumpSession(t, "term-pump-ssh", "pa3")
+	termReg.Remove("term-pump-ssh")
+	if termReg.get("term-pump-ssh") != nil {
+		t.Fatal("Remove 后会话应已移除")
+	}
+	probePumpExited(t, "ssh delete", out)
+}
