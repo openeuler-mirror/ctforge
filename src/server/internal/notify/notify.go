@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"net"
 	"net/http"
 	"net/smtp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -50,11 +52,19 @@ type Message struct {
 
 // Sender 分发器
 type Sender struct {
-	client *http.Client
+	client  *http.Client
+	timeout time.Duration // SMTP 会话预算（拨号+握手+greeting+收发）；<=0 用默认
 }
 
+// smtpDefaultTimeout SMTP 全程预算。webhook 走 15s client 超时，email
+// 路径此前却全程无 deadline——tls.Dial 与 smtp.SendMail 都不带超时，
+// 连上黑洞主机（防火墙 DROP）或"收下连接后不再说话"的服务器后：
+// monitor 每次告警通知泄漏一个永不回收的 goroutine，notify/test 端点
+// 同步发送更是永久挂起。两条通道同一失败域，预算对齐量级。
+const smtpDefaultTimeout = 30 * time.Second
+
 func NewSender() *Sender {
-	return &Sender{client: &http.Client{Timeout: 15 * time.Second}}
+	return &Sender{client: &http.Client{Timeout: 15 * time.Second}, timeout: smtpDefaultTimeout}
 }
 
 // Send 向单个渠道发送
@@ -89,47 +99,84 @@ func (s *Sender) sendEmail(ch *Channel, msg *Message) error {
 		"Content-Type: text/html; charset=UTF-8\r\n\r\n%s",
 		from, strings.Join(ch.To, ","), encodeHeader(subject), htmlBody(msg))
 
-	addr := fmt.Sprintf("%s:%d", ch.SMTPHost, port)
+	addr := net.JoinHostPort(ch.SMTPHost, strconv.Itoa(port))
 	var auth smtp.Auth
 	if ch.Username != "" {
 		auth = smtp.PlainAuth("", ch.Username, ch.Password, ch.SMTPHost)
 	}
 
-	if port == 465 || ch.UseTLS {
-		// 隐式 TLS
-		conn, err := tls.Dial("tcp", addr, &tls.Config{ServerName: ch.SMTPHost})
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		c, err := smtp.NewClient(conn, ch.SMTPHost)
-		if err != nil {
-			return err
-		}
-		defer c.Close()
-		if auth != nil {
-			if err := c.Auth(auth); err != nil {
-				return err
-			}
-		}
-		if err := c.Mail(from); err != nil {
-			return err
-		}
-		for _, to := range ch.To {
-			if err := c.Rcpt(to); err != nil {
-				return err
-			}
-		}
-		w, err := c.Data()
-		if err != nil {
-			return err
-		}
-		if _, err := w.Write([]byte(body)); err != nil {
-			return err
-		}
-		return w.Close()
+	c, conn, err := s.dialSMTP(ch, addr, port)
+	if err != nil {
+		return err
 	}
-	return smtp.SendMail(addr, auth, from, ch.To, []byte(body))
+	defer conn.Close()
+	if auth != nil {
+		if err := c.Auth(auth); err != nil {
+			return err
+		}
+	}
+	if err := c.Mail(from); err != nil {
+		return err
+	}
+	for _, to := range ch.To {
+		if err := c.Rcpt(to); err != nil {
+			return err
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write([]byte(body)); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	// QUIT 是收尾礼节：Data Close 成功即邮件已被服务器接收，QUIT 阶段的
+	// 连接问题不应把一次成功的发送误报成失败。
+	_ = c.Quit()
+	return nil
+}
+
+// dialSMTP 建立带超时预算的 SMTP 连接：465/UseTLS 走隐式 TLS，其余
+// 明文连接并在服务器支持时升级 STARTTLS（语义对齐 net/smtp.SendMail）。
+// 拨号与整个会话（握手、greeting、AUTH、收发）共用同一 deadline，
+// 对抗黑洞主机与收下连接后沉默的服务器。
+func (s *Sender) dialSMTP(ch *Channel, addr string, port int) (*smtp.Client, net.Conn, error) {
+	timeout := s.timeout
+	if timeout <= 0 {
+		timeout = smtpDefaultTimeout
+	}
+	var conn net.Conn
+	var err error
+	if port == 465 || ch.UseTLS {
+		d := net.Dialer{Timeout: timeout}
+		conn, err = tls.DialWithDialer(&d, "tcp", addr, &tls.Config{ServerName: ch.SMTPHost})
+		if err != nil {
+			return nil, nil, err
+		}
+	} else {
+		conn, err = net.DialTimeout("tcp", addr, timeout)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	_ = conn.SetDeadline(time.Now().Add(timeout))
+	c, err := smtp.NewClient(conn, ch.SMTPHost)
+	if err != nil {
+		conn.Close()
+		return nil, nil, err
+	}
+	if port != 465 && !ch.UseTLS {
+		if ok, _ := c.Extension("STARTTLS"); ok {
+			if err := c.StartTLS(&tls.Config{ServerName: ch.SMTPHost}); err != nil {
+				c.Close()
+				return nil, nil, err
+			}
+		}
+	}
+	return c, conn, nil
 }
 
 func encodeHeader(s string) string {
