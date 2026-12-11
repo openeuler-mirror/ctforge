@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -164,7 +165,12 @@ func (a *Analyzer) analyze(sys, prompt string) (*Analysis, error) {
 		Issues   []Issue  `json:"issues"`
 		Suggests []string `json:"suggests"`
 	}
-	if err := json.Unmarshal([]byte(content), &parsed); err == nil && parsed.Summary != "" {
+	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+		// 常见违约：模型把 JSON 包进 ```json 围栏（人设明令禁止但时常发生）。
+		// 剥掉围栏再试一次，否则整段围栏原文会作为 summary 展示成原始文本。
+		json.Unmarshal([]byte(stripJSONFence(content)), &parsed)
+	}
+	if parsed.Summary != "" {
 		out.Summary = parsed.Summary
 		out.Issues = parsed.Issues
 		out.Suggests = parsed.Suggests
@@ -173,6 +179,27 @@ func (a *Analyzer) analyze(sys, prompt string) (*Analysis, error) {
 		out.Summary = content
 	}
 	return out, nil
+}
+
+// stripJSONFence 剥掉模型常见的 markdown 代码围栏（```json ... ``` 一类）。
+// 人设要求不要加 markdown 标记，但模型时常违反；围栏会让 Unmarshal 直接
+// 失败，结构化结果退化成整段原始文本。
+func stripJSONFence(s string) string {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	// 剥起始围栏行（```json / ``` 等，到行尾）
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[i+1:]
+	} else {
+		s = strings.TrimPrefix(strings.TrimPrefix(s, "```json"), "```")
+	}
+	// 剥收尾围栏
+	if j := strings.LastIndex(s, "```"); j >= 0 {
+		s = s[:j]
+	}
+	return strings.TrimSpace(s)
 }
 
 func sysPrompt() string {
