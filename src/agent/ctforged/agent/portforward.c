@@ -141,6 +141,15 @@ static int pf_connect(pf_ctx *ctx, const char *conn_id, char *errbuf, size_t err
     c->active = 1;
 
     void **pack = malloc(sizeof(void *) * 2);
+    if (!pack) {
+        /* 打包线程参数的分配失败：拒绝这一条转发流并如实上报，
+         * 绝不写穿 NULL 拖垮整个 agent 会话线程 */
+        c->active = 0;
+        close(fd);
+        c->fd = -1;
+        snprintf(errbuf, errsz, "out of memory");
+        return -1;
+    }
     pack[0] = ctx;
     pack[1] = c;
     if (pthread_create(&c->tid, NULL, pf_reader, pack) != 0) {
