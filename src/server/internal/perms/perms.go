@@ -799,12 +799,16 @@ func (m *Manager) Check(username, perm, agentID string) bool {
 	return false
 }
 
-// HasAnyGrant 用户是否存在任何显式授权（用户直接授权或所属组的组授权）。
-// 无任何授权时调用方按账户角色兜底（见 httpapi.hasPerm）。
+// HasAnyGrant 用户是否存在任何有效显式授权（用户直接授权或所属组的组授权，
+// 均含有效期校验）。无有效授权时调用方按账户角色兜底（见 httpapi.hasPerm、
+// sshgateway）：过期授权在 Check/Effective* 里已全拒，若此处仍计为"有授权"，
+// 限时授权到期一刻会把按角色兜底的账户一并锁死——过期授权唯一还能做的
+// 事不该是拦门。
 func (m *Manager) HasAnyGrant(username string) bool {
+	now := time.Now()
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if g, ok := m.grants[username]; ok && len(g.Permissions) > 0 {
+	if g, ok := m.grants[username]; ok && len(g.Permissions) > 0 && g.Valid(now) {
 		return true
 	}
 	for id, g := range m.userGroups {
@@ -812,7 +816,7 @@ func (m *Manager) HasAnyGrant(username string) bool {
 			if u != username {
 				continue
 			}
-			if gg, ok := m.groupGrants[id]; ok && len(gg.Permissions) > 0 {
+			if gg, ok := m.groupGrants[id]; ok && len(gg.Permissions) > 0 && gg.Valid(now) {
 				return true
 			}
 			break
