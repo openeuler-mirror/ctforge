@@ -176,3 +176,54 @@ func TestNewManagerBacksUpCorruptFile(t *testing.T) {
 		t.Fatal("读错误应原样上抛，不走降级")
 	}
 }
+
+// TestCloseOfflineEventSubSecondDuration 亚秒闪断的回填时长不得为 0，
+// 且已闭合事件对后续无离线事件的重连必须免疫。回填量向下取整时，
+// 亚秒闪断闭合后 DurationS 仍是 0——与"未闭合"哨兵无法区分；之后任何
+// 一次不发离线事件的快速重连（连接被顶替的路径：旧连接静默退场、新连接
+// Register 恒触发 OnOnline→CloseOfflineEvent）都会让回填扫描重新匹配到
+// 这条已闭合的事件，用当下时刻二次盖章出数小时的假时长（本测试把落点
+// 拨回 3 小时放大可观测），毒化 avg_offline_s。
+func TestCloseOfflineEventSubSecondDuration(t *testing.T) {
+	m, err := NewManager(filepath.Join(t.TempDir(), "events.json"))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	m.Record(&Event{AgentID: "a1", Kind: "offline"})
+	// 亚秒闪断：落点拨回半秒前，留足余量防测试自身耗时越界
+	m.mu.Lock()
+	for _, e := range m.events {
+		if e.Kind == "offline" {
+			e.At = time.Now().Add(-500 * time.Millisecond).UnixMilli()
+		}
+	}
+	m.mu.Unlock()
+	m.CloseOfflineEvent("a1")
+
+	got := m.List("a1", 10)
+	if len(got) == 0 || got[0].Kind != "offline" {
+		t.Fatalf("应有一条 offline 事件，实际 %d 条", len(got))
+	}
+	if got[0].DurationS == 0 {
+		t.Fatal("亚秒闪断闭合后 DurationS 仍为 0：与未闭合哨兵无法区分") // RED on HEAD
+	}
+
+	// 其后一次无离线事件的重连：若闭合曾留下 0，回填扫描会重新匹配同
+	// 一条事件并用当下时刻二次盖章。把落点拨回 3 小时放大观测。
+	m.mu.Lock()
+	for _, e := range m.events {
+		if e.Kind == "offline" {
+			e.At = time.Now().Add(-3 * time.Hour).UnixMilli()
+		}
+	}
+	m.mu.Unlock()
+	m.CloseOfflineEvent("a1")
+
+	got = m.List("a1", 10)
+	if got[0].DurationS > 60 {
+		t.Fatalf("已闭合的离线事件被二次盖章出 %d 秒假时长，毒化 avg_offline_s", got[0].DurationS) // RED on HEAD
+	}
+	if err := m.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+}

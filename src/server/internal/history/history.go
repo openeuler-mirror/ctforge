@@ -232,7 +232,17 @@ func (m *Manager) CloseOfflineEvent(agentID string) {
 	for i := len(m.events) - 1; i >= 0; i-- {
 		e := m.events[i]
 		if e.AgentID == agentID && e.Kind == "offline" && e.DurationS == 0 {
-			e.DurationS = (now - e.At) / 1000
+			// 回填量是 now 与事件落点的毫秒差：亚秒闪断向下取整
+			// 会得到 0——落点值与"未闭合"哨兵无法区分。之后任何一次
+			// 不发离线事件的快速重连（连接被顶替的路径就是）都会让回填
+			// 扫描重新匹配到这条已闭合的 0 事件，用当下时刻二次盖章出
+			// 数小时的假时长，毒化 avg_offline_s。亚秒段向上取整为 1：
+			// 闭合过的离线事件在时间轴上永远只前进。
+			d := (now - e.At) / 1000
+			if d == 0 {
+				d = 1
+			}
+			e.DurationS = d
 			break
 		}
 	}
