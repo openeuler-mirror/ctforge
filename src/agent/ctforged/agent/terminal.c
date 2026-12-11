@@ -48,6 +48,7 @@ static void *term_reader(void *arg) {
         if (!b64) continue;
         size_t cap = strlen(b64) + 64;
         char *payload = malloc(cap);
+        if (!payload) { free(b64); continue; } /* OOM：丢弃本帧继续读，一次丢帧胜过整个 agent 崩溃 */
         snprintf(payload, cap, "{\"data_base64\":\"%s\"}", b64);
         free(b64);
         pthread_mutex_lock(&t->write_mu);
