@@ -43,11 +43,18 @@ type activeForward struct {
 type Manager struct {
 	mu       sync.Mutex
 	forwards map[string]*activeForward
+	// pending 创建在途的 forward id：dup 检查的原子预占
+	// （检查与注册之间隔着 agent 请求与 listen，见 Create）
+	pending  map[string]bool
 	agentSrv *agentconn.Server
 }
 
 func NewManager(agentSrv *agentconn.Server) *Manager {
-	return &Manager{forwards: make(map[string]*activeForward), agentSrv: agentSrv}
+	return &Manager{
+		forwards: make(map[string]*activeForward),
+		pending:  make(map[string]bool),
+		agentSrv: agentSrv,
+	}
 }
 
 func newID(prefix string) string {
@@ -71,12 +78,25 @@ func (m *Manager) Create(f *Forward) error {
 	// 永活，而 List/Close/CloseByAgent 全只看 map，覆盖后不可见不可达，
 	// 进程重启前无法清理）。且 pf_open 已改写 agent 侧 f.ID 映射，事后
 	// 回滚 pf_close 会连原转发一起关掉，无法补救。
+	// 同 ID 并发创建：dup 检查与注册之间隔着 agent 请求（最长 15s）与
+	// listen——检查时无、注册前才有的并发会双双通过检查，后注册者覆盖
+	// 先者成幽灵。预占在途集合，创建全程原子占位，defer 兜底全部失败路径。
 	m.mu.Lock()
 	_, dup := m.forwards[f.ID]
-	m.mu.Unlock()
+	if !dup {
+		dup = m.pending[f.ID]
+	}
 	if dup {
+		m.mu.Unlock()
 		return fmt.Errorf("forward id already exists: %s", f.ID)
 	}
+	m.pending[f.ID] = true
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.pending, f.ID)
+		m.mu.Unlock()
+	}()
 	if f.TargetHost == "" {
 		f.TargetHost = "127.0.0.1"
 	}
