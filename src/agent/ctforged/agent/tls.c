@@ -72,10 +72,18 @@ static int check_fingerprint(SSL *ssl, const char *expected_hex) {
     X509 *cert = SSL_get_peer_certificate(ssl);
     if (!cert) return -1;
     unsigned char der[8192];
+    /* 先探测 DER 长度（pp=NULL 只计数不写入）：i2d_X509 是无界写入，
+     * 先写后查挡不住超大证书——指纹 pinning 正是对抗 MITM 的关卡，
+     * 对端可故意送超过 8KB 的证书冲爆栈缓冲。超限证书直接拒之门外。 */
+    int need = i2d_X509(cert, NULL);
+    if (need <= 0 || (size_t)need > sizeof(der)) {
+        X509_free(cert);
+        return -1;
+    }
     unsigned char *p = der;
     int derlen = i2d_X509(cert, &p);
     X509_free(cert);
-    if (derlen <= 0 || derlen > (int)sizeof(der)) return -1;
+    if (derlen != need) return -1;
     unsigned char digest[SHA256_DIGEST_LENGTH];
     SHA256(der, (size_t)derlen, digest);
     unsigned char want[SHA256_DIGEST_LENGTH];
