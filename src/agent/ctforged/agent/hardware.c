@@ -837,6 +837,14 @@ char *ctc_hardware_json(void) {
 
     size_t cap = strlen(disks) + strlen(nics) + strlen(pci_arr) + strlen(usb_arr) + 2048;
     char *out = malloc(cap);
+    if (!out) {
+        free(pci_arr); free(usb_arr);
+        free(e_model); free(e_bios); free(e_board); free(e_virt); free(e_mid);
+        return strdup("{\"cpu_model\":\"\",\"cpu_cores\":0,\"cpu_threads\":0,\"cpu_mhz\":0,"
+            "\"mem_total_kb\":0,\"swap_total_kb\":0,\"disks\":[],\"net_cards\":[],"
+            "\"pci\":[],\"usb\":[],\"virtualization\":\"\",\"bios_vendor\":\"\","
+            "\"board_name\":\"\",\"machine_id\":\"\"}");
+    }
     snprintf(out, cap,
         "{\"cpu_model\":\"%s\",\"cpu_cores\":%d,\"cpu_threads\":%d,\"cpu_mhz\":%.0f,"
         "\"mem_total_kb\":%llu,\"swap_total_kb\":%llu,"
@@ -915,6 +923,7 @@ static char *disk_io_core(int channel, int bare_array) {
      */
     size_t cap = 16384;
     char *out = malloc(cap);
+    if (!out) return strdup(bare_array ? "[]" : "{\"devices\":[]}");
     size_t n = 0;
     struct timespec tsp;
     clock_gettime(CLOCK_REALTIME, &tsp);
@@ -982,6 +991,7 @@ char *ctc_disk_io_arr_json(void) { return disk_io_core(1, 1); }
 char *ctc_temps_json(void) {
     size_t cap = 4096;
     char *out = malloc(cap);
+    if (!out) return strdup("[]");
     size_t n = 0;
     n += snprintf(out + n, cap - n, "[");
 
