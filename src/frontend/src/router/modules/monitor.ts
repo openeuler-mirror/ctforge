@@ -156,7 +156,7 @@ export default [
       },
       {
         // 通知配置（原 /system/notify）：通知渠道（邮件/Webhook）+
-        // 告警规则 + AI 配置
+        // 告警规则（AI 分析配置在「系统设置」页维护）
         path: 'notify',
         name: 'NotifyConfig',
         component: () => import('@/pages/system/notify/index.vue'),
