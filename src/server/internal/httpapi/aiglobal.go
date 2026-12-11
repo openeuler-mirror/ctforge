@@ -7,6 +7,7 @@ import (
 
 	"ctforge/server/internal/ai"
 	"ctforge/server/internal/auth"
+	"ctforge/server/internal/store"
 )
 
 // ==================== AI 安全 / AI 运营（全局） ====================
@@ -34,7 +35,11 @@ func (s *Server) collectThreatData(sess *auth.Session, window time.Duration) ai.
 		hostNames[a.AgentID] = a.Hostname
 	}
 
-	alerts := []ai.AlertBrief{}
+	// AllAlerts 跨主机是 agents map 的随机迭代序：先到 60 先停，截断就会
+	// 落在随机子集上——多主机风暴（窗口内 >60 条）下最需要给模型看的
+	// 最新告警可能整批被挤掉。先全量收集，按发生时间倒序后再截断：
+	// 最新的必然保留，同数据每次输出也可复现。
+	matched := []*store.Alert{}
 	for _, al := range s.st.AllAlerts(true) {
 		if al.CreatedAt < cutoff || !anomalyKinds[al.Kind] {
 			continue
@@ -42,15 +47,19 @@ func (s *Server) collectThreatData(sess *auth.Session, window time.Duration) ai.
 		if visible != nil && !visible[al.AgentID] {
 			continue
 		}
+		matched = append(matched, al)
+	}
+	sort.Slice(matched, func(i, j int) bool { return matched[i].CreatedAt > matched[j].CreatedAt })
+	alerts := []ai.AlertBrief{}
+	for _, al := range matched {
 		alerts = append(alerts, ai.AlertBrief{
 			Host: hostNames[al.AgentID], Kind: al.Kind, Level: al.Level, Title: al.Title,
 			Detail: ai.TrimDetail(al.Detail, 160), At: ai.FmtTime(al.CreatedAt), Resolved: al.Resolved,
 		})
 		if len(alerts) >= 60 {
-			break // 窗口内过多时截断，控制 prompt 体积
+			break // 窗口内过多时保留最新 60 条，控制 prompt 体积
 		}
 	}
-	sort.SliceStable(alerts, func(i, j int) bool { return alerts[i].At > alerts[j].At })
 	hosts := []ai.HostSecBrief{}
 	for _, a := range agents {
 		hb := ai.HostSecBrief{Host: a.Hostname, Online: a.Online, CtforgeState: a.CtforgeState}
@@ -126,6 +135,11 @@ func (s *Server) collectDutyData(sess *auth.Session, window time.Duration) ai.Du
 		}
 	}
 
+	// 与同函数的事件（hist.List 最新在前）、任务记录（Records 倒序）同一
+	// 纪律：AllAlerts 是 agents map 的随机迭代序，直进 prompt 意味着同一
+	// 份数据每次喂给模型的顺序都不同。先全量收集按发生时间倒序，再截断
+	// 到 60 条——最新优先保留，输出可复现。
+	dutyAlerts := []*store.Alert{}
 	for _, al := range s.st.AllAlerts(true) {
 		if al.CreatedAt < cutoff {
 			continue
@@ -133,6 +147,10 @@ func (s *Server) collectDutyData(sess *auth.Session, window time.Duration) ai.Du
 		if visible != nil && !visible[al.AgentID] {
 			continue
 		}
+		dutyAlerts = append(dutyAlerts, al)
+	}
+	sort.Slice(dutyAlerts, func(i, j int) bool { return dutyAlerts[i].CreatedAt > dutyAlerts[j].CreatedAt })
+	for _, al := range dutyAlerts {
 		d.Alerts = append(d.Alerts, ai.AlertBrief{
 			Host: hostNames[al.AgentID], Kind: al.Kind, Level: al.Level, Title: al.Title,
 			Detail: ai.TrimDetail(al.Detail, 120), At: ai.FmtTime(al.CreatedAt), Resolved: al.Resolved,
