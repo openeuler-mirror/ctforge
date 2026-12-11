@@ -125,6 +125,12 @@ int ctc_discover_start(const ctc_config *cfg) {
     if (g_discover_run) return 0;
     g_discover_run = 1;
     ctc_config *copy = malloc(sizeof(ctc_config));
+    if (!copy) {
+        /* 复制配置失败：还原旗标并如实返回失败，绝不写穿 NULL
+         * 拖垮 agent 启动路径；调用方据此跳过发现功能 */
+        g_discover_run = 0;
+        return -1;
+    }
     *copy = *cfg;
     if (pthread_create(&g_tid, NULL, discover_loop, copy) != 0) {
         free(copy);
