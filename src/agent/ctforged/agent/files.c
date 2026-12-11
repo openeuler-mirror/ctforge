@@ -214,6 +214,7 @@ char *ctc_file_write_json(const char *payload) {
     char *b64 = malloc(b64cap);
     char append_s[8] = {0};
     char *err = NULL;
+    int written_ok = 0;
     if (!b64) return strdup("{\"error\":\"oom\"}");
     if (!ctc_json_get_string(payload, "path", path, sizeof(path)))
         { err = strdup("{\"error\":\"missing path\"}"); goto out; }
@@ -254,9 +255,16 @@ char *ctc_file_write_json(const char *payload) {
         err = strdup(buf);
         goto out;
     }
+    written_ok = 1;
 out:
     free(b64);
-    return err ? err : strdup("{\"ok\":true,\"message\":\"written\"}");
+    /* err 在错误路径上就绪即返回；错误帧自身 strdup 失败时 err 为 NULL，
+     * 绝不能就此伪装成 written——返回 NULL 交上层按无回复/错误处理，
+     * 服务端超时重试也胜过把一次从未落盘的写入记成成功（ENOSPC 下
+     * "wb" 已截断原文件，假成功即数据破坏）。 */
+    if (err) return err;
+    if (!written_ok) return NULL;
+    return strdup("{\"ok\":true,\"message\":\"written\"}");
 }
 
 char *ctc_file_simple_json(const char *action, const char *payload) {
