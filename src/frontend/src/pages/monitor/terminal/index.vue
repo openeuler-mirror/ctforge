@@ -1780,13 +1780,18 @@ function fmtSize(n: any) {
   return v + 'B';
 }
 
-async function fetchMonitor() {
+/* 切换聚焦主机后必须「新替旧」：在飞请求拿到的是旧主机，落地会盖掉
+ * 新主机的指标并污染网速曲线，token 丢弃过期响应 */
+let monFetchToken = 0;
+
+async function doFetchMonitor(myToken = ++monFetchToken) {
   const agent = currentPaneAgent.value;
   if (!agent) return;
   monLoading.value = true;
   try {
     const { getAgent } = await import('@/api/agent');
     const a = await getAgent(agent);
+    if (myToken !== monFetchToken) return;
     const m = a.last_metrics || {};
     monData.value = {
       ...m,
@@ -1799,6 +1804,18 @@ async function fetchMonitor() {
   } finally {
     monLoading.value = false;
   }
+}
+
+async function fetchMonitor() {
+  // 单飞守卫：2s 轮询在上一拉取在飞时不再叠加（慢后端下先发后到的
+  // 旧响应会把指标回退，请求也会越积越多）
+  if (monLoading.value) return;
+  await doFetchMonitor();
+}
+
+async function fetchLatestMonitor() {
+  const myToken = ++monFetchToken;
+  await doFetchMonitor(myToken);
 }
 
 function toggleMonitor() {
@@ -1840,7 +1857,7 @@ function rebuildActiveTerminals() {
 }
 
 function refreshSidePanels() {
-  if (showMonitor.value) fetchMonitor();
+  if (showMonitor.value) fetchLatestMonitor();
   if (showTransfer.value) {
     const pane = panesForRender.value[0];
     transferPath.value = pane?.cwd || '/';
@@ -2179,7 +2196,7 @@ function focusPane(p: Pane | undefined) {
     }
   }
   // 资源监控跟随当前聚焦 pane 的主机
-  if (showMonitor.value) fetchMonitor();
+  if (showMonitor.value) fetchLatestMonitor();
 }
 
 /** 快捷键切换窗格：Ctrl+1/2/3/4 直接定位，Ctrl+Tab 循环 */

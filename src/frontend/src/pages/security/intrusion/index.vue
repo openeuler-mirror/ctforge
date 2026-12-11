@@ -157,25 +157,42 @@ const eventColumns: PrimaryTableCol[] = [
   { colKey: 'st', title: '状态', width: 110 },
 ];
 
-async function fetchAll() {
+/* 操作成功后立即刷新：必须「新替旧」——在飞的旧响应（恢复动作前发出）后到
+ * 会把刚恢复的告警放回未解决列表，token 丢弃过期响应 */
+let fetchToken = 0;
+
+async function doFetch(myToken = ++fetchToken) {
   loading.value = true;
   try {
     const [as_, als] = await Promise.all([listAgents(), listAlerts(true)]);
+    if (myToken !== fetchToken) return;
     agents.value = as_;
     alerts.value = als;
     loaded.value = true;
-  } catch (e: any) {
-    MessagePlugin.error(e.message || '加载失败');
+  } catch {
+    // 拉取失败保留旧快照：下次轮询自动重试；瞬时失败每 15s 弹 toast 只会成为噪音
   } finally {
     loading.value = false;
   }
+}
+
+async function fetchAll() {
+  // 单飞守卫：15s 轮询在上一拉取在飞时不再叠加（慢后端下先发后到的
+  // 旧响应会把列表数据回退一个周期，请求也会越积越多）
+  if (loading.value) return;
+  await doFetch();
+}
+
+async function fetchLatest() {
+  const myToken = ++fetchToken;
+  await doFetch(myToken);
 }
 
 async function onResolve(row: AlertItem) {
   try {
     await resolveAlert(row.agent_id, row.kind);
     MessagePlugin.success('已标记恢复');
-    fetchAll();
+    fetchLatest();
   } catch (e: any) {
     MessagePlugin.error(e.message || '操作失败');
   }
