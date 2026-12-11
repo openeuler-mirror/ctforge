@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -177,7 +178,8 @@ func validateRule(r *Rule) error {
 // 未知类型/格式的渠道保存成功、界面显示已启用，随后每条匹配告警都
 // 在投递时静默失败——运维只能靠「通知怎么一直没来」倒推。校验集
 // 镜像 Sender 的发送要求，并保留发送器同一约定：SMTPPort 0 表示
-// 默认端口（587），From 缺省回落 Username，webhook 格式缺省 wecom。
+// 默认端口（587），From 缺省回落 Username，webhook 格式缺省 wecom、
+// method 缺省 POST（大小写不敏感）。
 func validateChannel(c *notify.Channel) error {
 	switch c.Type {
 	case "email":
@@ -196,6 +198,12 @@ func validateChannel(c *notify.Channel) error {
 		case "", "wecom", "json":
 		default:
 			return fmt.Errorf("%w: webhook 渠道 %q 的 format %q 无效（合法值 wecom/json，缺省 wecom）", ErrInvalidConfig, c.ID, c.Format)
+		}
+		// method 与发送端同口径：归一化大小写后校验，空值＝缺省 POST。
+		switch strings.ToUpper(strings.TrimSpace(c.Method)) {
+		case "", "GET", "POST", "PUT", "PATCH", "DELETE":
+		default:
+			return fmt.Errorf("%w: webhook 渠道 %q 的 method %q 无效（合法值 GET/POST/PUT/PATCH/DELETE，缺省 POST）", ErrInvalidConfig, c.ID, c.Method)
 		}
 	default:
 		return fmt.Errorf("%w: 渠道 %q 的 type %q 无效（合法值 email/webhook）", ErrInvalidConfig, c.ID, c.Type)

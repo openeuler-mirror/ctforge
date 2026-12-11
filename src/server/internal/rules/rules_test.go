@@ -308,6 +308,7 @@ func TestUpsertChannelRejectsUndeliverableConfig(t *testing.T) {
 		{ID: "b5", Type: "email", Enabled: true},                               // 缺 SMTP 主机
 		{ID: "b6", Type: "email", SMTPHost: "smtp.example.com", Enabled: true}, // 缺收件人
 		{ID: "b7", Type: "email", SMTPHost: "smtp.example.com", To: []string{"ops@example.com"}, SMTPPort: 70000, Enabled: true},
+		{ID: "b8", Type: "webhook", URL: "http://example.com/hook", Method: "BREW", Enabled: true}, // 非法 method
 	}
 	for _, c := range bad {
 		if err := m.UpsertChannel(c); !errors.Is(err, ErrInvalidConfig) {
@@ -322,6 +323,7 @@ func TestUpsertChannelRejectsUndeliverableConfig(t *testing.T) {
 		{ID: "g1", Type: "webhook", URL: "https://example.com/hook", Enabled: true},
 		{ID: "g2", Type: "email", SMTPHost: "smtp.example.com", To: []string{"ops@example.com"}, Enabled: true},
 		{ID: "g3", Type: "email", SMTPHost: "smtp.example.com", SMTPPort: 0, To: []string{"ops@example.com"}, Enabled: true},
+		{ID: "g4", Type: "webhook", URL: "https://example.com/hook", Method: "put", Enabled: true}, // 小写 method：归一化后合法
 	} {
 		if err := m.UpsertChannel(c); err != nil {
 			t.Fatalf("合法渠道 %q 保存失败: %v", c.ID, err)

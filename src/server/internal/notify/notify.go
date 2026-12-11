@@ -35,7 +35,7 @@ type Channel struct {
 
 	// webhook（企业微信机器人 / 钉钉 / 飞书 / 自定义）
 	URL     string            `json:"url,omitempty"`
-	Method  string            `json:"method,omitempty"` // POST（默认）
+	Method  string            `json:"method,omitempty"` // HTTP 方法；缺省 POST，发送端归一化大小写
 	Headers map[string]string `json:"headers,omitempty"`
 	// 模板类型：wecom=企业微信 markdown，json=原样 JSON
 	Format string `json:"format,omitempty"`
@@ -244,7 +244,12 @@ func (s *Sender) sendWebhook(ch *Channel, msg *Message) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequest("POST", ch.URL, bytes.NewReader(payload))
+	// method 缺省 POST；大小写/空白归一化，与 rules.validateChannel 同口径
+	method := strings.ToUpper(strings.TrimSpace(ch.Method))
+	if method == "" {
+		method = http.MethodPost
+	}
+	req, err := http.NewRequest(method, ch.URL, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}

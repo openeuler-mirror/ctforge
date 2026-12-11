@@ -3,6 +3,8 @@ package notify
 import (
 	"encoding/base64"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -98,5 +100,37 @@ func TestSendEmailSessionTimeout(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatalf("sendEmail 对沉默服务器阻塞超过 5s：会话无 deadline")
+	}
+}
+
+// TestSendWebhookHonorsMethod Channel.Method 自创建起就声明「POST（默认）」，
+// 但发送端从未读过它：配置 method=PUT 的渠道保存成功、界面显示已启用，
+// 随后每条通知都被当成 POST 发出，接收方可以随意 405。发送端必须尊重
+// 配置的方法（大小写归一化），空值回落 POST。
+func TestSendWebhookHonorsMethod(t *testing.T) {
+	methods := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		methods <- r.Method
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	s := NewSender()
+	msg := &Message{Title: "probe", Content: "body", Level: "info", AgentID: "agent-1", At: time.Now()}
+
+	ch := &Channel{Type: "webhook", Enabled: true, URL: srv.URL, Method: "put"}
+	if err := s.Send(ch, msg); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if got := <-methods; got != "PUT" {
+		t.Fatalf("服务器收到 %q，期望配置的 PUT（发送端未尊重 method）", got) // RED on HEAD: "POST"
+	}
+
+	// 空 method 回落默认 POST
+	ch = &Channel{Type: "webhook", Enabled: true, URL: srv.URL}
+	if err := s.Send(ch, msg); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if got := <-methods; got != "POST" {
+		t.Fatalf("空 method 应回落 POST，实际 %q", got)
 	}
 }
