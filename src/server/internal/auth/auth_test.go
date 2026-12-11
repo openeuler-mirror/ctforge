@@ -349,3 +349,47 @@ func TestLoginDoesNotHoldLockAcrossBcrypt(t *testing.T) {
 		t.Fatalf("登录进行中一次廉价写操作耗时 %v：写锁被握过 bcrypt，全部 API 流量被冻结", elapsed) // RED on HEAD
 	}
 }
+
+// TestCheckPasswordDoesNotHoldLockAcrossBcrypt SSH 网关认证回调驱动的
+// CheckPassword 不得把 bcrypt 握在读锁里：:2222 没有验证码门，匿名客户端
+// 可随意并发爆破；RWMutex 写者优先防饿死，等写锁的操作（登录会话写入/
+// 建账/改密）会拖住其后排队的全部读请求——每个已认证 API 的 Verify 都要
+// 拿读锁。可观测信号＝SSH 认证进行中一次廉价写操作（AddAudit）的耗时：
+// 旧树等读锁跨 bcrypt 释放（≈30ms），修复树微秒级（同 Login 探针口径）。
+func TestCheckPasswordDoesNotHoldLockAcrossBcrypt(t *testing.T) {
+	dir := t.TempDir()
+	mgr, err := NewManager(filepath.Join(dir, "accounts.json"))
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	if err := mgr.CreateAccount("sshprobe", "password6", RoleViewer, "", "test"); err != nil {
+		t.Fatalf("CreateAccount failed: %v", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = mgr.CheckPassword("sshprobe", "wrong-password")
+	}()
+
+	// 5ms 起跑让位：认证 goroutine 必已进入 CheckPassword——旧树已握上
+	// 读锁（且在锁内 bcrypt），新树已进入锁外比较段。
+	time.Sleep(5 * time.Millisecond)
+
+	start := time.Now()
+	mgr.AddAudit("sshprobe", "probe-op", "", "127.0.0.1", true, "")
+	elapsed := time.Since(start)
+	<-done
+
+	if elapsed > 25*time.Millisecond {
+		t.Fatalf("SSH 认证进行中一次廉价写操作耗时 %v：读锁被握过 bcrypt，等写锁的操作拖住全部读请求", elapsed) // RED on HEAD
+	}
+
+	// 功能非回归：三段式改写后认证语义不变
+	if a, ok := mgr.CheckPassword("sshprobe", "password6"); !ok || a == nil || a.Username != "sshprobe" {
+		t.Fatalf("正确密码应认证通过并返回账户快照，实际 ok=%v", ok)
+	}
+	if _, ok := mgr.CheckPassword("sshprobe", "nope"); ok {
+		t.Fatal("错误密码不得通过")
+	}
+}
