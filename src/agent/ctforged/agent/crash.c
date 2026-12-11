@@ -97,11 +97,22 @@ static char *crEsc(const char *s) {
     return out;
 }
 
-typedef struct { char *p; size_t n, cap; } crBuf;
-static void crbInit(crBuf *b) { b->cap = 8192; b->n = 0; b->p = malloc(b->cap); b->p[0] = 0; }
+typedef struct { char *p; size_t n, cap; int oom; } crBuf;
+static void crbInit(crBuf *b) {
+    b->cap = 8192; b->n = 0; b->oom = 0;
+    b->p = malloc(b->cap);
+    if (!b->p) { b->oom = 1; b->cap = 0; return; }
+    b->p[0] = 0;
+}
 static void crbPut(crBuf *b, const char *s) {
+    if (b->oom) return; /* 失效后丢弃后续片段，由出口统一作废 */
     size_t l = strlen(s);
-    while (b->n + l + 1 > b->cap) { b->cap *= 2; b->p = realloc(b->p, b->cap); }
+    while (b->n + l + 1 > b->cap) {
+        size_t nc = b->cap * 2;
+        char *np = realloc(b->p, nc);
+        if (!np) { b->oom = 1; return; } /* 原缓冲保留：不泄漏、状态不失真 */
+        b->p = np; b->cap = nc;
+    }
     memcpy(b->p + b->n, s, l + 1);
     b->n += l;
 }
@@ -458,6 +469,7 @@ static void crPutFrames(crBuf *b, const char *text) {
         free(ef); free(er); free(em);
         n++;
     }
+    if (f.oom) b->oom = 1;
     crbPut(b, "[");
     crbPut(b, f.p);
     crbPut(b, "]");
@@ -523,6 +535,7 @@ static void crPutEvents(crBuf *b, const char *text) {
         free(el);
         n++;
     }
+    if (e.oom) b->oom = 1;
     crbPut(b, e.p);
     crbPut(b, "]");
     free(e.p);
@@ -551,6 +564,7 @@ static void crPutRawTail(crBuf *b, const char *text) {
         char *e = crEsc(one);
         if (t.n) crbPut(&t, "\\n"); /* JSON 转义换行（两字符），不是真实换行字节 */
         crbPut(&t, e);
+        if (t.oom) b->oom = 1;
         free(e);
     }
     crbPut(b, "\"");
@@ -700,6 +714,9 @@ char *ctc_crash_log_json(void) {
     free(vm_panic);
     free(kernel);
     free(ek);
+    /* 任一缓冲分配失败即整体作废：截断的 JSON 不是可分析的回复，
+     * 宁可返 NULL 让服务端超时重试，绝不把半截帧当结果交出去 */
+    if (b.oom) { free(b.p); return NULL; }
     return b.p;
 }
 
