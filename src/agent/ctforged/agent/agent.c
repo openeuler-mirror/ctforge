@@ -71,9 +71,11 @@ static long long now_ms(void) {
 
 static void send_log(int fd, const char *level, const char *msg) {
     char *esc = NULL;
-    /* 简单转义引号/反斜杠 */
+    /* 简单转义引号/反斜杠。OOM 时整行丢弃：日志是最可牺牲的载荷，
+     * 栈上心跳仍在流动，半转义帧也绝不会发出去。 */
     size_t n = strlen(msg), j = 0;
     esc = malloc(n * 2 + 1);
+    if (!esc) return;
     for (size_t i = 0; i < n; i++) {
         if (msg[i] == '"' || msg[i] == '\\') esc[j++] = '\\';
         esc[j++] = msg[i];
