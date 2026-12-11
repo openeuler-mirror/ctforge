@@ -17,12 +17,12 @@ import (
 
 // Attr 单条 SMART 属性（ATA）或单项指标（NVMe 折算）。
 type Attr struct {
-	ID    int    `json:"id"`
-	Name  string `json:"name"`
-	Value int    `json:"value"`
-	Worst int    `json:"worst"`
-	Thresh int   `json:"thresh,omitempty"`
-	Raw   uint64 `json:"raw"`
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Value  int    `json:"value"`
+	Worst  int    `json:"worst"`
+	Thresh int    `json:"thresh,omitempty"`
+	Raw    uint64 `json:"raw"`
 	// RawText 展示用文本（温度 ℃、时长小时等已折算）。
 	RawText string `json:"raw_text,omitempty"`
 	Warn    bool   `json:"warn,omitempty"`
@@ -43,23 +43,23 @@ const (
 // 字段偏移按 NVMe 1.x 规范（06-1Fh 为 26 字节保留区，
 // Data Units Read 起始于 0x20），已在真实硬件上与 smartctl 对照验证。
 type NVMeHealth struct {
-	CriticalWarning uint8  `json:"critical_warning"`       // 00
-	TemperatureC    int    `json:"temperature_c"`          // 01-02 复合温度(K)-273
-	AvailableSpare  uint8  `json:"available_spare"`        // 03 %
-	SpareThreshold  uint8  `json:"spare_threshold"`        // 04 %
-	PercentageUsed  uint8  `json:"percentage_used"`        // 05 %
-	DataUnitsRead   uint64 `json:"data_units_read"`        // 20-2F ×512000B
-	DataUnitsWritten uint64 `json:"data_units_written"`    // 30-3F
-	HostReadCmds    uint64 `json:"host_read_cmds"`         // 40-4F
-	HostWriteCmds   uint64 `json:"host_write_cmds"`        // 50-5F
-	ControllerBusyMin uint64 `json:"controller_busy_min"`  // 60-6F 分钟
-	PowerCycles     uint64 `json:"power_cycles"`           // 70-7F
-	PowerOnHours    uint64 `json:"power_on_hours"`         // 80-8F
-	UnsafeShutdowns uint64 `json:"unsafe_shutdowns"`       // 90-9F
-	MediaErrors     uint64 `json:"media_errors"`           // A0-AF
-	ErrLogEntries   uint64 `json:"err_log_entries"`        // B0-BF
-	BytesRead       uint64 `json:"bytes_read,omitempty"`
-	BytesWritten    uint64 `json:"bytes_written,omitempty"`
+	CriticalWarning   uint8  `json:"critical_warning"`    // 00
+	TemperatureC      int    `json:"temperature_c"`       // 01-02 复合温度(K)-273
+	AvailableSpare    uint8  `json:"available_spare"`     // 03 %
+	SpareThreshold    uint8  `json:"spare_threshold"`     // 04 %
+	PercentageUsed    uint8  `json:"percentage_used"`     // 05 %
+	DataUnitsRead     uint64 `json:"data_units_read"`     // 20-2F ×512000B
+	DataUnitsWritten  uint64 `json:"data_units_written"`  // 30-3F
+	HostReadCmds      uint64 `json:"host_read_cmds"`      // 40-4F
+	HostWriteCmds     uint64 `json:"host_write_cmds"`     // 50-5F
+	ControllerBusyMin uint64 `json:"controller_busy_min"` // 60-6F 分钟
+	PowerCycles       uint64 `json:"power_cycles"`        // 70-7F
+	PowerOnHours      uint64 `json:"power_on_hours"`      // 80-8F
+	UnsafeShutdowns   uint64 `json:"unsafe_shutdowns"`    // 90-9F
+	MediaErrors       uint64 `json:"media_errors"`        // A0-AF
+	ErrLogEntries     uint64 `json:"err_log_entries"`     // B0-BF
+	BytesRead         uint64 `json:"bytes_read,omitempty"`
+	BytesWritten      uint64 `json:"bytes_written,omitempty"`
 }
 
 // ATAIdentify IDENTIFY DEVICE(0xEC) 512B 解析结果（字符串为字反转义）。
@@ -83,7 +83,7 @@ type Detail struct {
 	// ATA SMART RETURN STATUS 判定（阈值是否越过）
 	AtaThreshold string `json:"ata_threshold,omitempty"` // passed / exceeded / ""
 	// 整体健康结论与依据说明
-	Health  Health `json:"health"`
+	Health  Health   `json:"health"`
 	Reasons []string `json:"reasons,omitempty"`
 }
 
@@ -119,26 +119,30 @@ func trimAtaString(b []byte) string {
 
 // ParseNVMeHealth 解析 NVMe SMART/Health Log 512 字节。
 func ParseNVMeHealth(b []byte) (*NVMeHealth, error) {
-	if len(b) < 128 {
+	// 最高读到 ErrLogEntries（0xB0-0xB7，b[176:184]）：截断日志必须在此
+	// 拒绝——此前 128 字节的门会放行 128..183 字节输入，解析读到开机
+	// 小时数及之后字段时直接 slice bounds panic，agent 截断上报即打崩
+	// 磁盘页的解析路径（httpapi Enrich 调用链）。
+	if len(b) < 184 {
 		return nil, fmt.Errorf("nvme health log too short: %d", len(b))
 	}
 	le := binary.LittleEndian
 	h := &NVMeHealth{
-		CriticalWarning: b[0],
-		TemperatureC:    int(le.Uint16(b[1:3])) - 273,
-		AvailableSpare:  b[3],
-		SpareThreshold:  b[4],
-		PercentageUsed:  b[5],
-		DataUnitsRead:   le.Uint64(b[32:40]),
-		DataUnitsWritten: le.Uint64(b[48:56]),
-		HostReadCmds:    le.Uint64(b[64:72]),
-		HostWriteCmds:   le.Uint64(b[80:88]),
+		CriticalWarning:   b[0],
+		TemperatureC:      int(le.Uint16(b[1:3])) - 273,
+		AvailableSpare:    b[3],
+		SpareThreshold:    b[4],
+		PercentageUsed:    b[5],
+		DataUnitsRead:     le.Uint64(b[32:40]),
+		DataUnitsWritten:  le.Uint64(b[48:56]),
+		HostReadCmds:      le.Uint64(b[64:72]),
+		HostWriteCmds:     le.Uint64(b[80:88]),
 		ControllerBusyMin: le.Uint64(b[96:104]),
-		PowerCycles:     le.Uint64(b[112:120]),
-		PowerOnHours:    le.Uint64(b[128:136]),
-		UnsafeShutdowns: le.Uint64(b[144:152]),
-		MediaErrors:     le.Uint64(b[160:168]),
-		ErrLogEntries:   le.Uint64(b[176:184]),
+		PowerCycles:       le.Uint64(b[112:120]),
+		PowerOnHours:      le.Uint64(b[128:136]),
+		UnsafeShutdowns:   le.Uint64(b[144:152]),
+		MediaErrors:       le.Uint64(b[160:168]),
+		ErrLogEntries:     le.Uint64(b[176:184]),
 	}
 	h.BytesRead = checkedMul(h.DataUnitsRead, 512000)
 	h.BytesWritten = checkedMul(h.DataUnitsWritten, 512000)
@@ -159,9 +163,9 @@ func ParseATAIdentify(b []byte) (*ATAIdentify, error) {
 		return nil, fmt.Errorf("identify data too short: %d", len(b))
 	}
 	id := &ATAIdentify{
-		Model:    trimAtaString(b[54:94]),   // words 27-46
-		Serial:   trimAtaString(b[20:40]),   // words 10-19
-		Firmware: trimAtaString(b[46:54]),   // words 23-26
+		Model:    trimAtaString(b[54:94]),                            // words 27-46
+		Serial:   trimAtaString(b[20:40]),                            // words 10-19
+		Firmware: trimAtaString(b[46:54]),                            // words 23-26
 		RotRate:  int(int16(binary.LittleEndian.Uint16(b[434:436]))), // word 217
 	}
 	// word 217=0（或 1）表示非旋转介质；word 219 为其扩展

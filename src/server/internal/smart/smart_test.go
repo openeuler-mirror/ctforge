@@ -12,21 +12,21 @@ import (
 // 真实硬件上与 smartctl 对照验证）。
 func mkNVMe() []byte {
 	b := make([]byte, 512)
-	b[0] = 0x00                                          // critical warning
-	binary.LittleEndian.PutUint16(b[1:3], 313)           // 40°C
-	b[3] = 100                                           // spare
-	b[4] = 10                                            // threshold
-	b[5] = 7                                             // used
-	binary.LittleEndian.PutUint64(b[32:40], 2001151)     // units read
-	binary.LittleEndian.PutUint64(b[48:56], 31327508)    // units written
-	binary.LittleEndian.PutUint64(b[64:72], 50000)       // host read cmds
-	binary.LittleEndian.PutUint64(b[80:88], 60000)       // host write cmds
-	binary.LittleEndian.PutUint64(b[96:104], 233)        // busy min
-	binary.LittleEndian.PutUint64(b[112:120], 191)       // power cycles
-	binary.LittleEndian.PutUint64(b[128:136], 702)       // POH
-	binary.LittleEndian.PutUint64(b[144:152], 109)       // unsafe
-	binary.LittleEndian.PutUint64(b[160:168], 0)         // media errors
-	binary.LittleEndian.PutUint64(b[176:184], 0)         // err log entries
+	b[0] = 0x00                                       // critical warning
+	binary.LittleEndian.PutUint16(b[1:3], 313)        // 40°C
+	b[3] = 100                                        // spare
+	b[4] = 10                                         // threshold
+	b[5] = 7                                          // used
+	binary.LittleEndian.PutUint64(b[32:40], 2001151)  // units read
+	binary.LittleEndian.PutUint64(b[48:56], 31327508) // units written
+	binary.LittleEndian.PutUint64(b[64:72], 50000)    // host read cmds
+	binary.LittleEndian.PutUint64(b[80:88], 60000)    // host write cmds
+	binary.LittleEndian.PutUint64(b[96:104], 233)     // busy min
+	binary.LittleEndian.PutUint64(b[112:120], 191)    // power cycles
+	binary.LittleEndian.PutUint64(b[128:136], 702)    // POH
+	binary.LittleEndian.PutUint64(b[144:152], 109)    // unsafe
+	binary.LittleEndian.PutUint64(b[160:168], 0)      // media errors
+	binary.LittleEndian.PutUint64(b[176:184], 0)      // err log entries
 	return b
 }
 
@@ -198,5 +198,33 @@ func TestEnrichATAExceeded(t *testing.T) {
 	})
 	if v.Health != HealthFail {
 		t.Fatalf("health should be fail: %s %v", v.Health, v.Reasons)
+	}
+}
+
+// TestParseNVMeHealthRejectsTruncatedLog 截断的 NVMe 日志（128..183 字节）
+// 必须返回错误而不是 panic：长度门此前只查 128，但解析一直读到
+// ErrLogEntries（b[176:184]）——落在这个区间的输入直接 slice bounds
+// panic；agent 截断上报即打崩磁盘页的解析路径（httpapi Enrich 调用链）。
+func TestParseNVMeHealthRejectsTruncatedLog(t *testing.T) {
+	for _, n := range []int{6, 127, 128, 150, 183} {
+		buf := make([]byte, n)
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("截断的 NVMe 日志（%d 字节）不应 panic（应返回错误）: %v", n, r) // RED on HEAD
+				}
+			}()
+			if _, err := ParseNVMeHealth(buf); err == nil {
+				t.Fatalf("截断的 NVMe 日志（%d 字节）应返回错误", n)
+			}
+		}()
+	}
+	// 完整 512 字节照常解析（回归护栏：字段读位不因门收紧而漂移）
+	h, err := ParseNVMeHealth(mkNVMe())
+	if err != nil {
+		t.Fatalf("完整 512 字节日志应解析成功: %v", err)
+	}
+	if h.PowerOnHours != 702 {
+		t.Fatalf("PowerOnHours = %d, want 702", h.PowerOnHours)
 	}
 }
