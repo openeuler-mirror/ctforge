@@ -72,10 +72,20 @@ static char *jesc(const char *s) {
         }
         if (rep) {
             size_t rl = strlen(rep);
-            if (n + rl + 1 > cap) { cap = cap * 2 + rl; out = realloc(out, cap); }
+            if (n + rl + 1 > cap) {
+                cap = cap * 2 + rl;
+                char *np = realloc(out, cap);
+                if (!np) { free(out); return strdup(""); } /* 与初始分配失败同一回退语义 */
+                out = np;
+            }
             memcpy(out + n, rep, rl); n += rl;
         } else {
-            if (n + 2 > cap) { cap *= 2; out = realloc(out, cap); }
+            if (n + 2 > cap) {
+                cap *= 2;
+                char *np = realloc(out, cap);
+                if (!np) { free(out); return strdup(""); }
+                out = np;
+            }
             out[n++] = *p;
         }
     }
@@ -85,10 +95,21 @@ static char *jesc(const char *s) {
 
 /* 简易动态字符串缓冲 */
 typedef struct { char *p; size_t n, cap; } sbuf;
-static void sb_init(sbuf *b) { b->cap = 16384; b->n = 0; b->p = malloc(b->cap); b->p[0] = 0; }
+static void sb_init(sbuf *b) {
+    b->cap = 16384; b->n = 0;
+    b->p = malloc(b->cap);
+    if (!b->p) { b->cap = 0; return; } /* OOM：退役缓冲，后续 sb_put 全部 no-op，最终返回 NULL 交给派发层兜底 */
+    b->p[0] = 0;
+}
 static void sb_put(sbuf *b, const char *s) {
+    if (!b->p) return; /* 缓冲已退役：no-op */
     size_t l = strlen(s);
-    while (b->n + l + 1 > b->cap) { b->cap *= 2; b->p = realloc(b->p, b->cap); }
+    while (b->n + l + 1 > b->cap) {
+        b->cap *= 2;
+        char *np = realloc(b->p, b->cap);
+        if (!np) { free(b->p); b->p = NULL; b->cap = 0; b->n = 0; return; } /* 扩容失败：退役而非解引用 NULL */
+        b->p = np;
+    }
     memcpy(b->p + b->n, s, l + 1); b->n += l;
 }
 
@@ -241,7 +262,7 @@ char *ctc_pkg_updates_json(void) {
     free(out);
     sb_put(&b, "]}");
     /* 回填 count */
-    char *cnt = strstr(b.p, "\"count\":0");
+    char *cnt = b.p ? strstr(b.p, "\"count\":0") : NULL; /* 缓冲因 OOM 退役时跳过回填，随 return NULL 交派发层兜底 */
     if (cnt) {
         char patch[32];
         snprintf(patch, sizeof(patch), "\"count\":%d", count);
