@@ -189,6 +189,7 @@ char *ctc_service_action_json(const char *name, const char *action) {
         char *eo = jesc(out);
         size_t cap = strlen(eo) + 128;
         res = malloc(cap);
+        if (!res) { free(eo); free(out); return strdup("{\"ok\":false,\"message\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
         snprintf(res, cap, "{\"ok\":true,\"message\":\"%s\"}", eo);
         free(eo);
         free(out);
@@ -311,6 +312,7 @@ char *ctc_pkg_upgrade_json(const char *packages_json) {
     char *eo = jesc(out ? out : "");
     size_t cap = strlen(eo) + 128;
     char *res = malloc(cap);
+    if (!res) { free(eo); free(out); return strdup("{\"ok\":false,\"output\":\"\",\"message\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
     snprintf(res, cap, "{\"ok\":true,\"output\":\"%s\",\"message\":\"done\"}", eo);
     free(eo); free(out);
     return res;
@@ -562,9 +564,9 @@ char *ctc_pong_json(long long server_ts) {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     long long now = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-    char *buf = malloc(128);
-    snprintf(buf, 128, "{\"timestamp\":%lld,\"agent_time\":%lld}", server_ts, now);
-    return buf;
+    char buf[128];
+    snprintf(buf, sizeof(buf), "{\"timestamp\":%lld,\"agent_time\":%lld}", server_ts, now);
+    return strdup(buf); /* 回复改栈缓冲＋strdup：分配失败交由上层错误帧，不再向 NULL snprintf */
 }
 
 /* ================= Docker 管理 ================= */
@@ -656,6 +658,7 @@ char *ctc_docker_action_json(const char *container_id, const char *action) {
     char *e = jesc(out ? out : "");
     free(out);
     char *res = malloc(strlen(e) + 128);
+    if (!res) { free(e); return strdup("{\"ok\":false,\"message\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
     snprintf(res, strlen(e) + 128, "{\"ok\":true,\"message\":\"%s\"}", e);
     free(e);
     return res;
@@ -680,6 +683,7 @@ char *ctc_docker_logs_json(const char *container_id, int lines) {
     char *e = jesc(out);
     free(out);
     char *res = malloc(strlen(e) + 64);
+    if (!res) { free(e); return strdup("{\"logs\":\"\"}"); } /* OOM：保住 logs 键的空帧，不再向 NULL snprintf */
     snprintf(res, strlen(e) + 64, "{\"logs\":\"%s\"}", e);
     free(e);
     return res;
@@ -756,6 +760,7 @@ char *ctc_docker_inspect_json(const char *container_id) {
     while (n && (inner[n-1] == '\n' || inner[n-1] == ' ')) inner[--n] = 0;
     /* 包装：原始 JSON 作为 payload 的一部分 */
     char *res = malloc(n + 64);
+    if (!res) { free(out); return strdup("{\"error\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
     snprintf(res, n + 64, "{\"data\":%s}", inner);
     free(out);
     return res;
@@ -914,6 +919,7 @@ char *ctc_docker_create_json(const char *payload_json) {
     free(out);
     size_t cap = strlen(e) + 128;
     char *res = malloc(cap);
+    if (!res) { free(e); return strdup("{\"ok\":false,\"output\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
     snprintf(res, cap, "{\"ok\":true,\"output\":\"%s\"}", e);
     free(e);
     return res;
@@ -981,6 +987,7 @@ char *ctc_docker_compose_json(const char *payload_json) {
     free(out);
     size_t cap = strlen(e) + 128;
     char *res = malloc(cap);
+    if (!res) { free(e); return strdup("{\"ok\":false,\"output\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
     snprintf(res, cap, "{\"ok\":true,\"output\":\"%s\"}", e);
     free(e);
     return res;
