@@ -255,6 +255,7 @@ char *ctc_sys_user_lock_json(const char *username, int lock) {
     char *e_out = xesc(out ? out : "");
     free(out);
     char *res = malloc(strlen(e_out) + 128);
+    if (!res) { free(e_out); return strdup("{\"ok\":false,\"message\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
     snprintf(res, strlen(e_out) + 128,
         "{\"ok\":%s,\"message\":\"%s\"}", ok ? "true" : "false", e_out);
     free(e_out);
@@ -797,6 +798,7 @@ char *ctc_cmd_exec_json(const char *command, int timeout_sec, const char *shell)
     free(ob.p); free(eb.p);
     size_t cap = strlen(e_out) + strlen(e_err) + 256;
     char *res = malloc(cap);
+    if (!res) { free(e_out); free(e_err); return strdup("{\"ok\":false,\"exit_code\":-1,\"stdout\":\"\",\"stderr\":\"allocation failed\",\"duration_ms\":0,\"timed_out\":false}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
     int ok_final = !timed_out && exit_code == 0;
     snprintf(res, cap,
         "{\"ok\":%s,\"exit_code\":%d,\"stdout\":\"%s\",\"stderr\":\"%s\",\"duration_ms\":%lld,\"timed_out\":%s}",
