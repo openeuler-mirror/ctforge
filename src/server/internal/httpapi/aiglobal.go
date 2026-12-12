@@ -115,14 +115,12 @@ func (s *Server) collectDutyData(sess *auth.Session, window time.Duration) ai.Du
 		d.OnlineRate = float64(int(float64(online)/float64(total)*1000)) / 10
 	}
 
-	for _, e := range s.hist.List("", 200) {
+	for _, e := range s.hist.ListVisible("", visible, 200) {
+		// 可见性隔离已由 ListVisible 在锁内遍历中完成（配额只花在
+		// 可见主机——List 的 fetch cap 先到先得，不可见主机刷满 200
+		// 条时可见主机的新事件整批被挤出 fetch 结果，摘要里可见主机
+		// 凭空消失）；与同函数的告警/任务段、StatsVisible 同一纪律
 		if e.At < cutoff {
-			continue
-		}
-		// 可见性隔离：与同函数的告警循环、handleHistory、StatsVisible
-		// 同一纪律——不可见主机的上下线事件不得进 prompt（主机名会经
-		// 模型输出泄给受限用户）。放在 40 条截断之前，配额只花在可见主机。
-		if visible != nil && !visible[e.AgentID] {
 			continue
 		}
 		eb := ai.EventBrief{Host: e.Hostname, Kind: e.Kind, At: ai.FmtTime(e.At)}
