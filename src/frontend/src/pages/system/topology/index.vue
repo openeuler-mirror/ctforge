@@ -25,6 +25,7 @@ import { useRouter } from 'vue-router';
 import * as echarts from 'echarts';
 
 import { getTopology } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 const router = useRouter();
 const chartEl = ref<HTMLElement>();
@@ -32,7 +33,6 @@ const chart = shallowRef<echarts.ECharts | null>(null);
 const loading = ref(false);
 const nodes = ref<any[]>([]);
 const serverInfo = ref<any>({});
-let timer: number | undefined;
 /* 每台主机的延迟趋势缓存（最近 30 个采样点） */
 const latTrend = new Map<string, number[]>();
 
@@ -187,16 +187,17 @@ function render(d: any) {
 
 function onResize() { chart.value?.resize(); }
 
+// 图表生命周期：尺寸自适应与实例销毁（数据轮询已交由 hook 管理）
 onMounted(() => {
-  fetchTopo();
-  timer = window.setInterval(fetchTopo, 10000);
   window.addEventListener('resize', onResize);
 });
 onUnmounted(() => {
-  window.clearInterval(timer);
   window.removeEventListener('resize', onResize);
   chart.value?.dispose();
 });
+/** 数据轮询：共享 hook —— 挂载即拉取、上一轮未结束自动跳过、
+ * 后台标签页暂停（切回时数据过期立即补拉）、单次失败不断流 */
+useAutoRefresh(fetchTopo, 10);
 </script>
 
 <style scoped>
