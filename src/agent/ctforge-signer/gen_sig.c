@@ -286,6 +286,8 @@ static int pem_pw_cb(char *buf, int len, int w, void *v)
 {
 	int pwlen;
 
+	(void)w;
+	(void)v;
 	if (!key_pass)
 		return -1;
 

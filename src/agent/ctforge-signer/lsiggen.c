@@ -79,7 +79,6 @@ unsigned char *decode_skel_array(const char *hdr, const char *name,
 {
 	unsigned char *buf, *p;
 	const char *cur, *pat;
-	size_t buf_len = 0;
 
 	/* try dedicated array form first: "name[]" */
 	{
