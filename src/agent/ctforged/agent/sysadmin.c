@@ -940,7 +940,7 @@ char *ctc_docker_create_json(const char *payload_json) {
         return strdup("{\"ok\":false,\"output\":\"payload too large\"}");
     }
     n += snprintf(dcmd + n, sizeof(dcmd) - n, " '%s'", image);
-    if (cmd[0]) n += snprintf(dcmd + n, sizeof(dcmd) - n, " %s", cmd);
+    if (cmd[0]) snprintf(dcmd + n, sizeof(dcmd) - n, " %s", cmd);
 
     char *out = run_cmd(dcmd, 60);
     char *e = jesc(out ? out : "");
