@@ -92,7 +92,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
@@ -107,6 +107,7 @@ import {
   updateTask,
   type CronTask,
 } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 const tasks = ref<CronTask[]>([]);
 const records = ref<any[]>([]);
@@ -118,8 +119,6 @@ const editing = ref<CronTask | null>(null);
 const agents = ref<{ label: string; value: string }[]>([]);
 const selectedAgents = ref<string[]>([]);
 const form = ref({ name: '', cron: '0 3 * * *', command: '', timeout_sec: 60, enabled: true });
-
-let timer: number | undefined;
 
 const columns: PrimaryTableCol[] = [
   { colKey: 'name', title: '任务名', width: 160, ellipsis: true },
@@ -187,6 +186,12 @@ async function fetchRecords() {
   } catch {
     /* ignore */
   }
+}
+
+/** 双表轮询：任务表（fetchTasks 自带单飞守卫跳过在飞）＋执行记录一并刷新 */
+async function fetchAll() {
+  await fetchTasks();
+  fetchRecords();
 }
 
 async function loadAgents() {
@@ -283,16 +288,13 @@ function onDelete(row: CronTask) {
   });
 }
 
+// 主机列表一次性拉取（编辑对话框穿梭框数据源），不随轮询
 onMounted(async () => {
   await loadAgents();
-  fetchTasks();
-  fetchRecords();
-  timer = window.setInterval(() => {
-    fetchTasks();
-    fetchRecords();
-  }, 15000);
 });
-onUnmounted(() => window.clearInterval(timer));
+/** 数据轮询：共享 hook —— 挂载即拉取、上一轮未结束自动跳过、
+ * 后台标签页暂停（切回时数据过期立即补拉）、单次失败不断流 */
+useAutoRefresh(fetchAll, 15);
 </script>
 
 <style scoped>
