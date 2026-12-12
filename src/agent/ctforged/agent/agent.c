@@ -572,8 +572,9 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
             ctc_json_get_string(msg->payload, "forward_id", fid, sizeof(fid));
             ctc_json_get_string(msg->payload, "conn_id", cid, sizeof(cid));
         }
-        int rc = ctc_pf_accept_conn(fid, cid);
-        result = rc == 0 ? strdup("{\"ok\":true}") : strdup("{\"error\":\"pf accept failed\"}");
+        /* pf_accept 为服务端 SendNoWait 下发的单向消息，从不读应答（同
+         * pf_data）：连接失败由 ctc_pf_accept_conn 内部记日志，不回包。 */
+        ctc_pf_accept_conn(fid, cid);
         return;
     } else if (!strcmp(t, MSG_DOCKER_LIST)) {
         result = ctc_docker_list_json();
