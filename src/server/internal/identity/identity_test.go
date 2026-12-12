@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +77,49 @@ func TestServerIDRegeneratesOnBlankFile(t *testing.T) {
 	}
 	if m2.ServerID() != m.ServerID() {
 		t.Fatalf("重生后应持久化: %q vs %q", m.ServerID(), m2.ServerID())
+	}
+}
+
+// TestLoadRejectsTamperedServerID 篡改后的 server_id 文件是信任边界输入：
+// 值会经 deploy.GenScript 的 __SERVER_ID__ 替换内插进 root 安装脚本的
+// 引号比较上下文，携带 $() 的内容会在每台经 script.sh 装机的主机上以
+// root 执行。必须与 deploy 的 host 参数同一白名单纪律：非法内容视同
+// 未初始化（空文件的恢复分支）重新生成 UUID v4；安全的手写标识
+// （字母数字与 -_.）原样保留。
+func TestLoadRejectsTamperedServerID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server_id")
+	tampered := "$(touch /tmp/ctforge-pwned)"
+	if err := os.WriteFile(path, []byte(tampered+"\n"), 0600); err != nil {
+		t.Fatalf("write tampered file: %v", err)
+	}
+	m, err := NewManager(path, "srv")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if m.ServerID() == tampered {
+		t.Fatalf("篡改的 server_id 原样穿透: %q — it would be interpolated verbatim into the deploy script's root contexts", m.ServerID()) // RED on HEAD
+	}
+	if !uuidV4Re.MatchString(m.ServerID()) {
+		t.Fatalf("篡改的 server_id 应重新生成为 UUID v4，实际 %q", m.ServerID())
+	}
+	// 恢复分支同时把篡改内容覆盖掉
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(data)); got != m.ServerID() {
+		t.Fatalf("磁盘上的 server_id 应被新 id 覆盖，实际 %q", got)
+	}
+	// 非回归：安全的手写标识原样保留
+	path2 := filepath.Join(t.TempDir(), "server_id")
+	if err := os.WriteFile(path2, []byte("lab-node-a01._1\n"), 0600); err != nil {
+		t.Fatalf("write hand-written file: %v", err)
+	}
+	m2, err := NewManager(path2, "srv")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if m2.ServerID() != "lab-node-a01._1" {
+		t.Fatalf("安全的手写标识应原样保留，实际 %q", m2.ServerID())
 	}
 }
