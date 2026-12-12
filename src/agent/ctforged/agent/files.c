@@ -133,13 +133,6 @@ char *ctc_file_read_json(const char *path) {
     fstat(fileno(f), &st);
     if (S_ISDIR(st.st_mode)) { fclose(f); return strdup("{\"error\":\"is a directory\"}"); }
 
-    /* 读取 chunk 参数（由上层传 offset/limit） */
-    long long off = 0;
-    long long lim = 0;
-    extern long ctc_json_get_int(const char *json, const char *key, long defval);
-    /* payload 里可能带 offset/limit */
-    extern char *ctc_file_read_chunk(const char *path);  /* 内部复用 */
-
     size_t want = (size_t)st.st_size;
     if (want > CHUNK_MAX) want = CHUNK_MAX;
     unsigned char *data = malloc(want + 1);
