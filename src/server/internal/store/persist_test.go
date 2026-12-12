@@ -409,3 +409,44 @@ func TestOnlineOfflineEventsPersistTimestamps(t *testing.T) {
 		t.Fatalf("掉线事件应触发落盘，实际 %d 次", persists) // RED on HEAD
 	}
 }
+
+// TestSetAgentRemarkTriggersPersist 备注是用户维护数据（OnPersist 字段
+// 文档明列"资产/备注"），但 SetAgentRemark 此前不触发任何保存：离线
+// 主机设备注后没有指标/告警/资产写入会顺带落盘，静默期一次重启备注
+// 即丢——上下线时间戳即落盘修复（TestOnlineOfflineEventsPersistTimestamps）
+// 的同族遗漏，变更自身必须即落盘。
+func TestSetAgentRemarkTriggersPersist(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "persist.json")
+
+	s1 := New()
+	p1 := NewPersister(path, s1)
+	s1.Register(&Agent{AgentID: "rmk-1", MachineID: "m-1", Approval: "approved"}) // OnPersist 未接线，注册触发为空操作
+	saved := make(chan struct{}, 4)
+	s1.OnPersist = func() { // 测试接线用同步 Save：收到信号即已落盘
+		if err := p1.Save(); err != nil {
+			t.Errorf("Save: %v", err)
+		}
+		saved <- struct{}{}
+	}
+	if !s1.SetAgentRemark("rmk-1", "edge-node-7") {
+		t.Fatal("SetAgentRemark failed")
+	}
+	select {
+	case <-saved:
+	case <-time.After(3 * time.Second):
+		t.Fatal("SetAgentRemark 未触发落盘——离线主机的备注静默期重启即丢") // RED on HEAD
+	}
+
+	// 重启模拟：全新 store + Load 恢复，备注必须在
+	s2 := New()
+	if err := NewPersister(path, s2).Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	a, ok := s2.GetAgent("rmk-1")
+	if !ok {
+		t.Fatal("agent not restored")
+	}
+	if a.Remark != "edge-node-7" {
+		t.Errorf("备注重启丢失: remark=%q", a.Remark)
+	}
+}
