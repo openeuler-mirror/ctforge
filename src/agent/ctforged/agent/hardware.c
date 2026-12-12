@@ -376,7 +376,7 @@ static int ids_load_once(IdsDB *db, const char *const *paths) {
 
 /* vendor 名称：命中返回行内名称指针（跳过 "XXXX  " 6 字节前缀），未命中 NULL */
 static const char *ids_vendor_name(IdsDB *db, int vid) {
-    if (!db || db->state != 1) return NULL;
+    if (!db || db->state != 1 || !db->buf) return NULL;
     for (int i = 0; i < db->nv; i++)
         if (db->vid[i] == vid)
             return db->buf + db->voff[i] + 6;
@@ -388,7 +388,7 @@ static const char *ids_vendor_name(IdsDB *db, int vid) {
  * （pci.ids 实际存在块内注释，如 AMD Server device 分段注释）；
  * 其余非缩进行才是块结束。 */
 static const char *ids_device_name(IdsDB *db, int vid, int did) {
-    if (!db || db->state != 1) return NULL;
+    if (!db || db->state != 1 || !db->buf) return NULL;
     int idx = -1;
     for (int i = 0; i < db->nv; i++)
         if (db->vid[i] == vid) { idx = i; break; }
@@ -498,7 +498,7 @@ static int scan_pci(PCIDev *out, int max) {
  * 前缀 13 字节；子设备块内多条 subsystem 逐条比对。
  * 块内 # 注释行跳过（pci.ids 块内注释合法存在）。 */
 static const char *ids_subsys_name(IdsDB *db, int vid, int did, int svid, int sdid) {
-    if (!db || db->state != 1) return NULL;
+    if (!db || db->state != 1 || !db->buf) return NULL;
     int idx = -1;
     for (int i = 0; i < db->nv; i++)
         if (db->vid[i] == vid) { idx = i; break; }
@@ -547,7 +547,7 @@ static int g_classes_state; /* 0 未尝试 1 可用 -1 不可用 */
 static void ids_load_classes(IdsDB *db) {
     if (g_classes_state) return;
     g_classes_state = -1;
-    if (!ids_load_once(db, PCI_IDS_PATHS) || db->state != 1) return;
+    if (!ids_load_once(db, PCI_IDS_PATHS) || db->state != 1 || !db->buf) return;
     const char *end = db->buf + db->len;
     const char *p = db->buf;
     int cur_cls = -1;
@@ -646,7 +646,7 @@ static char *pci_json_build(const PCIDev *devs, int n) {
         free(e_v); free(e_d); free(e_c);
         free(e_rev); free(e_sub); free(e_dr);
     }
-    k += snprintf(out + k, cap - k, "]");
+    snprintf(out + k, cap - k, "]");
     return out;
 }
 
@@ -788,7 +788,7 @@ static char *usb_json_build(const USBDev *devs, int n) {
             u->bus, u->dev, e_vid, e_pid, e_v, e_p, e_s, e_c, e_sp);
         free(e_vid); free(e_pid); free(e_v); free(e_p); free(e_s); free(e_c); free(e_sp);
     }
-    k += snprintf(out + k, cap - k, "]");
+    snprintf(out + k, cap - k, "]");
     return out;
 }
 
@@ -1061,7 +1061,7 @@ char *ctc_temps_json(void) {
         closedir(td);
     }
     closedir(d);
-    if (n < cap) n += snprintf(out + n, cap - n, "]");
+    if (n < cap) snprintf(out + n, cap - n, "]");
     else out[cap - 1] = 0;
     return out;
 }
