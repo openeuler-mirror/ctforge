@@ -412,7 +412,6 @@ static void on_read(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf)
 			exit_status = 0;
 
 			json_object_put(root);
-			line_start = newline + 1;
 
 			/* The daemon keeps the connection open for
 			 * pipelining, so the client closes its side once a
