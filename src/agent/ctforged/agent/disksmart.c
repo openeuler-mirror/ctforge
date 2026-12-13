@@ -400,7 +400,15 @@ static char *ds_collect_snapshot(void) {
         char *e_fw = dsEsc(d->firmware), *e_mount = dsEsc(d->mount_on);
         char *e_err = dsEsc(d->smart_error), *e_fmt = dsEsc(d->smart_format);
         char *e_raw = dsEsc(d->smart_raw), *e_id = dsEsc(d->identify_raw);
-        if (n + 2048 > DS_BUF_SZ) {
+        /* 条目预留必须覆盖单条真实最坏：字面 ~213 + name 63 + device 95
+         * + model/serial/firmware/mount/error 转义翻倍 ~1273 + base64 对
+         * 684×2（base64 字母表无引号反斜杠，不翻倍）+ 数值 ~60 ≈ 2930。
+         * 此前 2048 沿用 hardware 条目口径、未计入 base64 对——当前被
+         * DS_MAX_DISKS=32 掩盖（32×2930 ≈ 94K 填不满 256K，n 到不了
+         * 截断窗口），但预留正是尾部 "]," append 不越界的承重不变量
+         * （截断会让 n 越过 DS_BUF_SZ，`DS_BUF_SZ - n` 下溢成巨大 size）。
+         * 对齐同族（disks/net/pci/usb/disk_io）的「预留=真实最坏」约定。 */
+        if (n + 4096 > DS_BUF_SZ) {
             free(e_model); free(e_serial); free(e_fw); free(e_mount);
             free(e_err); free(e_fmt); free(e_raw); free(e_id);
             break;
