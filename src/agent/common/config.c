@@ -160,7 +160,6 @@ static int ensure_machineid(json_object *root, const char *config_path,
 			    struct ctforge_config *cfg)
 {
 	json_object *mid = NULL;
-	char uuid[64];
 	int have_root = root != NULL;
 
 	if (!have_root) {
@@ -198,6 +197,7 @@ static int ensure_machineid(json_object *root, const char *config_path,
 
 	/* 缺失或为空：确定新 machineid 并持久化（来源优先级见函数头） */
 	{
+		char uuid[64];
 		int from_os = read_os_machineid(uuid, sizeof(uuid)) == 0;
 
 		if (!from_os && gen_machine_uuid(uuid, sizeof(uuid)) != 0) {
@@ -257,11 +257,10 @@ static int parse_control_uids(json_object *root, struct ctforge_config *cfg)
 	for (i = 0; i < count; i++) {
 		json_object *ent = json_object_array_get_idx(uids_obj, i);
 		const char *name;
-		struct passwd *pw;
-		long val;
+		const struct passwd *pw;
 
 		if (json_object_is_type(ent, json_type_int)) {
-			val = (long)json_object_get_int(ent);
+			long val = (long)json_object_get_int(ent);
 			if (val < 0) {
 				pr_err("Config error: negative uid in 'control_uids'\n");
 				return -1;
