@@ -176,15 +176,17 @@ static void collectDisks(char *out, size_t outsz) {
     }
 
     for (int i = 0; i < nd; i++) {
-        char *e_name = hEsc(disks[i].name);
-        char *e_model = hEsc(disks[i].model);
         const char *type = disks[i].rot ? "hdd" : "ssd";
         /* Reserve the full worst-case entry (escaped name+model ~384,
          * mount point 256, fs type 64, literals ~120): 512 was not
          * enough and the unguarded mount append could push n past
          * outsz, underflowing outsz - n on the next write.
-         */
+         * Guard BEFORE the hEsc allocations: a break placed after
+         * them would skip the trailing free and leak both strings
+         * (the net loop below already guards before allocating). */
         if (n + 1024 > outsz) break;
+        char *e_name = hEsc(disks[i].name);
+        char *e_model = hEsc(disks[i].model);
         if (i > 0) n += snprintf(out + n, outsz - n, ",");
         n += snprintf(out + n, outsz - n,
             "{\"name\":\"%s\",\"model\":\"%s\",\"size_gb\":%.1f,\"type\":\"%s\"",
