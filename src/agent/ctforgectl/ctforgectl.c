@@ -276,6 +276,7 @@ char *build_json_request(const char *method, const char *params)
 static void alloc_buffer(uv_handle_t *handle, size_t suggested_size,
 			 uv_buf_t *buf)
 {
+	(void)handle;
 	buf->base = malloc(suggested_size);
 	if (!buf->base) {
 		buf->len = 0;
@@ -296,8 +297,6 @@ static void on_write(uv_write_t *req, int status)
 
 static void handle_server_response(json_object *root)
 {
-	json_object *data_obj;
-	const char *data_val = NULL;
 	json_object *resmsg_obj = NULL;
 	enum json_type type;
 
@@ -436,7 +435,6 @@ static void on_read(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf)
 static void on_connect(uv_connect_t *req, int status)
 {
 	uv_stream_t *stream;
-	char *method = NULL;
 	char *params_str = NULL;
 	char *json_req = NULL;
 	char *line_req = NULL;
@@ -446,6 +444,7 @@ static void on_connect(uv_connect_t *req, int status)
 	uv_write_t *wr;
 	size_t params_len;
 
+	(void)req;
 	if (status < 0) {
 		fprintf(stderr, "Connect error: %s\n", uv_strerror(status));
 		uv_stop(loop);
