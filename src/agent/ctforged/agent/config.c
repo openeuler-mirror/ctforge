@@ -162,7 +162,7 @@ static int generic_hostname(const char *h) {
     };
     char low[128] = {0};
     size_t i = 0;
-    for (; h[i] && i < sizeof(low) - 1; i++) low[i] = (char)tolower((unsigned char)h[i]);
+    for (; i < sizeof(low) - 1 && h[i]; i++) low[i] = (char)tolower((unsigned char)h[i]);
     for (int j = 0; bad[j]; j++) if (!strcmp(low, bad[j])) return 1;
     return 0;
 }
