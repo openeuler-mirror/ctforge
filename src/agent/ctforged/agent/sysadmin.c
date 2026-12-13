@@ -673,6 +673,7 @@ char *ctc_docker_logs_json(const char *container_id, int lines) {
         if (!isalnum((unsigned char)*q) && *q != '_' && *q != '.' && *q != '-')
             return strdup("{\"error\":\"invalid container id\"}");
     }
+    if (!container_id[0]) return strdup("{\"error\":\"missing container id\"}");
     char cmd[512];
     snprintf(cmd, sizeof(cmd), "docker logs --tail %d --timestamps '%s' 2>&1", lines, container_id);
     char *out = run_cmd(cmd, 30);
