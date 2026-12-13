@@ -836,6 +836,13 @@ char *ctc_docker_create_json(const char *payload_json) {
                                 return strdup("{\"ok\":false,\"output\":\"invalid env\"}");
                             }
                         }
+                        /* 拼装逼近缓冲：截断时 snprintf 返回应写长度，n 会越过
+                         * 8192，下一笔 dcmd + n 越界且 sizeof(dcmd) - n 下溢成
+                         * 巨大 size_t——直接栈越界写。预留 300（单笔最坏 6+255），
+                         * 要么完整拼装要么明拒。 */
+                        if (n > (int)sizeof(dcmd) - 300) {
+                            return strdup("{\"ok\":false,\"output\":\"payload too large\"}");
+                        }
                         n += snprintf(dcmd + n, sizeof(dcmd) - n, " -e '%s'", kv);
                     }
                 }
@@ -868,7 +875,13 @@ char *ctc_docker_create_json(const char *payload_json) {
                             if (!isalnum((unsigned char)*q) && *q != ':' && *q != '/' && *q != '.' && *q != '-')
                                 { p = NULL; break; }
                         }
-                        if (p) n += snprintf(dcmd + n, sizeof(dcmd) - n, " -p '%s'", pm);
+                        if (p) {
+                            /* 同 env：预留 300（单笔最坏 6+127） */
+                            if (n > (int)sizeof(dcmd) - 300) {
+                                return strdup("{\"ok\":false,\"output\":\"payload too large\"}");
+                            }
+                            n += snprintf(dcmd + n, sizeof(dcmd) - n, " -p '%s'", pm);
+                        }
                     }
                 }
                 if (!p) break;
@@ -880,7 +893,10 @@ char *ctc_docker_create_json(const char *payload_json) {
     /* mounts */
     const char *mounts_p = strstr(payload_json, "\"mounts\":[");
     if (mounts_p) {
-        mounts_p += 11;
+        /* "\"mounts\":[" 长 10：此前 +=11 多跳一字，越过首条目的起始引号，
+         * 此后每轮候选串都以 ',' 开头且不含冒号，全部被跳过——-v 从未
+         * 拼进命令，挂载能力形同虚设。 */
+        mounts_p += 10;
         const char *e = strchr(mounts_p, ']');
         if (e) {
             size_t len = (size_t)(e - mounts_p);
@@ -902,7 +918,13 @@ char *ctc_docker_create_json(const char *payload_json) {
                             if (!strchr(safe_ok, *q) && *q != ':' && *q != ',' && *q != '*')
                                 { p = NULL; break; }
                         }
-                        if (p) n += snprintf(dcmd + n, sizeof(dcmd) - n, " -v '%s'", mm);
+                        if (p) {
+                            /* 同 env：预留 300（单笔最坏 6+255） */
+                            if (n > (int)sizeof(dcmd) - 300) {
+                                return strdup("{\"ok\":false,\"output\":\"payload too large\"}");
+                            }
+                            n += snprintf(dcmd + n, sizeof(dcmd) - n, " -v '%s'", mm);
+                        }
                     }
                 }
                 if (!p) break;
@@ -911,7 +933,12 @@ char *ctc_docker_create_json(const char *payload_json) {
         }
     }
 
-    /* image 最后放 */
+    /* image 最后放。前面三段列表拼完 n 可能已逼近缓冲：预留 1284 =
+     * image(3+255) + cmd(1+1023) 的最坏拼装，尾部两笔要么完整要么明拒，
+     * 不存在截断执行。 */
+    if (n > (int)sizeof(dcmd) - 1284) {
+        return strdup("{\"ok\":false,\"output\":\"payload too large\"}");
+    }
     n += snprintf(dcmd + n, sizeof(dcmd) - n, " '%s'", image);
     if (cmd[0]) n += snprintf(dcmd + n, sizeof(dcmd) - n, " %s", cmd);
 
