@@ -9,11 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 )
 
 type Manager struct {
-	mu         sync.Mutex
 	serverID   string
 	serverName string
 	path       string
@@ -33,13 +31,34 @@ func NewManager(path, name string) (*Manager, error) {
 	return m, nil
 }
 
+// validID 校验 server_id 的可信字符集：字母数字与 -_.（UUID v4 与
+// 常见手写标识都在此集合内）。该值会经 deploy.GenScript 内插进 root
+// 安装脚本的引号上下文，任何引号/命令替换/通配字符都是注入向量——
+// 与 deploy.ValidHost 对 host 参数执行同一白名单纪律。
+func validID(id string) bool {
+	if id == "" || len(id) > 255 {
+		return false
+	}
+	for _, c := range id {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '-', c == '_', c == '.':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func (m *Manager) load() error {
 	data, err := os.ReadFile(m.path)
 	if err != nil {
 		return err
 	}
 	id := strings.TrimSpace(string(data))
-	if id == "" {
+	// 空白或携带非法字符（手改/模板注入）的文件都视同未初始化：
+	// 走重新生成分支覆盖，绝不把越界内容当身份穿透到安装脚本。
+	if !validID(id) {
 		return os.ErrNotExist
 	}
 	m.serverID = id
