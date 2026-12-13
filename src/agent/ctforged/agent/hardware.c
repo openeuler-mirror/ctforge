@@ -812,10 +812,9 @@ char *ctc_hardware_json(void) {
 
     /* PCI：设备结构 ~600B/条，256 条上限约 150KB，放堆上 */
     PCIDev *pci_devs = malloc(sizeof(PCIDev) * PCI_MAX);
-    int n_pci = 0;
     char *pci_arr = NULL;
     if (pci_devs) {
-        n_pci = scan_pci(pci_devs, PCI_MAX);
+        int n_pci = scan_pci(pci_devs, PCI_MAX);
         resolve_pci_names(pci_devs, n_pci);
         pci_arr = pci_json_build(pci_devs, n_pci);
         free(pci_devs);
@@ -824,10 +823,9 @@ char *ctc_hardware_json(void) {
 
     /* USB：同 PCI 模式，堆上扫描 + ids 兜底 */
     USBDev *usb_devs = malloc(sizeof(USBDev) * USB_MAX);
-    int n_usb = 0;
     char *usb_arr = NULL;
     if (usb_devs) {
-        n_usb = scan_usb(usb_devs, USB_MAX);
+        int n_usb = scan_usb(usb_devs, USB_MAX);
         resolve_usb_names(usb_devs, n_usb);
         usb_arr = usb_json_build(usb_devs, n_usb);
         free(usb_devs);
