@@ -45,16 +45,16 @@ static int ctforge_read_listen(char *buf, size_t buflen)
     char line[512];
     int found = -1;
     while (fgets(line, sizeof(line), fp)) {
-        char *p = strstr(line, "\"listen\"");
+        const char *p = strstr(line, "\"listen\"");
         if (!p)
             continue;
-        char *colon = strchr(p, ':');
+        const char *colon = strchr(p, ':');
         if (!colon)
             continue;
-        char *q1 = strchr(colon, '"');
+        const char *q1 = strchr(colon, '"');
         if (!q1)
             continue;
-        char *q2 = strchr(q1 + 1, '"');
+        const char *q2 = strchr(q1 + 1, '"');
         if (!q2)
             continue;
         size_t n = (size_t)(q2 - q1 - 1);
@@ -136,7 +136,7 @@ static int ctforge_connect(void)
 
     char host[200] = {0};
     int port = 0;
-    char *colon = strrchr(listen_addr, ':');
+    const char *colon = strrchr(listen_addr, ':');
     if (!colon)
         return -1;
     size_t hlen = (size_t)(colon - listen_addr);
