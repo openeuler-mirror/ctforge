@@ -152,6 +152,59 @@ func TestPortfwdBindsMachineScope(t *testing.T) {
 	}
 }
 
+// TestPortfwdListLimitedToGrantedHosts 列表也必须按机器范围隔离（与
+// create/delete 同口径）：转发条目携带目标主机的内部服务端口与创建人，
+// 此前 GET 对持权用户全量吐出——仅被授权 h2 的用户也能看到 h1 上开了
+// 哪些内部服务端口、谁开的。修复＝列表逐条按 hasPerm(portfwd, agentID)
+// 过滤；范围内主机照常可见（非回归）。
+func TestPortfwdListLimitedToGrantedHosts(t *testing.T) {
+	s, op1, op2, _ := newPortfwdTestServer(t)
+
+	// op1 在 h1 上建一条转发（假 agent 应答 pf_open，服务端真实监听）
+	rec := doPortfwdPost(s, op1, `{"agent_id":"pf-h1","local_port":3306,"target_port":13320}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("范围内主机建转发应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Data portfwd.Forward `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("解析创建响应: %v", err)
+	}
+	t.Cleanup(func() { _ = s.pf.Close(created.Data.ID) })
+
+	get := func(sess *auth.Session) []*portfwd.Forward {
+		req := httptest.NewRequest(http.MethodGet, "/api/portforwards", nil)
+		req = req.WithContext(context.WithValue(req.Context(), ctxSession, sess))
+		r2 := httptest.NewRecorder()
+		s.handlePortForwards(r2, req)
+		var out struct {
+			Code int                `json:"code"`
+			Data []*portfwd.Forward `json:"data"`
+		}
+		if err := json.Unmarshal(r2.Body.Bytes(), &out); err != nil {
+			t.Fatalf("解析列表响应: %v body=%s", err, r2.Body.String())
+		}
+		if r2.Code != http.StatusOK || out.Code != 0 {
+			t.Fatalf("GET /api/portforwards 应 200（code=0），实际 %d code=%d body=%s", r2.Code, out.Code, r2.Body.String())
+		}
+		return out.Data
+	}
+
+	// 非回归：op1（h1 在范围内）照常看到自己的转发
+	mine := get(op1)
+	if len(mine) != 1 || mine[0].AgentID != "pf-h1" || mine[0].TargetPort != 13320 {
+		t.Fatalf("op1 应看到自己 h1 转发（target_port=13320），实际 %+v", mine) // both trees
+	}
+
+	// op2（仅被授权 h2）不得看到 h1 的转发：HEAD 全量吐出（内部服务
+	// 端口与创建人泄漏），修复树为空列表
+	leaked := get(op2)
+	if len(leaked) != 0 {
+		t.Fatalf("op2 的转发列表应为空（h1 不在其授权范围），实际 %d 条——h1 的内部服务端口与创建人对仅被授权 h2 的用户泄漏", len(leaked)) // RED on HEAD
+	}
+}
+
 // TestPortfwdDuplicateIDRejected 自带重复 id 的创建必须被拒绝：
 // Create 此前对已存在 id 直接覆盖 map 槽位——旧转发成幽灵（listener
 // 永不关闭、acceptLoop 永活），而 List/Close/CloseByAgent 全只看 map，

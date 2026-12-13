@@ -354,7 +354,17 @@ func (s *Server) handlePortForwards(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		ok(w, s.pf.List())
+		// 列表同样按机器范围隔离（与 create/delete 同口径）：转发条目
+		// 携带目标主机的内部服务端口与创建人，此前对持权用户全量吐出
+		// ——仅被授权 h1 的用户也能看到 h2 上开了哪些内部服务、谁开的。
+		list := s.pf.List()
+		mine := make([]*portfwd.Forward, 0, len(list))
+		for _, f := range list {
+			if s.hasPerm(sess.Username, perms.PermPortForward, f.AgentID) {
+				mine = append(mine, f)
+			}
+		}
+		ok(w, mine)
 	case http.MethodPost:
 		var f portfwd.Forward
 		if err := json.NewDecoder(r.Body).Decode(&f); err != nil {
