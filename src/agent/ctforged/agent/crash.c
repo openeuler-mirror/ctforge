@@ -548,11 +548,11 @@ static void crPutEvents(crBuf *b, const char *text) {
 static void crPutRawTail(crBuf *b, const char *text) {
     if (!text || !text[0]) { crbPut(b, "\"\""); return; }
     char ring[CR_RAW_TAIL_LINES][CR_MAX_LINE];
-    int cnt = 0, idx = 0, overflow = 0;
+    int cnt = 0, idx = 0;
     size_t pos = 0;
     while (crNextLine(text, &pos, ring[idx], sizeof(ring[idx]))) {
         idx = (idx + 1) % CR_RAW_TAIL_LINES;
-        if (cnt < CR_RAW_TAIL_LINES) cnt++; else overflow++;
+        if (cnt < CR_RAW_TAIL_LINES) cnt++;
     }
     crBuf t;
     crbInit(&t);

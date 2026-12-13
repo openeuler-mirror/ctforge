@@ -21,7 +21,7 @@ unsigned char *load_file(char *filename, size_t *len)
 		pr_err("malloc failed");
 		goto end;
 	}
-	if (fread(data, 1, f_stat.st_size, file) != f_stat.st_size) {
+	if (fread(data, 1, (size_t)f_stat.st_size, file) != (size_t)f_stat.st_size) {
 		pr_err("fread failed!");
 		goto end;
 	}
