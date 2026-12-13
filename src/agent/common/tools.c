@@ -6,7 +6,7 @@
 
 int list_empty_careful(const struct list_head *head)
 {
-	struct list_head *next = head->next;
+	const struct list_head *next = head->next;
 
 	return (next == head) && (next == head->prev);
 }
@@ -63,14 +63,13 @@ void hexdump(const void *data, size_t size)
 {
 	const unsigned char *byte = data;
 	char line[80]; /* fits a full 16-byte row: 74 bytes worst case */
-	int n;
 	int offset = 0;
 
 	/* one row per pr_debug call so the output goes through
 	 * printu (locked, dual sink) instead of raw printf
 	 */
 	for (size_t i = 0; i < size; i += 16) {
-		n = snprintf(line, sizeof(line), "%06x  ", offset);
+		int n = snprintf(line, sizeof(line), "%06x  ", offset);
 
 		for (size_t j = 0; j < 16; j++) {
 			if (i + j < size)
@@ -94,7 +93,7 @@ void hexdump(const void *data, size_t size)
 	}
 }
 
-int write2file(char *filename, void *data, int datalen, size_t start)
+int write2file(char *filename, const void *data, int datalen, size_t start)
 {
 	FILE *file;
 
