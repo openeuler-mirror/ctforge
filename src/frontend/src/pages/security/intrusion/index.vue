@@ -80,13 +80,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 import { useRouter } from 'vue-router';
 
 import { listAgents, listAlerts, resolveAlert, type Agent, type AlertItem } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 const router = useRouter();
 const agents = ref<Agent[]>([]);
@@ -94,7 +95,6 @@ const alerts = ref<AlertItem[]>([]);
 const loading = ref(false);
 const loaded = ref(false);
 const stateFilter = ref<'all' | 'open' | 'resolved'>('all');
-let timer: number | null = null;
 
 // 安全类异常（agent MsgAnomaly 上报：SSH 爆破 / 流量异常 / 客户端异常）
 const SEC_KINDS = ['ssh_brute', 'net_spike', 'custom'];
@@ -203,13 +203,9 @@ function goIntrusion(ctx: any) {
   router.push({ path: '/monitor/detail', query: { agent: row.agent_id, hostname: hostname(row.agent_id), view: 'intrusion' } });
 }
 
-onMounted(() => {
-  fetchAll();
-  timer = window.setInterval(fetchAll, 15000);
-});
-onUnmounted(() => {
-  if (timer) window.clearInterval(timer);
-});
+/** 数据轮询：共享 hook —— 挂载即拉取、上一轮未结束自动跳过、
+ * 后台标签页暂停（切回时数据过期立即补拉）、单次失败不断流 */
+useAutoRefresh(fetchAll, 15);
 </script>
 
 <style scoped>
