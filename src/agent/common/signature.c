@@ -505,6 +505,20 @@ static Elf *open_elf_rd(const char *input_filename, int *fd)
 	return elf;
 }
 
+/* gcc's -fanalyzer reports two leaks at the error exits below that are
+ * exploration artifacts, not real ones: the default per-path budget
+ * stops the fill loop mid-flight and then merges impossible loop
+ * states into the element-free loops. Both error paths free every
+ * filled slot, the array itself and the ELF handle; clang --analyze
+ * reports this file clean, and doubling
+ * --param=analyzer-max-enodes-per-path makes both gcc findings
+ * disappear. Hide this single warning from gcc's analyzer around this
+ * function only; the !__clang__ guard keeps the pragma away from the
+ * production build and the clang gates, whose analyzer stays active. */
+#if !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wanalyzer-malloc-leak"
+#endif
 char **list_sections(const char *input_filename, int *section_count)
 {
 	int fd;
@@ -574,6 +588,9 @@ char **list_sections(const char *input_filename, int *section_count)
 	close_elf(elf, fd);
 	return section_names;
 }
+#if !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 struct ctforge_elf_sec *get_section_content(const char *input_filename,
 					    const char *section_name)
