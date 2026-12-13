@@ -527,7 +527,12 @@ char **list_sections(const char *input_filename, int *section_count)
 	while ((scn = elf_nextscn(elf, scn)) != NULL)
 		count++;
 
-	char **section_names = malloc(count * sizeof(char *));
+	/* A zero-section ELF would make this malloc(0): glibc hands back a
+	 * free-able but unwritable zero-size block, and libcs that return
+	 * NULL for zero-size requests would misreport a valid empty file
+	 * as OOM. Allocate at least one slot; the contract is unchanged
+	 * (*section_count stays 0 and callers iterate nothing). */
+	char **section_names = malloc((count > 0 ? count : 1) * sizeof(char *));
 
 	if (!section_names) {
 		pr_err("malloc failed!");
