@@ -175,6 +175,7 @@ char *ctc_sys_user_list_json(void) {
         }
 
         char *e_name = xesc(name), *e_home = xesc(home), *e_shell = xesc(shell), *e_last = xesc(lastlogin);
+        if (!e_name || !e_home || !e_shell || !e_last) { free(e_name); free(e_home); free(e_shell); free(e_last); continue; } /* 深度 OOM：跳过该条，不推进 first（与下方条目分配失败同语义） */
         /* 条目长度只受字段上限约束：home 等字段近乎占满提取缓冲时转义后
          * 远超定长 item，截断的半条目拼进聚合帧会把整帧变成非法 JSON
          * ——按实际转义长度分配，失败则跳过该条且不推进 first。 */
@@ -254,6 +255,7 @@ char *ctc_sys_user_lock_json(const char *username, int lock) {
     int ok = (out && !*out);
     char *e_out = xesc(out ? out : "");
     free(out);
+    if (!e_out) return strdup("{\"ok\":false,\"message\":\"allocation failed\"}"); /* 深度 OOM：xesc 兜底 strdup 也失败 */
     char *res = malloc(strlen(e_out) + 128);
     if (!res) { free(e_out); return strdup("{\"ok\":false,\"message\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
     snprintf(res, strlen(e_out) + 128,
@@ -385,6 +387,7 @@ char *ctc_sys_log_json(const char *source, const char *priority, const char *uni
             prio = "debug";
 
         char *e_ident = xesc(ident), *e_msg = xesc(msg);
+        if (!e_ident || !e_msg) { free(e_ident); free(e_msg); continue; } /* 深度 OOM：跳过该条，不推进 first/total（与下方条目分配失败同语义） */
         /* journal 消息体无长度上限（堆栈、转储行轻松超 KB），定长 item
          * 截断会把整帧变成非法 JSON——按实际转义长度分配。 */
         size_t need = strlen(e_ident) + strlen(e_msg) + 128;
@@ -796,6 +799,7 @@ char *ctc_cmd_exec_json(const char *command, int timeout_sec, const char *shell)
 
     char *e_out = xesc(ob.p), *e_err = xesc(eb.p);
     free(ob.p); free(eb.p);
+    if (!e_out || !e_err) { free(e_out); free(e_err); return strdup("{\"ok\":false,\"exit_code\":-1,\"stdout\":\"\",\"stderr\":\"allocation failed\",\"duration_ms\":0,\"timed_out\":false}"); } /* 深度 OOM：xesc 兜底 strdup 也失败 */
     size_t cap = strlen(e_out) + strlen(e_err) + 256;
     char *res = malloc(cap);
     if (!res) { free(e_out); free(e_err); return strdup("{\"ok\":false,\"exit_code\":-1,\"stdout\":\"\",\"stderr\":\"allocation failed\",\"duration_ms\":0,\"timed_out\":false}"); } /* OOM：兜底小帧，不再向 NULL snprintf */

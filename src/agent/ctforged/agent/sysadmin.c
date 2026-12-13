@@ -187,6 +187,7 @@ char *ctc_service_action_json(const char *name, const char *action) {
     char *res;
     if (out) {
         char *eo = jesc(out);
+        if (!eo) { free(out); return strdup("{\"ok\":false,\"message\":\"allocation failed\"}"); } /* 深度 OOM：jesc 兜底 strdup 也失败 */
         size_t cap = strlen(eo) + 128;
         res = malloc(cap);
         if (!res) { free(eo); free(out); return strdup("{\"ok\":false,\"message\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
@@ -310,6 +311,7 @@ char *ctc_pkg_upgrade_json(const char *packages_json) {
     }
     char *out = run_cmd(cmd, 600);
     char *eo = jesc(out ? out : "");
+    if (!eo) { free(out); return strdup("{\"ok\":false,\"output\":\"\",\"message\":\"allocation failed\"}"); } /* 深度 OOM：jesc 兜底 strdup 也失败 */
     size_t cap = strlen(eo) + 128;
     char *res = malloc(cap);
     if (!res) { free(eo); free(out); return strdup("{\"ok\":false,\"output\":\"\",\"message\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
@@ -657,6 +659,7 @@ char *ctc_docker_action_json(const char *container_id, const char *action) {
     char *out = run_cmd(cmd, 60);
     char *e = jesc(out ? out : "");
     free(out);
+    if (!e) return strdup("{\"ok\":false,\"message\":\"allocation failed\"}"); /* 深度 OOM：jesc 兜底 strdup 也失败 */
     char *res = malloc(strlen(e) + 128);
     if (!res) { free(e); return strdup("{\"ok\":false,\"message\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
     snprintf(res, strlen(e) + 128, "{\"ok\":true,\"message\":\"%s\"}", e);
@@ -683,6 +686,7 @@ char *ctc_docker_logs_json(const char *container_id, int lines) {
     if (l > 262144) out[262144] = 0;
     char *e = jesc(out);
     free(out);
+    if (!e) return strdup("{\"logs\":\"\"}"); /* 深度 OOM：保住 logs 键的空帧，与下方分配失败同语义 */
     char *res = malloc(strlen(e) + 64);
     if (!res) { free(e); return strdup("{\"logs\":\"\"}"); } /* OOM：保住 logs 键的空帧，不再向 NULL snprintf */
     snprintf(res, strlen(e) + 64, "{\"logs\":\"%s\"}", e);
@@ -945,6 +949,7 @@ char *ctc_docker_create_json(const char *payload_json) {
     char *out = run_cmd(dcmd, 60);
     char *e = jesc(out ? out : "");
     free(out);
+    if (!e) return strdup("{\"ok\":false,\"output\":\"allocation failed\"}"); /* 深度 OOM：jesc 兜底 strdup 也失败 */
     size_t cap = strlen(e) + 128;
     char *res = malloc(cap);
     if (!res) { free(e); return strdup("{\"ok\":false,\"output\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
@@ -1013,6 +1018,7 @@ char *ctc_docker_compose_json(const char *payload_json) {
     char *out = run_cmd(cmd, 120);
     char *e = jesc(out ? out : "");
     free(out);
+    if (!e) return strdup("{\"ok\":false,\"output\":\"allocation failed\"}"); /* 深度 OOM：jesc 兜底 strdup 也失败 */
     size_t cap = strlen(e) + 128;
     char *res = malloc(cap);
     if (!res) { free(e); return strdup("{\"ok\":false,\"output\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
