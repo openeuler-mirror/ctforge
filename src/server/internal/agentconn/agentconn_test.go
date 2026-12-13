@@ -548,3 +548,48 @@ func ackType(m *proto.Message) string {
 	}
 	return m.Type
 }
+
+// TestDispatchPendingSendNeverBlocks dispatch 对 pending 通道的投递不得
+// 阻塞。dispatch 在 Handle 的读循环里同步执行：两处应答投递点
+// （task_result / ack+error）今日只靠 Request 私有的「cap-1 通道」不变量
+// 才没把读循环冻死——不变量归另一个函数所有，通道类型本身不携带容量
+// 信息。一旦有调用方注册无缓冲通道（或超时放弃后通道未被及时删除），
+// 裸阻塞发送将永久冻结整条 agent 连接：心跳不再被处理、90 秒读超时
+// 永远等不来（阻塞点不在 read 里），连接挂死到进程重启。修复后两处
+// 均为非阻塞投递（select+default）：LoadAndDelete 保证每个 msgID 只有
+// 一个投递者，cap-1 应答永不丢失，行为逐字节等价。
+func TestDispatchPendingSendNeverBlocks(t *testing.T) {
+	s := &Server{}
+	ac := &AgentConn{AgentID: "nbl", term: make(map[string]chan []byte)}
+
+	// 红位：注册无缓冲通道（今日 Request 不会这样，但类型允许），
+	// 两个投递点各来一帧——旧树的裸阻塞发送无人接收即永久挂起。
+	cTask := make(chan *proto.Message) // 无缓冲
+	cAck := make(chan *proto.Message)  // 无缓冲
+	ac.pending.Store("req-task", cTask)
+	ac.pending.Store("req-ack", cAck)
+
+	done := make(chan struct{}, 2)
+	go func() { s.dispatch(ac, &proto.Message{ID: "req-task", Type: proto.MsgTaskResult}); done <- struct{}{} }()
+	go func() { s.dispatch(ac, &proto.Message{ID: "req-ack", Type: proto.MsgAck}); done <- struct{}{} }()
+
+	select {
+	case <-done:
+		<-done // 两帧都返回
+	case <-time.After(500 * time.Millisecond):
+		t.Fatalf("dispatch 被无缓冲 pending 通道阻塞：读循环冻结，整条 agent 连接挂死") // RED on HEAD
+	}
+
+	// 非回归：cap-1 应答的正常路由必须原样工作（两树同绿）。
+	cCap := make(chan *proto.Message, 1)
+	ac.pending.Store("req-cap", cCap)
+	s.dispatch(ac, &proto.Message{ID: "req-cap", Type: proto.MsgAck, Payload: []byte(`{}`)})
+	select {
+	case got := <-cCap:
+		if got == nil || got.ID != "req-cap" {
+			t.Fatalf("cap-1 应答被误丢或错投: %+v", got)
+		}
+	default:
+		t.Fatalf("cap-1 pending 应答不得因非阻塞化被丢弃") // both trees
+	}
+}

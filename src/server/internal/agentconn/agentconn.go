@@ -30,7 +30,7 @@ type Server struct {
 	serverPort int
 
 	// 回调钩子（main 注入）
-	OnOffline        func(agentID string)                      // 掉线触发告警
+	OnOffline        func(agentID string)                         // 掉线触发告警
 	OnAnomaly        func(agentID string, a proto.AnomalyPayload) // 异常上报（ssh_fail/ssh_login 走结构化字段）
 	OnTaskResult     func(taskID, agentID string, ok bool, exitCode int, stdout, stderr string, durMS int64, timedOut bool)
 	OnApprovalChange func() // 批准状态变更回调（用于持久化）
@@ -492,7 +492,10 @@ func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 		// 需要用同一个 msg.ID 唤醒等待中的 Request。
 		if m.ID != "" {
 			if ch, ok := ac.pending.LoadAndDelete(m.ID); ok {
-				ch.(chan *proto.Message) <- m
+				select {
+				case ch.(chan *proto.Message) <- m:
+				default:
+				}
 			}
 		}
 		var tr proto.TaskResultPayload
@@ -507,7 +510,10 @@ func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 	case proto.MsgAck, proto.MsgError:
 		if m.ID != "" {
 			if ch, ok := ac.pending.LoadAndDelete(m.ID); ok {
-				ch.(chan *proto.Message) <- m
+				select {
+				case ch.(chan *proto.Message) <- m:
+				default:
+				}
 			}
 		}
 	}
