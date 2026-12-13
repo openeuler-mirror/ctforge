@@ -131,11 +131,7 @@ static void print_json_flat(const char *prefix, json_object *obj, int depth)
 {
 	char tmp[128];
 	enum json_type type;
-	size_t len;
-	size_t i;
 	char *line;
-	const char *s;
-	json_object *elem;
 	const char *val_str;
 
 	if (!prefix || !obj || depth > MAX_JSON_DEPTH) {
@@ -149,11 +145,11 @@ static void print_json_flat(const char *prefix, json_object *obj, int depth)
 	type = json_object_get_type(obj);
 	if (type == json_type_array) {
 		pr_info("%s:", prefix);
-		len = json_object_array_length(obj);
+		size_t len = json_object_array_length(obj);
 
 		/* For a module list, print a header (name/loaded/path) */
 		if (len > 0) {
-			elem = json_object_array_get_idx(obj, 0);
+			json_object *elem = json_object_array_get_idx(obj, 0);
 			if (elem && json_object_is_type(elem, json_type_object)) {
 				json_object *n, *l, *p;
 
@@ -169,8 +165,8 @@ static void print_json_flat(const char *prefix, json_object *obj, int depth)
 			}
 		}
 
-		for (i = 0; i < len; i++) {
-			elem = json_object_array_get_idx(obj, i);
+		for (size_t i = 0; i < len; i++) {
+			json_object *elem = json_object_array_get_idx(obj, i);
 			if (!elem)
 				continue;
 
@@ -184,7 +180,7 @@ static void print_json_flat(const char *prefix, json_object *obj, int depth)
 					free(line);
 				}
 			} else {
-				s = json_object_to_json_string_ext(
+				const char *s = json_object_to_json_string_ext(
 					elem, JSON_C_TO_STRING_PLAIN);
 				pr_info("       %s", s ? s : "[null]");
 			}
@@ -384,18 +380,17 @@ json_object *parse_json_string(const char *json_str)
 
 static void on_read(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf)
 {
-	json_object *root;
 
 	if (nread > 0) {
 		char *line_start = buf->base;
-		char *end = buf->base + nread;
+		const char *end = buf->base + nread;
 		char *newline;
 
 		// pr_dbg("receive server raw respose %s", line_start);
 
 		while ((newline = memchr(line_start, '\n', end - line_start))) {
 			*newline = '\0';
-			root = json_tokener_parse(line_start);
+			json_object *root = json_tokener_parse(line_start);
 			if (!root) {
 				/* Not JSON: the daemon answered with a plain
 				 * error line (e.g. 'Method not found'). Print it
@@ -438,10 +433,8 @@ static void on_connect(uv_connect_t *req, int status)
 	char *json_req = NULL;
 	char *line_req = NULL;
 	size_t json_len;
-	int i;
 	uv_buf_t buf;
 	uv_write_t *wr;
-	size_t params_len;
 
 	(void)req;
 	if (status < 0) {
@@ -463,8 +456,8 @@ static void on_connect(uv_connect_t *req, int status)
 
 	// Build params string from argv[2] onward
 	if (argc_global > 2) {
-		params_len = 1;
-		for (i = 2; i < argc_global; i++) {
+		size_t params_len = 1;
+		for (int i = 2; i < argc_global; i++) {
 			if (i > 2)
 				params_len++; // space
 			params_len += strlen(argv_global[i]);
@@ -476,7 +469,7 @@ static void on_connect(uv_connect_t *req, int status)
 			return;
 		}
 		params_str[0] = '\0';
-		for (i = 2; i < argc_global; i++) {
+		for (int i = 2; i < argc_global; i++) {
 			if (i > 2)
 				strcat(params_str, " ");
 			strcat(params_str, argv_global[i]);
