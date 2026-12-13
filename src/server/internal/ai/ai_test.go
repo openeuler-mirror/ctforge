@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -37,5 +38,25 @@ func TestAnalyzeStripsMarkdownFence(t *testing.T) {
 	}
 	if len(out.Suggests) != 1 || out.Suggests[0] != "clean /data" {
 		t.Fatalf("围栏 JSON 应被解析出 suggests，实际: %+v", out.Suggests) // RED on HEAD
+	}
+}
+
+// TestAnalysisNeverSpeaksFromCache Analysis 的线上 JSON 契约不含 from_cache。
+// FromCache 是从未落地的缓存设计的残留：采集→分析链路上没有任何缓存层
+// （全仓审计确认），该字段从未被赋值/读取，唯一作用是在 API 表面误导
+// 消费方"响应可能来自缓存"。即便对端把这个键塞进输入 JSON，Analysis
+// 也不得复述它。
+func TestAnalysisNeverSpeaksFromCache(t *testing.T) {
+	var a Analysis
+	in := []byte(`{"ok":true,"summary":"s","analyzed_at":1,"from_cache":true}`)
+	if err := json.Unmarshal(in, &a); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	out, err := json.Marshal(a)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if bytes.Contains(out, []byte("from_cache")) {
+		t.Fatalf("Analysis 不得复述 from_cache 键（链路上不存在任何缓存层）: %s", out) // RED on HEAD
 	}
 }

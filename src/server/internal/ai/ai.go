@@ -29,7 +29,6 @@ type Analysis struct {
 	Suggests   []string `json:"suggests"`      // 建议列表
 	Raw        string   `json:"raw,omitempty"` // 原始回复（调试用）
 	AnalyzedAt int64    `json:"analyzed_at"`
-	FromCache  bool     `json:"from_cache,omitempty"`
 }
 
 type Issue struct {
