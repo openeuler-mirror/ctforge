@@ -1545,6 +1545,14 @@ func (s *Server) handleSetRemark(w http.ResponseWriter, r *http.Request, id stri
 		fail(w, http.StatusBadRequest, 40001, "invalid body: expect {remark}")
 		return
 	}
+	// 备注会持久化进 agents.json，并随每次主机列表/统计/拓扑轮询广播给
+	// 所有查看者——一条近 8MB（body cap 上限）的备注被一次写入后会持续
+	// 放大每一次响应。前端是 window.prompt 无长度约束，API 调用方可直接
+	// 越界：在 HTTP 边界设限（512 字节，与 ctforge 子命令 cap 同口径）。
+	if len(req.Remark) > 512 {
+		fail(w, http.StatusBadRequest, 40004, "remark too long (max 512 bytes)")
+		return
+	}
 	if !s.st.SetAgentRemark(id, req.Remark) {
 		fail(w, http.StatusNotFound, 40401, "agent not found")
 		return
