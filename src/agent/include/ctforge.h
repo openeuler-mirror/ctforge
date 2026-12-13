@@ -469,7 +469,7 @@ void workpool_cleanup(void);
 
 /* Signature (conditional) */
 unsigned char *load_file(const char *filename, size_t *len);
-int do_verify_ebpf_section_sign(const char *key_path, char *input_file);
+int do_verify_ebpf_section_sign(const char *key_path, const char *input_file);
 int do_verify_ebpf_section_sign_from_mem(const char *key_path, const void *buf,
 					 size_t buf_size);
 int do_verify_tail_sign(const char *key_path, char *input_file);

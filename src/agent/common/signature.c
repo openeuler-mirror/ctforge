@@ -782,7 +782,7 @@ int create_section(const char *input_filename, const char *section_name,
 	return 0;
 }
 
-int do_verify_ebpf_section_sign(const char *key_path, char *input_file)
+int do_verify_ebpf_section_sign(const char *key_path, const char *input_file)
 {
 	size_t len = 0;
 	unsigned char *buf;
