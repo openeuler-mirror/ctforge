@@ -1,6 +1,6 @@
 #include "ctforge.h"
 
-unsigned char *load_file(char *filename, size_t *len)
+unsigned char *load_file(const char *filename, size_t *len)
 {
 	struct stat f_stat;
 	unsigned char *data = NULL;
@@ -411,7 +411,7 @@ enum payload_kind payload_kind_from_type(unsigned char type)
  * tail header; callers must treat the value as a hint until the
  * signature verification has bound it.
  */
-int payload_type_from_file(char *input_file, unsigned char *type_out)
+int payload_type_from_file(const char *input_file, unsigned char *type_out)
 {
 	FILE *file;
 	char buffer[8];
@@ -617,10 +617,10 @@ struct ctforge_elf_sec *get_section_content(const char *input_filename,
 
 	while ((scn = elf_nextscn(elf, scn)) != NULL) {
 		gelf_getshdr(scn, &shdr);
-		char *name = elf_strptr(elf, shstrndx, shdr.sh_name);
+		const char *name = elf_strptr(elf, shstrndx, shdr.sh_name);
 
 		if (name && strcmp(name, section_name) == 0) {
-			Elf_Data *data = elf_getdata(scn, NULL);
+			const Elf_Data *data = elf_getdata(scn, NULL);
 
 			if (data && data->d_size > 0) {
 				section_content->data = malloc(data->d_size);
@@ -654,7 +654,7 @@ int section_exists(const char *input_filename, const char *section_name)
 
 	while ((scn = elf_nextscn(elf, scn)) != NULL) {
 		gelf_getshdr(scn, &shdr);
-		char *name = elf_strptr(elf, shstrndx, shdr.sh_name);
+		const char *name = elf_strptr(elf, shstrndx, shdr.sh_name);
 
 		if (name && strcmp(name, section_name) == 0) {
 			exists = 1;
@@ -714,7 +714,8 @@ int create_section(const char *input_filename, const char *section_name,
 		close_elf(elf, fd);
 		return -1;
 	}
-	GElf_Shdr shdr, *shdrp;
+	GElf_Shdr shdr;
+	const GElf_Shdr *shdrp;
 
 	shdrp = gelf_getshdr(scn, &shdr);
 	if (!shdrp) {
@@ -781,7 +782,7 @@ int create_section(const char *input_filename, const char *section_name,
 	return 0;
 }
 
-int do_verify_ebpf_section_sign(char *key_path, char *input_file)
+int do_verify_ebpf_section_sign(const char *key_path, char *input_file)
 {
 	size_t len = 0;
 	unsigned char *buf;
@@ -807,7 +808,7 @@ int do_verify_ebpf_section_sign(char *key_path, char *input_file)
  * anchor for K payloads, the CTFORGE anchor otherwise). The signed
  * message is content || type, matching do_sign_tail().
  */
-int do_verify_tail_sign(char *key_path, char *input_file)
+int do_verify_tail_sign(const char *key_path, char *input_file)
 {
 	if (!is_tail_signed(input_file)) {
 		pr_err("File %s does not have tail signed!", input_file);
@@ -1131,7 +1132,7 @@ int do_verify_ebpf_section_sign_from_mem(const char *key_path, const void *buf,
 			if (gelf_getshdr(tmp_scn, &sign_shdr) != &sign_shdr)
 				continue;
 
-			char *tmp_name =
+			const char *tmp_name =
 				elf_strptr(elf, shstrndx, sign_shdr.sh_name);
 
 			if (tmp_name && strcmp(tmp_name, sign_sec_name) == 0) {
@@ -1149,7 +1150,7 @@ int do_verify_ebpf_section_sign_from_mem(const char *key_path, const void *buf,
 		}
 
 		// Retrieve raw data of the original section
-		Elf_Data *data = elf_getdata(scn, NULL);
+		const Elf_Data *data = elf_getdata(scn, NULL);
 
 		if (!data || !data->d_buf || data->d_size == 0) {
 			pr_err("Failed to get data for section '%s'", name);
@@ -1158,7 +1159,7 @@ int do_verify_ebpf_section_sign_from_mem(const char *key_path, const void *buf,
 		}
 
 		// Retrieve raw data of the signature section
-		Elf_Data *sig_data = elf_getdata(sign_scn, NULL);
+		const Elf_Data *sig_data = elf_getdata(sign_scn, NULL);
 
 		if (!sig_data || !sig_data->d_buf || sig_data->d_size == 0) {
 			pr_err("Failed to get signature data for '%s'",
