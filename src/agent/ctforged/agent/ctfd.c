@@ -47,7 +47,10 @@ static int ctfd_probe_running(void)
         char *p = strstr(line, "\"listen\"");
         if (!p)
             continue;
-        char *q1 = strchr(strchr(p, ':') ? strchr(p, ':') : p, '"');
+        /* "listen" 后找取值：冒号单查一次（二次调用分析器视为可独立返回 NULL，
+         * 外层 strchr 就可能收到 NULL 第一参） */
+        char *sep = strchr(p, ':');
+        char *q1 = strchr(sep ? sep : p, '"');
         if (!q1)
             continue;
         char *q2 = strchr(q1 + 1, '"');

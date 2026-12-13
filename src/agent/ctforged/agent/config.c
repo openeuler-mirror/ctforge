@@ -338,6 +338,7 @@ int ctc_config_load(ctc_config *cfg, const char *path) {
  *   （cfg 加载时已含旧段值，不丢数据），daemon 字段与 machineid 原样保留
  * - 旧版 key=value（agent.conf 等已存在的 kv 文件）：整段重写 */
 int ctc_config_save(const ctc_config *cfg, const char *path) {
+    if (!path) return -1; /* read_json 容忍 NULL，但下方 access(path) 不容忍：入口拒绝 */
     json_object *root = ctc_config_read_json(path);
     int file_exists = access(path, F_OK) == 0;
 
