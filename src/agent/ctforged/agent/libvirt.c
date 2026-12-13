@@ -101,7 +101,7 @@ static char *virsh_run(const char *cmd, int *rc)
 			wrapped[wn++] = *q;
 		}
 	}
-	wn += (size_t)snprintf(wrapped + wn, wcap - wn, "' 2>&1");
+	snprintf(wrapped + wn, wcap - wn, "' 2>&1");
 
 	FILE *f = popen(wrapped, "r");
 	if (!f)
