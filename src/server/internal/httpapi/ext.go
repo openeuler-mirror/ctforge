@@ -304,16 +304,12 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	events := s.hist.List(agentID, limit)
-	if set := s.visibleAgentSet(sess); set != nil {
-		filtered := make([]*history.Event, 0, len(events))
-		for _, e := range events {
-			if set[e.AgentID] {
-				filtered = append(filtered, e)
-			}
-		}
-		events = filtered
-	}
+	// 可见性过滤必须发生在 fetch 内（ListVisible）：List 尾向取「最新
+	// limit 条」不看可见性，fetch 后再过滤时窗口内不可见主机刷满配额
+	// 会把可见主机的事件整批挤出 fetch 结果——受限用户的历史列表里
+	// 可见主机凭空消失。与 StatsVisible、值班摘要事件段同一纪律：
+	// 配额只花在可见主机。admin（可见集 nil）行为与 List 完全一致。
+	events := s.hist.ListVisible(agentID, s.visibleAgentSet(sess), limit)
 	ok(w, events)
 }
 
