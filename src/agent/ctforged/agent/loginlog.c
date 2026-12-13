@@ -339,7 +339,7 @@ char *ctc_reboot_log_json(void) {
     llbInit(&o);
     llbPut(&o, "{\"boots\":[");
     for (int i = nb - 1; i >= 0; i--) {   /* 最近在前 */
-        llBoot *bt = &boots[i];
+        const llBoot *bt = &boots[i];
         char bs[32], ss[32], ds[32], *ek = llEsc(bt->kernel);
         snprintf(bs, sizeof(bs), "%lld", (long long)bt->boot);
         snprintf(ss, sizeof(ss), "%lld", (long long)bt->shutdown);
@@ -406,7 +406,7 @@ static time_t llParseTs(const char *s, int iso) {
     }
     if (!strptime(s, "%b %d %H:%M:%S", &tm) && !strptime(s, "%b  %d %H:%M:%S", &tm)) return 0;
     time_t now = time(NULL);
-    struct tm *lt = localtime(&now);
+    const struct tm *lt = localtime(&now);
     tm.tm_year = lt->tm_year;
     time_t t = mktime(&tm);
     if (t > now + 86400) {  /* 12 月底写次年日志的跨年修正 */
@@ -481,24 +481,24 @@ static int llAuthParse(char *body, time_t t, llAuth *e) {
         char *rest = body + 5;
         while (*rest == ' ') rest++;
         llAuthUser(e, rest);
-        char *cmd = strstr(rest, "COMMAND=");
+        const char *cmd = strstr(rest, "COMMAND=");
         if (cmd) snprintf(e->detail, sizeof(e->detail), "%s", cmd + 8);
         else snprintf(e->detail, sizeof(e->detail), "%s", rest);
         return 1;
     }
     if (strncmp(body, "su:", 3) == 0 || strncmp(body, "su[", 3) == 0) {
         snprintf(e->kind, sizeof(e->kind), "%s", "su");
-        char *rest = strstr(body, ": ");
+        const char *rest = strstr(body, ": ");
         snprintf(e->detail, sizeof(e->detail), "%s", rest ? rest + 2 : body);
         /* su: (to root) user on pts/0；pam 行形如 "session opened for user X(uid=..)" */
-        char *to = strstr(body, "(to ");
-        char *by = strstr(body, ") ");
+        const char *to = strstr(body, "(to ");
+        const char *by = strstr(body, ") ");
         if (to && by && by > to) {
             size_t n = (size_t)(by - to - 4);
             if (n < sizeof(e->user)) { memcpy(e->user, to + 4, n); e->user[n] = 0; }
         }
         if (!e->user[0]) {
-            char *fu = strstr(body, "for user ");
+            const char *fu = strstr(body, "for user ");
             if (fu) llAuthUser(e, fu + 9);
         }
         return 1;
@@ -509,9 +509,9 @@ static int llAuthParse(char *body, time_t t, llAuth *e) {
         rest += 2;
         if (strncmp(rest, "Accepted ", 9) == 0) {
             snprintf(e->kind, sizeof(e->kind), "%s", "ssh_ok");
-            char *forp = strstr(rest, " for ");
+            const char *forp = strstr(rest, " for ");
             if (forp) llAuthUser(e, forp + 5);
-            char *from = strstr(rest, " from ");
+            const char *from = strstr(rest, " from ");
             if (from) llAuthHost(e, from + 6);
             snprintf(e->detail, sizeof(e->detail), "%s", rest);
             return 1;
@@ -522,7 +522,7 @@ static int llAuthParse(char *body, time_t t, llAuth *e) {
             char *u = forp ? forp + 5 : NULL;
             if (u && strncmp(u, "invalid user ", 13) == 0) u += 13;
             llAuthUser(e, u);
-            char *from = strstr(rest, " from ");
+            const char *from = strstr(rest, " from ");
             if (from) llAuthHost(e, from + 6);
             snprintf(e->detail, sizeof(e->detail), "%s", rest);
             return 1;
@@ -530,7 +530,7 @@ static int llAuthParse(char *body, time_t t, llAuth *e) {
         if (strncmp(rest, "Invalid user ", 13) == 0) {
             snprintf(e->kind, sizeof(e->kind), "%s", "ssh_invalid");
             llAuthUser(e, rest + 13);
-            char *from = strstr(rest, " from ");
+            const char *from = strstr(rest, " from ");
             if (from) llAuthHost(e, from + 6);
             snprintf(e->detail, sizeof(e->detail), "%s", rest);
             return 1;
@@ -598,7 +598,7 @@ char *ctc_auth_log_json(void) {
     llbInit(&o);
     llbPut(&o, "{\"entries\":[");
     for (int i = ne - 1; i >= 0; i--) {
-        llAuth *e = &ev[i];
+        const llAuth *e = &ev[i];
         char ts[32], line[1024];
         char *ek = llEsc(e->kind), *eu = llEsc(e->user), *eh = llEsc(e->host), *ed = llEsc(e->detail);
         snprintf(ts, sizeof(ts), "%lld", (long long)e->time);
@@ -646,7 +646,8 @@ static int llKmsgFromDev(llKmsg *ev, int cap) {
         /* 手工拆 "level,seq,ts,flags"：flags 到 ';' 为止，避免 %s 吞掉消息。
          * 用户态进程经 /dev/kmsg 写入的记录级别字段带 facility 位（如 30=daemon<<3|6），
          * 掩码取低 3 位即 syslog 级别 */
-        char *p = buf, *end = NULL;
+        const char *p = buf;
+        char *end = NULL;
         long lv = strtol(p, &end, 10);
         if (end == p || *end != ',') continue;
         lv &= 7;
@@ -658,7 +659,7 @@ static int llKmsgFromDev(llKmsg *ev, int cap) {
         if (end == p) continue;
         p = end;
         if (*p != ',') continue;
-        char *semi = strchr(p + 1, ';');
+        const char *semi = strchr(p + 1, ';');
         if (!semi) continue;
 
         if (ne >= cap) {  /* 只留最新：滚动丢最旧 */
@@ -719,7 +720,7 @@ char *ctc_kernel_log_json(void) {
     llbInit(&o);
     llbPut(&o, "{\"entries\":[");
     for (int i = ne - 1; i >= 0; i--) {   /* 最新在前 */
-        llKmsg *e = &ev[i];
+        const llKmsg *e = &ev[i];
         char ts[32], line[1024];
         char *em = llEsc(e->msg);
         snprintf(ts, sizeof(ts), "%lld", (long long)e->time);
@@ -749,7 +750,7 @@ typedef struct {
 static int llCronParse(char *body, time_t t, llCron *e) {
     char *mark = strstr(body, ") CMD (");
     if (!mark) return 0;
-    char *open = NULL;
+    const char *open = NULL;
     for (char *q = mark; q > body; q--) {
         if (*q == '(') { open = q; break; }
     }
@@ -761,7 +762,7 @@ static int llCronParse(char *body, time_t t, llCron *e) {
     memcpy(e->user, open + 1, un);
     e->user[un] = 0;
 
-    char *cmd = mark + 7;
+    const char *cmd = mark + 7;
     size_t cl = strlen(cmd);
     while (cl > 0 && (cmd[cl - 1] == '\n' || cmd[cl - 1] == ' ')) cl--;
     if (cl > 0 && cmd[cl - 1] == ')') cl--;   /* 去尾部配对括号 */
@@ -820,7 +821,7 @@ char *ctc_cron_log_json(void) {
     llbInit(&o);
     llbPut(&o, "{\"entries\":[");
     for (int i = ne - 1; i >= 0; i--) {
-        llCron *e = &ev[i];
+        const llCron *e = &ev[i];
         char ts[32], line[1024];
         char *eu = llEsc(e->user), *ec = llEsc(e->command);
         snprintf(ts, sizeof(ts), "%lld", (long long)e->time);
@@ -867,7 +868,7 @@ static int llPkgParseDpkg(char *line, llPkg *e) {
     char tok[160] = {0};
     int slot = 0;
     char *save = NULL;
-    for (char *t = strtok_r(p, " \t", &save); t && slot < 3; t = strtok_r(NULL, " \t", &save)) {
+    for (const char *t = strtok_r(p, " \t", &save); t && slot < 3; t = strtok_r(NULL, " \t", &save)) {
         if (!strcmp(t, "<none>")) { slot++; continue; }
         if (slot == 0) snprintf(e->package, sizeof(e->package), "%s", t);
         else if (slot == 1) snprintf(e->old_version, sizeof(e->old_version), "%s", t);
@@ -928,7 +929,7 @@ static int llPkgParseDnf(char *line, llPkg *e) {
             memset(e, 0, sizeof(*e));
             e->time = mktime(&tm);
             snprintf(e->action, sizeof(e->action), "%s", verbs[i].action);
-            char *pkg = msg + vl;
+            const char *pkg = msg + vl;
             size_t pl = strlen(pkg);
             while (pl > 0 && (pkg[pl - 1] == '\n' || pkg[pl - 1] == ' ')) pl--;
             if (!pl) return 0;
@@ -977,7 +978,7 @@ char *ctc_pkg_log_json(void) {
     llbInit(&o);
     llbPut(&o, "{\"entries\":[");
     for (int i = ne - 1; i >= 0; i--) {
-        llPkg *e = &ev[i];
+        const llPkg *e = &ev[i];
         char ts[32], line[1024];
         char *ea = llEsc(e->action), *ep = llEsc(e->package);
         char *ev2 = llEsc(e->version), *eo = llEsc(e->old_version);
