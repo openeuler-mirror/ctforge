@@ -40,17 +40,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { MessagePlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
 
 import { listAlerts, resolveAlert, type AlertItem } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 const alerts = ref<AlertItem[]>([]);
 const loading = ref(false);
 const includeResolved = ref(false);
-let timer: number | undefined;
 
 const unresolvedCount = computed(() => alerts.value.filter((a) => !a.resolved).length);
 
@@ -129,11 +129,9 @@ async function onResolve(row: AlertItem) {
   }
 }
 
-onMounted(() => {
-  fetchAlerts();
-  timer = window.setInterval(fetchAlerts, 15000);
-});
-onUnmounted(() => window.clearInterval(timer));
+/** 数据轮询：共享 hook —— 挂载即拉取、上一轮未结束自动跳过、
+ * 后台标签页暂停（切回时数据过期立即补拉）、单次失败不断流 */
+useAutoRefresh(fetchAlerts, 15);
 </script>
 
 <style scoped>
