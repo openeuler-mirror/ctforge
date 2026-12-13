@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -187,6 +188,38 @@ type BaselineRefreshResult struct {
 	Fail     int    `json:"fail"`
 }
 
+type auditStatusLocked int
+
+const (
+	auditAllowed auditStatusLocked = iota // 有授权（含未配置授权的角色兜底）
+	auditNoGrant                          // 有授权配置但用户对任何主机都无此授权
+	auditRevoked                          // 曾被拒（授权被回收；旧审计行为证）
+)
+
+// baselineRefreshStatus 用户能否参与本轮全量复检。拒绝过的用户（历史
+// perm_denied 审计行，target=agent.security[:id]）与当前无此授权的用户都
+// 不发起扫描——此前他们发起的复检静默扫 0 台却回 ok=true，像全部通过；
+// 被回收授权的老用户更会误以为主机都在线且安全。auditAllowed 仍可能扫
+// 0 台（授权 scope 内无可见在线主机），由 "skipped" 字段如实呈现。
+// Check(perm, "") 不带主机＝任意有效授权含该权限即真（scope 细分交给
+// 后续逐主机过滤），零主机仓库同样判 allowed。
+func (s *Server) baselineRefreshStatus(username string) auditStatusLocked {
+	if s.perms == nil || !s.perms.HasAnyGrant(username) {
+		return auditAllowed
+	}
+	if s.perms.Check(username, "agent.security", "") {
+		return auditAllowed
+	}
+	// 无任何当前授权：查旧审计行区分"从未授权"与"授权被回收"
+	for _, e := range s.auth.Audit(0) {
+		if !e.OK && e.Action == "perm_denied" && e.User == username &&
+			(e.Target == "agent.security" || strings.HasPrefix(e.Target, "agent.security:")) {
+			return auditRevoked
+		}
+	}
+	return auditNoGrant
+}
+
 // handleBaselineRefresh POST /api/security/baseline/refresh —— 对可见在线主机
 // 并发跑一次 security_audit 刷新缓存（有界并发，单机 30s 超时）。
 // 需要对应主机的 agent.security 权限（与单主机安全审计一致）。
@@ -198,6 +231,17 @@ func (s *Server) handleBaselineRefresh(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	if sess == nil {
 		fail(w, http.StatusUnauthorized, 40100, "unauthorized")
+		return
+	}
+	// 无授权/被回收的用户不发起扫描：扫 0 台回 ok=true 是假绿
+	switch s.baselineRefreshStatus(sess.Username) {
+	case auditNoGrant:
+		s.auth.AddAudit(sess.Username, "perm_denied", "agent.security", clientIP(r), false, "baseline refresh: no grant")
+		fail(w, http.StatusForbidden, 40300, "无 agent.security 授权，无法复检")
+		return
+	case auditRevoked:
+		s.auth.AddAudit(sess.Username, "perm_denied", "agent.security", clientIP(r), false, "baseline refresh: grant revoked")
+		fail(w, http.StatusForbidden, 40300, "agent.security 授权已被回收，无法复检")
 		return
 	}
 	visible := s.visibleAgentSet(sess) // nil = 全部
@@ -261,11 +305,13 @@ func (s *Server) handleBaselineRefresh(w http.ResponseWriter, r *http.Request) {
 			succeeded++
 		}
 	}
+	// skipped：有授权但本轮无可见在线主机（扫 0 台不是"全部通过"）
 	s.auth.AddAudit(sess.Username, "security_rescan", "", clientIP(r), true, "")
 	ok(w, map[string]any{
 		"results": results,
 		"total":   len(results),
 		"ok":      succeeded,
 		"failed":  len(results) - succeeded,
+		"skipped": len(jobs) == 0,
 	})
 }

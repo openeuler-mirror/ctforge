@@ -2,9 +2,16 @@ package httpapi
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
+	"ctforge/server/internal/agentconn"
+	"ctforge/server/internal/auth"
+	"ctforge/server/internal/perms"
 	"ctforge/server/internal/proto"
+	"ctforge/server/internal/rules"
 	"ctforge/server/internal/store"
 )
 
@@ -114,5 +121,108 @@ func TestBuildPostureBadJSON(t *testing.T) {
 	p := buildPosture(agents)
 	if p.Summary.HostsAudited != 0 || p.Summary.HostsTotal != 1 {
 		t.Fatalf("坏 JSON 应按未巡检: %+v", p.Summary)
+	}
+}
+
+// TestBaselineRefreshRejectsGrantless 全量复检对无 agent.security 授权的
+// 用户不得静默扫 0 台回 ok=true（假绿）。HEAD 上：有授权配置（HasAnyGrant）
+// 但不含 agent.security 的用户逐主机 hasPerm 全拒 → jobs=0 → 仍回
+// 200 {ok:true,total:0}——用户以为"全部通过"；被回收授权的老用户更会
+// 误以为所有主机都在线且安全。修复树：无授权→40300"无授权"；授权被回收
+// （历史 perm_denied 审计行为证）→40300"已被回收"；有授权但本轮无可见
+// 在线主机→200 + skipped=true（扫 0 台如实呈现，不再伪装成功）。
+func TestBaselineRefreshRejectsGrantless(t *testing.T) {
+	dir := t.TempDir()
+	authMgr, err := auth.NewManager(filepath.Join(dir, "auth.json"))
+	if err != nil {
+		t.Fatalf("auth: %v", err)
+	}
+	permsMgr, err := perms.NewManager(filepath.Join(dir, "perms.json"))
+	if err != nil {
+		t.Fatalf("perms: %v", err)
+	}
+	rm, err := rules.NewManager(filepath.Join(dir, "rules.json"))
+	if err != nil {
+		t.Fatalf("rules: %v", err)
+	}
+	st := store.New(dir)
+	s := New(Deps{
+		Store:   st,
+		Agent:   agentconn.NewServer(st, "test-token"),
+		Auth:    authMgr,
+		Perms:   permsMgr,
+		Rules:   rm,
+		DataDir: dir,
+	})
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+
+	if err := authMgr.CreateAccount("rootadmin", "pw-test", auth.RoleAdmin, "", "test"); err != nil {
+		t.Fatalf("CreateAccount rootadmin: %v", err)
+	}
+	// freshop/revokedop：operator——授权配置存在（HasAnyGrant=true，
+	// hasPerm 走严格判定），但只有 agent.view——不含 agent.security
+	if err := authMgr.CreateAccount("freshop", "pw-test", auth.RoleOperator, "", "test"); err != nil {
+		t.Fatalf("CreateAccount freshop: %v", err)
+	}
+	if err := authMgr.CreateAccount("revokedop", "pw-test", auth.RoleOperator, "", "test"); err != nil {
+		t.Fatalf("CreateAccount revokedop: %v", err)
+	}
+	if err := permsMgr.UpsertGrant(&perms.Grant{Username: "freshop", Permissions: []string{perms.PermAgentView}}); err != nil {
+		t.Fatalf("UpsertGrant freshop: %v", err)
+	}
+	if err := permsMgr.UpsertGrant(&perms.Grant{Username: "revokedop", Permissions: []string{perms.PermAgentView}}); err != nil {
+		t.Fatalf("UpsertGrant revokedop: %v", err)
+	}
+	// revokedop 的历史：曾持有 agent.security 并被拒过（单主机安全审计
+	// 端点 requirePerm 留下的 perm_denied 审计行）——授权随后被回收
+	authMgr.AddAudit("revokedop", "perm_denied", "agent.security:agent-1", "127.0.0.1", false, "")
+
+	post := func(user string) (code int, body struct {
+		Code int `json:"code"`
+		Data struct {
+			Total   int  `json:"total"`
+			OK      int  `json:"ok"`
+			Skipped bool `json:"skipped"`
+		} `json:"data"`
+	}) {
+		sess, err := authMgr.Login(user, "pw-test", "127.0.0.1", "test")
+		if err != nil {
+			t.Fatalf("Login %s: %v", user, err)
+		}
+		req, err := http.NewRequest(http.MethodPost, ts.URL+"/api/security/baseline/refresh", nil)
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+sess.Token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		defer resp.Body.Close()
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		return resp.StatusCode, body
+	}
+
+	// freshop：无 agent.security 授权——HEAD 静默扫 0 台回 ok=true（假绿），
+	// 修复树 403 明确拒绝
+	if sc, b := post("freshop"); sc != http.StatusForbidden || b.Code != 40300 {
+		t.Fatalf("无 agent.security 授权的复检应 403（40300），实际 status=%d code=%d——HEAD 上该请求静默扫 0 台回 ok=true，像全部通过", sc, b.Code) // RED on HEAD
+	}
+	// revokedop：授权被回收（历史拒绝行为证）——同样 403，且不误伤
+	if sc, b := post("revokedop"); sc != http.StatusForbidden || b.Code != 40300 {
+		t.Fatalf("agent.security 授权被回收用户的复检应 403（40300），实际 status=%d code=%d——HEAD 上该请求静默扫 0 台回 ok=true，老用户误以为主机都在线且安全", sc, b.Code) // RED on HEAD
+	}
+	// 非回归：admin（无授权配置，角色兜底）不被新门拦截
+	sc, b := post("rootadmin")
+	if sc != http.StatusOK || b.Code != 0 {
+		t.Fatalf("admin 复检应照常 200，实际 status=%d code=%d", sc, b.Code) // both trees
+	}
+	// 修复树的诚实呈现：admin 本轮无在线主机 → 扫 0 台带 skipped=true，
+	// 不再与"全部通过"混淆（HEAD 无此字段；payload 在信封 data 内）
+	if !b.Data.Skipped || b.Data.Total != 0 {
+		t.Fatalf("无在线主机的复检应 skipped=true total=0，实际 skipped=%v total=%d", b.Data.Skipped, b.Data.Total) // RED on HEAD（字段缺失）
 	}
 }
