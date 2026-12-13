@@ -147,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next';
 import type { PrimaryTableCol } from 'tdesign-vue-next';
 import dayjs from 'dayjs';
@@ -167,6 +167,7 @@ import {
   type UninstallReq,
 } from '@/api/agent';
 import { http } from '@/api/agent';
+import { useAutoRefresh } from '@/hooks';
 
 const pendings = ref<PendingAgent[]>([]);
 const approved = ref<Agent[]>([]);
@@ -179,18 +180,8 @@ const savingDeploy = ref(false);
 const deployForm = reactive({ serverHost: '' });
 const autoApprove = ref(true);
 const savingSettings = ref(false);
-let timer: number | undefined;
 
 // ---------- 批准策略（默认批准开关） ----------
-async function fetchSettings() {
-  try {
-    const res = await getSettings();
-    autoApprove.value = !!res.auto_approve;
-  } catch {
-    /* 静默失败，不影响主要功能 */
-  }
-}
-
 async function onAutoApproveChange(v: unknown) {
   savingSettings.value = true;
   try {
@@ -280,7 +271,7 @@ function formatTime(t?: string | number) {
 }
 
 async function fetchAll() {
-  if (loading.value) return; // 单飞：timer 侧调用防重入（操作触发的刷新见 fetchLatest）
+  if (loading.value) return; // 单飞：轮询侧调用防重入（操作触发的刷新见 fetchLatest）
   await doFetch();
 }
 
@@ -428,12 +419,11 @@ async function copyCmd() {
   }
 }
 
-onMounted(() => {
-  fetchAll();
-  fetchDeploy();
-  timer = window.setInterval(fetchAll, 15000);
-});
-onUnmounted(() => window.clearInterval(timer));
+// 部署配置一次性拉取（保存/重置后局部刷新，不随轮询）
+fetchDeploy();
+/** 数据轮询：共享 hook —— 挂载即拉取、上一轮未结束自动跳过、
+ * 后台标签页暂停（切回时数据过期立即补拉）、单次失败不断流 */
+useAutoRefresh(fetchAll, 15);
 </script>
 
 <style scoped>
