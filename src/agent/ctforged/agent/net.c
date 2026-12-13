@@ -61,10 +61,20 @@ static char *json_escape(const char *s) {
         }
         if (rep) {
             size_t rl = strlen(rep);
-            if (n + rl + 1 > cap) { cap *= 2; out = realloc(out, cap); }
+            if (n + rl + 1 > cap) {
+                cap *= 2;
+                char *np = realloc(out, cap);
+                if (!np) { free(out); return NULL; } /* 与初始分配失败同一回退语义 */
+                out = np;
+            }
             memcpy(out + n, rep, rl); n += rl;
         } else {
-            if (n + 2 > cap) { cap *= 2; out = realloc(out, cap); }
+            if (n + 2 > cap) {
+                cap *= 2;
+                char *np = realloc(out, cap);
+                if (!np) { free(out); return NULL; } /* 同上：先释放原块再回退 */
+                out = np;
+            }
             out[n++] = *p;
         }
     }
