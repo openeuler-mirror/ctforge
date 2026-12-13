@@ -470,7 +470,7 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
             if (r && r[0] == '{') {
                 /* r 形如 {"ok":true,"exit_code":0,...}，去掉首尾花括号后拼接 */
                 size_t rl = strlen(r);
-                if (rl >= 2 && r[0] == '{' && r[rl-1] == '}') {
+                if (rl >= 2 && r[rl-1] == '}') {
                     r[rl-1] = 0;
                     snprintf(payload, sizeof(payload),
                         "{\"task_id\":\"%s\",\"executed_at\":%lld,%s}",
