@@ -57,15 +57,15 @@ static void collectCPU(char *model, size_t msz, int *cores, int *threads, double
                          size_t n = strlen(model);
                          while (n && (model[n-1]=='\n'||model[n-1]=='\r')) model[--n]=0; }
             } else if (!strncmp(line, "cpu cores", 9)) {
-                char *c = strchr(line, ':'); if (c) cpu_cores_field = atoi(c+1);
+                const char *c = strchr(line, ':'); if (c) cpu_cores_field = atoi(c+1);
             } else if (!strncmp(line, "siblings", 8)) {
-                char *c = strchr(line, ':'); if (c) siblings = atoi(c+1);
+                const char *c = strchr(line, ':'); if (c) siblings = atoi(c+1);
             } else if (!strncmp(line, "physical id", 11)) {
-                char *c = strchr(line, ':'); if (c) last_phys = atoi(c+1);
+                const char *c = strchr(line, ':'); if (c) last_phys = atoi(c+1);
             } else if (!strncmp(line, "core id", 7)) {
-                char *c = strchr(line, ':'); if (c) last_core = atoi(c+1);
+                const char *c = strchr(line, ':'); if (c) last_core = atoi(c+1);
             } else if (!strncmp(line, "cpu MHz", 7)) {
-                char *c = strchr(line, ':'); if (c && *mhz == 0) *mhz = atof(c+1);
+                const char *c = strchr(line, ':'); if (c && *mhz == 0) *mhz = atof(c+1);
             } else if (line[0] == '\n') {
                 /* 一个处理器块结束 */
                 if (last_phys >= 0 && last_core >= 0 && npairs < 512) {
@@ -136,7 +136,7 @@ static void collectDisks(char *out, size_t outsz) {
             bytes = strtoull(tok, NULL, 10);
             /* 剩余部分是 model + rota（最后一段是 rota） */
             char rest[256] = {0};
-            char *p = tok + strlen(tok) + 1;
+            const char *p = tok + strlen(tok) + 1;
             snprintf(rest, sizeof(rest), "%s", p);
             size_t rl = strlen(rest);
             while (rl && (rest[rl-1]=='\n'||rest[rl-1]==' ')) rest[--rl]=0;
@@ -220,7 +220,7 @@ static void collectNetCards(char *out, size_t outsz) {
     n += snprintf(out + n, outsz - n, "[");
     DIR *d = opendir("/sys/class/net");
     if (!d) { snprintf(out + n, outsz - n, "]"); return; }
-    struct dirent *e;
+    const struct dirent *e;
     int first = 1;
     while ((e = readdir(d)) != NULL) {
         if (e->d_name[0] == '.') continue;
@@ -246,7 +246,7 @@ static void collectNetCards(char *out, size_t outsz) {
         ssize_t ln = readlink(path, link, sizeof(link) - 1);
         if (ln > 0) {
             link[ln] = 0;
-            char *slash = strrchr(link, '/');
+            const char *slash = strrchr(link, '/');
             snprintf(driver, sizeof(driver), "%s", slash ? slash + 1 : link);
         }
 
@@ -355,7 +355,7 @@ static int ids_load_once(IdsDB *db, const char *const *paths) {
                     if (!nvid || !noff) { free(buf); free(nvid ? nvid : vid); free(noff ? noff : voff); vid = NULL; voff = NULL; break; }
                     vid = nvid; voff = noff;
                 }
-                char hex[5] = { p[0], p[1], p[2], p[3], 0 };
+                const char hex[5] = { p[0], p[1], p[2], p[3], 0 };
                 vid[nv] = (int)strtol(hex, NULL, 16);
                 voff[nv] = off;
                 nv++;
@@ -404,7 +404,7 @@ static const char *ids_device_name(IdsDB *db, int vid, int did) {
         if (isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])
             && isxdigit((unsigned char)p[3]) && isxdigit((unsigned char)p[4])
             && p[5] == ' ' && p[6] == ' ') {
-            char hex[5] = { p[1], p[2], p[3], p[4], 0 };
+            const char hex[5] = { p[1], p[2], p[3], p[4], 0 };
             if ((int)strtol(hex, NULL, 16) == did)
                 return p + 7;
         }
@@ -451,7 +451,7 @@ static int pci_addr_cmp(const void *a, const void *b) {
 static int scan_pci(PCIDev *out, int max) {
     DIR *d = opendir("/sys/bus/pci/devices");
     if (!d) return 0;
-    struct dirent *e;
+    const struct dirent *e;
     int n = 0;
     while ((e = readdir(d)) != NULL && n < max) {
         if (e->d_name[0] == '.') continue;
@@ -486,7 +486,7 @@ static int scan_pci(PCIDev *out, int max) {
         ssize_t ln = readlink(path, link, sizeof(link) - 1);
         if (ln > 0) {
             link[ln] = 0;
-            char *slash = strrchr(link, '/');
+            const char *slash = strrchr(link, '/');
             snprintf(p->driver, sizeof(p->driver), "%s", slash ? slash + 1 : link);
         }
         n++;
@@ -519,8 +519,8 @@ static const char *ids_subsys_name(IdsDB *db, int vid, int did, int svid, int sd
                 && isxdigit((unsigned char)p[7]) && isxdigit((unsigned char)p[8])
                 && isxdigit((unsigned char)p[9]) && isxdigit((unsigned char)p[10])
                 && p[11] == ' ' && p[12] == ' ') {
-                char hv[5] = { p[2], p[3], p[4], p[5], 0 };
-                char hd[5] = { p[7], p[8], p[9], p[10], 0 };
+                const char hv[5] = { p[2], p[3], p[4], p[5], 0 };
+                const char hd[5] = { p[7], p[8], p[9], p[10], 0 };
                 if ((int)strtol(hv, NULL, 16) == svid && (int)strtol(hd, NULL, 16) == sdid)
                     return p + 13;
             }
@@ -531,7 +531,7 @@ static const char *ids_subsys_name(IdsDB *db, int vid, int did, int svid, int sd
         if (isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])
             && isxdigit((unsigned char)p[3]) && isxdigit((unsigned char)p[4])
             && p[5] == ' ' && p[6] == ' ') {
-            char hex[5] = { p[1], p[2], p[3], p[4], 0 };
+            const char hex[5] = { p[1], p[2], p[3], p[4], 0 };
             if ((int)strtol(hex, NULL, 16) == did) in_dev = 1;
         }
         p += strlen(p) + 1;
@@ -559,7 +559,7 @@ static void ids_load_classes(IdsDB *db) {
             if (isxdigit((unsigned char)p[2]) && isxdigit((unsigned char)p[3])
                 && p[4] == ' ' && p[5] == ' '
                 && g_n_pci_classes < (int)(sizeof(g_pci_classes) / sizeof(g_pci_classes[0]))) {
-                char hx[3] = { p[2], p[3], 0 };
+                const char hx[3] = { p[2], p[3], 0 };
                 cur_cls = (int)strtol(hx, NULL, 16);
                 g_pci_classes[g_n_pci_classes].cls = cur_cls;
                 g_pci_classes[g_n_pci_classes].sub = -1; /* 类级回退名 */
@@ -570,7 +570,7 @@ static void ids_load_classes(IdsDB *db) {
                    && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])
                    && p[3] == ' ' && p[4] == ' '
                    && g_n_pci_classes < (int)(sizeof(g_pci_classes) / sizeof(g_pci_classes[0]))) {
-            char sx[3] = { p[1], p[2], 0 };
+            const char sx[3] = { p[1], p[2], 0 };
             g_pci_classes[g_n_pci_classes].cls = cur_cls;
             g_pci_classes[g_n_pci_classes].sub = (int)strtol(sx, NULL, 16);
             g_pci_classes[g_n_pci_classes].name = p + 5;
@@ -607,8 +607,8 @@ static void resolve_pci_names(PCIDev *devs, int n) {
         if (d) snprintf(p->device, sizeof(p->device), "%s", d);
         /* class_id 形如 "020000"：前 2 位类、中 2 位子类 */
         if (strlen(p->class_id) >= 4) {
-            char hx[3] = { p->class_id[0], p->class_id[1], 0 };
-            char sx[3] = { p->class_id[2], p->class_id[3], 0 };
+            const char hx[3] = { p->class_id[0], p->class_id[1], 0 };
+            const char sx[3] = { p->class_id[2], p->class_id[3], 0 };
             const char *c = ids_class_name((int)strtol(hx, NULL, 16), (int)strtol(sx, NULL, 16));
             if (c) snprintf(p->cls, sizeof(p->cls), "%s", c);
         }
@@ -698,7 +698,7 @@ static int usb_dev_cmp(const void *a, const void *b) {
 static int scan_usb(USBDev *out, int max) {
     DIR *d = opendir("/sys/bus/usb/devices");
     if (!d) return 0;
-    struct dirent *e;
+    const struct dirent *e;
     int n = 0;
     while ((e = readdir(d)) != NULL && n < max) {
         if (e->d_name[0] == '.') continue;
@@ -1004,7 +1004,7 @@ char *ctc_temps_json(void) {
         snprintf(out + n, cap - n, "]");
         return out;
     }
-    struct dirent *de;
+    const struct dirent *de;
     while ((de = readdir(d)) && count < 12) {
         if (de->d_name[0] == '.') continue;
         char base[256];
@@ -1025,7 +1025,7 @@ char *ctc_temps_json(void) {
 
         DIR *td = opendir(base);
         if (!td) continue;
-        struct dirent *te;
+        const struct dirent *te;
         while ((te = readdir(td)) && count < 12) {
             int idx = 0;
             if (sscanf(te->d_name, "temp%d_input", &idx) != 1 || idx <= 0) continue;
