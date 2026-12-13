@@ -1301,6 +1301,12 @@ func (s *Store) SetAgentRemark(agentID, remark string) bool {
 		return false
 	}
 	a.Remark = remark
+	// 备注是用户维护数据（OnPersist 文档明列"资产/备注"），与 SetAsset
+	// 同样变更即异步落盘：离线主机设备注后没有指标/告警/资产写入会再
+	// 顺带触发保存，此前漏了触发——静默期一次重启备注即丢。
+	if s.OnPersist != nil {
+		go s.OnPersist()
+	}
 	return true
 }
 
