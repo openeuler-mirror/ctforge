@@ -103,9 +103,18 @@ static int parse_login_line(const char *msg, char *user, size_t usz,
     if (!p) return -1;
     p += 5;
     if (!strncmp(p, "invalid user ", 13)) p += 13;
-    if (sscanf(p, "%63[a-zA-Z0-9._-] from %45[0-9a-fA-F.:]", user, ip) == 2)
+    /* 宽度尊重调用方缓冲：scanf 转换符的宽度字段不能引用形参，
+     * 此前硬编码 63/45 把签名承诺的 usz/ipsz 架空——小于 64/46
+     * 的调用方缓冲会被原样越界写。运行时拼接转换符即可兑现承诺
+     * （生成串与原字面量逐字节一致），缓冲至少留 1 字节收 NUL。 */
+    if (usz < 2 || ipsz < 2) return -1;
+    char fmt[80];
+    snprintf(fmt, sizeof(fmt), "%%%zu[a-zA-Z0-9._-] from %%%zu[0-9a-fA-F.:]",
+             usz - 1, ipsz - 1);
+    if (sscanf(p, fmt, user, ip) == 2)
         return 0;
-    if (sscanf(p, "%63[a-zA-Z0-9._-]", user) == 1) {
+    snprintf(fmt, sizeof(fmt), "%%%zu[a-zA-Z0-9._-]", usz - 1);
+    if (sscanf(p, fmt, user) == 1) {
         ip[0] = 0; /* pam 折叠行可能无 from */
         return 0;
     }
