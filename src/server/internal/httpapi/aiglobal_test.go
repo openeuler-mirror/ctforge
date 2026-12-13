@@ -98,6 +98,55 @@ func TestCollectThreatDataKeepsNewestAlerts(t *testing.T) {
 	}
 }
 
+// TestCollectDutyDataEventsQuotaOnVisibleHosts 值班摘要事件段的配额必须
+// 只花在可见主机：旧实现先 List("",200) 再在循环内过滤可见性——List 的
+// fetch cap 先到先得（尾向取最新 200 条），窗口内不可见主机刷满 200 条
+// 时可见主机的事件整批被挤出 fetch 结果，受限用户的摘要里可见主机凭空
+// 消失。修复＝ListVisible 把过滤挪进锁内遍历，配额只花在可见主机。
+// 构造：可见主机 1 条事件最先记录（切片最旧位）＋不可见主机 250 条
+// 稍旧事件后记录——List 尾向取 200 条全是 no-see，can-see 落在 fetch
+// 结果之外。旧实现：事件段为空；修复树：恰 1 条 can-see。
+func TestCollectDutyDataEventsQuotaOnVisibleHosts(t *testing.T) {
+	s, _ := newAIGlobalTestServer(t)
+	// 收口后台落盘：Record 每条触发一次 saveAsync goroutine，测试返回后
+	// 在途写仍可能与 t.TempDir 的 RemoveAll 竞争（"directory not empty"
+	// 假 FAIL）。Flush 等在途全部收口再同步落一次（文档明示测试用它
+	// 等待）；Cleanup 后注册先于 TempDir 清理（LIFO）执行。
+	t.Cleanup(func() { _ = s.hist.Flush() })
+	now := time.Now().UnixMilli()
+
+	// 受限 operator：授权 scope 只含 can-see 一台（no-see 不可见）
+	s.st.Register(&store.Agent{AgentID: "can-see", Hostname: "can-see", IP: "10.0.0.1", Approval: "approved"})
+	s.st.Register(&store.Agent{AgentID: "no-see", Hostname: "no-see", IP: "10.0.0.2", Approval: "approved"})
+	if err := s.auth.CreateAccount("restricted", "pw-test", auth.RoleOperator, "", "test"); err != nil {
+		t.Fatalf("CreateAccount restricted: %v", err)
+	}
+	if err := s.perms.UpsertGrant(&perms.Grant{
+		Username:    "restricted",
+		Permissions: []string{perms.PermAgentView},
+		Scope:       perms.MachineScope{Agents: []string{"can-see"}},
+	}); err != nil {
+		t.Fatalf("UpsertGrant restricted: %v", err)
+	}
+	sess := &auth.Session{Username: "restricted", Role: auth.RoleOperator}
+
+	// 可见主机：1 条上线事件（最先记录＝切片最旧位）
+	s.hist.Record(&history.Event{AgentID: "can-see", Hostname: "can-see", Kind: "online", At: now})
+	// 不可见主机：250 条稍旧事件、全部后记录（List 尾向取最新 200 条
+	// ＝最旧位之外的全部 no-see，can-see 落在 fetch 结果之外）
+	for i := 0; i < 250; i++ {
+		s.hist.Record(&history.Event{AgentID: "no-see", Hostname: "no-see", Kind: "offline", At: now - int64(i+1)*60_000})
+	}
+
+	d := s.collectDutyData(sess, 24*time.Hour)
+	if len(d.Events) != 1 {
+		t.Fatalf("受限会话的事件段应恰含可见主机的 1 条事件，实际 %d 条——List fetch cap 被不可见主机刷满，可见主机事件被挤出 fetch 结果（配额先于作用域）", len(d.Events)) // RED on HEAD
+	}
+	if d.Events[0].Host != "can-see" || d.Events[0].Kind != "online" {
+		t.Fatalf("事件段应为可见主机 can-see 的上线事件，实际 %+v", d.Events[0]) // RED on HEAD
+	}
+}
+
 // TestCollectDutyDataAlertsNewestFirst 值班摘要的告警段此前完全无序：
 // AllAlerts 的 map 随机迭代序直进 prompt，同一份数据每次喂给模型的顺序
 // 都不同。必须与事件段（hist.List 最新在前）、任务段（Records 倒序）

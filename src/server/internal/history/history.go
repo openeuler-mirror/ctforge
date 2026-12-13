@@ -169,6 +169,37 @@ func (m *Manager) List(agentID string, limit int) []*Event {
 	return out
 }
 
+// ListVisible 同 List，但只返回 allowed 集合内主机的最新 limit 条
+// （allowed=nil 表示全部——admin / 授权 scope.all 时不需要）。
+// 聚合型查询（agentID 为空跨全量主机）必须传会话可见集合：
+// List 的 fetch cap 先到先得，若可见性过滤放在调用方，不可见主机
+// 刷满 fetch 配额后可见主机的新事件整批被挤出 fetch 结果——受限
+// 用户看到的"最新事件"里可见主机凭空消失。与 StatsVisible 同一纪律：
+// 过滤在锁内遍历中进行，配额只花在可见主机。
+func (m *Manager) ListVisible(agentID string, allowed map[string]bool, limit int) []*Event {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	out := make([]*Event, 0, limit)
+	for i := len(m.events) - 1; i >= 0 && len(out) < limit; i-- {
+		e := m.events[i]
+		if e == nil {
+			continue
+		}
+		if agentID != "" && e.AgentID != agentID {
+			continue
+		}
+		if allowed != nil && !allowed[e.AgentID] {
+			continue
+		}
+		c := *e
+		out = append(out, &c)
+	}
+	return out
+}
+
 // Stats 统计指定时间段内上下线次数、平均离线时长、平均延迟
 func (m *Manager) Stats(agentID string, sinceMs int64) map[string]any {
 	return m.StatsVisible(agentID, nil, sinceMs)
