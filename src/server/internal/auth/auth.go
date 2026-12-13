@@ -179,16 +179,36 @@ func newToken() string {
 // Login 校验密码并创建会话。
 // CheckPassword 仅校验用户名密码（不签发 web session，用于 SSH 登录）
 func (m *Manager) CheckPassword(username, password string) (*Account, bool) {
+	// bcrypt 在锁外算（三段式，同 Login）。CheckPassword 由 SSH 网关的
+	// 密码/键盘交互认证回调驱动：:2222 没有验证码门，匿名客户端可以
+	// 随意并发爆破——旧实现把 ~35ms 的 bcrypt 比较全程握在读锁里，
+	// RWMutex 写者优先防饿死，等锁的写操作（登录会话写入/建账/改密）
+	// 会拖住其后排队的全部读请求（每个已认证 API 的 Verify 都要拿读锁）。
+	m.mu.RLock()
+	a, ok := m.accounts[username]
+	hash, disabled := "", false
+	if ok {
+		hash = a.Password
+		disabled = a.Disabled
+	}
+	m.mu.RUnlock()
+	if !ok || disabled {
+		return nil, false
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		return nil, false
+	}
+	// 返回账户快照而非锁内对象：整结构体在锁内原子拷贝，调用方
+	// （SSH 网关）只读 Username/DisplayName/Role，比较完成后账户
+	// 被改也只影响下次认证。
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	a, ok := m.accounts[username]
-	if !ok || a.Disabled {
+	a, ok = m.accounts[username]
+	if !ok || a.Disabled || a.Password != hash {
 		return nil, false
 	}
-	if bcrypt.CompareHashAndPassword([]byte(a.Password), []byte(password)) != nil {
-		return nil, false
-	}
-	return a, true
+	cp := *a
+	return &cp, true
 }
 
 // FindAccountByPublicKey 按 SSH 公钥内容匹配账户（用于 SSH 公钥登录）
