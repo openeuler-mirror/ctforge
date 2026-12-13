@@ -9,10 +9,8 @@
 
 struct ctforge_config ctforged_config;
 
-char *key_path;
-char *input_file;
 
-int do_sign_ebpf_section(char *key_path, char *input_file)
+int do_sign_ebpf_section(const char *key_path, char *input_file)
 {
 	int i, section_number;
 	int status = EXIT_SUCCESS;
@@ -119,7 +117,7 @@ cleanup:
  * covered by the signature, so the signed kind cannot be swapped
  * after signing (see do_verify_tail_sign_typed in common).
  */
-int do_sign_tail(char *key_path, char *input_file, unsigned char type)
+int do_sign_tail(const char *key_path, char *input_file, unsigned char type)
 {
 	size_t input_file_size = 0;
 	void *data;
@@ -220,7 +218,7 @@ end:
  *  - elf: executable payload, tail sign only; an eBPF object is
  *    rejected the same way (wrong domain, would never exec)
  */
-int do_sign(char *key_path, char *input_file, enum payload_kind kind)
+int do_sign(const char *key_path, char *input_file, enum payload_kind kind)
 {
 	int ret = 0;
 
@@ -275,7 +273,7 @@ int do_sign(char *key_path, char *input_file, enum payload_kind kind)
  *  - ebpf (or a legacy unsigned file): eBPF sections + tail sign
  *  - kmod: tail sign only; an eBPF object is rejected
  */
-int do_verify_sign(char *key_path, char *input_file)
+int do_verify_sign(const char *key_path, char *input_file)
 {
 	unsigned char type = CTFORGE_TYPE_EBPF;
 	int have_type = !payload_type_from_file(input_file, &type);
@@ -445,7 +443,7 @@ int do_remove_sign(char *input_file)
 	return ret;
 }
 
-void usage(char *exec_name)
+void usage(const char *exec_name)
 {
 	printf("Usage:\n");
 	printf("  %s -s [-k /PATH/TO/PRIVATE.KEY] [-t ebpf|kmod|elf] -i /PATH/TO/FILENAME\n",
@@ -514,7 +512,7 @@ int main(int argc, char *argv[])
 	bool opt_sign = false;
 	bool opt_remove_sign = false;
 	enum payload_kind opt_kind = PAYLOAD_KIND_EBPF;
-	char *key_path = NULL;
+	const char *key_path = NULL;
 	char *input_file = NULL;
 
 	/* Subcommand dispatch: "lskel" and "hornet" used to be the
