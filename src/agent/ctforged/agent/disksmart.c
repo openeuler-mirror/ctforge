@@ -358,7 +358,7 @@ static char *ds_collect_snapshot(void) {
 
     DIR *dir = opendir("/sys/block");
     if (dir) {
-        struct dirent *e;
+        const struct dirent *e;
         while ((e = readdir(dir)) && nd < DS_MAX_DISKS) {
             if (e->d_name[0] == '.') continue;
             if (!is_candidate(e->d_name)) continue;
@@ -395,7 +395,7 @@ static char *ds_collect_snapshot(void) {
     size_t n = 0;
     n += snprintf(out + n, DS_BUF_SZ - n, "{\"disks\":[");
     for (int i = 0; i < nd; i++) {
-        ds_disk *d = &disks[i];
+        const ds_disk *d = &disks[i];
         char *e_model = dsEsc(d->model), *e_serial = dsEsc(d->serial);
         char *e_fw = dsEsc(d->firmware), *e_mount = dsEsc(d->mount_on);
         char *e_err = dsEsc(d->smart_error), *e_fmt = dsEsc(d->smart_format);
