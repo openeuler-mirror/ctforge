@@ -189,7 +189,8 @@ static int map_entry_encode(struct hornet_map *m, int index,
 static int map_set_der(const struct hornet_map *maps, int count,
 		       unsigned char **der, int *der_len)
 {
-	unsigned char *buf, *p, *end;
+	unsigned char *buf, *p;
+	const unsigned char *end;
 	size_t set_len, seq_len, total;
 	int i;
 
@@ -376,7 +377,6 @@ static int sha256(const char *path, unsigned char out[SHA256_LEN], unsigned int 
 
 	ERR_load_crypto_strings();
 
-	rc = -3;
 	ctx = EVP_MD_CTX_new();
 	if (!ctx) {
 		rc = -4;
@@ -574,7 +574,6 @@ int gen_sig_main(int argc, char **argv)
 	BIO *b_out = NULL;
 	BIO *mem_out = NULL;
 	unsigned char *cms_der = NULL;
-	size_t cms_der_len = 0;
 	unsigned char *skel_hdr = NULL;
 	unsigned char *skel_insns = NULL;
 	unsigned char *skel_data = NULL;
@@ -736,6 +735,7 @@ int gen_sig_main(int argc, char **argv)
 
 	if (emit_c) {
 		long der_size;
+		size_t cms_der_len;
 
 		/* serialize to memory first so an empty result (the
 		 * silent i2d failure seen with buggy OpenSSL builds)
