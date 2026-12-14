@@ -43,6 +43,9 @@ type Persister struct {
 	mu   sync.Mutex
 	path string
 	st   *Store
+	// OnSaveError 异步落盘失败回调（main.go 接日志；nil 时无操作）。
+	// 只在 SaveAsync 的 goroutine 里读：挂好后再触发，运行期只读。
+	OnSaveError func(error)
 }
 
 func NewPersister(path string, st *Store) *Persister {
@@ -237,9 +240,15 @@ func (p *Persister) Save() error {
 	return os.Rename(tmp, p.path)
 }
 
-// SaveAsync 异步落盘（状态变更后调用，避免阻塞协议处理）
+// SaveAsync 异步落盘（状态变更后调用，避免阻塞协议处理）。
+// 落盘失败经 OnSaveError 上报（store 包保持纯库不引日志）；未挂
+// 回调时静默降级，与既有行为一致。
 func (p *Persister) SaveAsync() {
-	go func() { _ = p.Save() }()
+	go func() {
+		if err := p.Save(); err != nil && p.OnSaveError != nil {
+			p.OnSaveError(err)
+		}
+	}()
 }
 
 // ---- 卸载请求持久化 ----
