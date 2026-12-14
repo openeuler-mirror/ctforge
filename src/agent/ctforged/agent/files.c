@@ -85,7 +85,7 @@ char *ctc_file_list_json(const char *path) {
         out = grown;
     }
     n += (size_t)snprintf(out + n, cap - n, "{\"path\":\"%s\",\"files\":[", esc_sp);
-    struct dirent *e;
+    const struct dirent *e;
     int first = 1;
     while ((e = readdir(d)) != NULL) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
