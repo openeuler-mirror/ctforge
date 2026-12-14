@@ -79,7 +79,7 @@ static time_t parse_syslog_ts(const char *line, time_t now) {
         if (!strcmp(mon, months[mi])) break;
     if (mi >= 12 || day < 1 || day > 31) return 0;
     struct tm tmv;
-    struct tm *cur = localtime(&now);
+    const struct tm *cur = localtime(&now);
     memset(&tmv, 0, sizeof(tmv));
     tmv.tm_year = cur->tm_year;
     tmv.tm_mon = mi;
@@ -173,7 +173,7 @@ void ctc_anomaly_check(int fd, ctc_anomaly *st) {
         time_t ts = 0;
         const char *msg = NULL;
         if (has_journal) {
-            char *sp = strchr(line, ' ');
+            const char *sp = strchr(line, ' ');
             if (!sp) continue;
             ts = (time_t)atof(line);
             const char *colon = strchr(sp + 1, ':');
