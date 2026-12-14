@@ -96,7 +96,7 @@ void ctc_collect_host(ctc_metrics *m) {
 
     DIR *d = opendir("/proc");
     if (d) {
-        struct dirent *e;
+        const struct dirent *e;
         while ((e = readdir(d)) != NULL)
             if (isdigit((unsigned char)e->d_name[0])) m->procs++;
         closedir(d);
