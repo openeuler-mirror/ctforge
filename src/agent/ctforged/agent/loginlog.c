@@ -226,6 +226,14 @@ char *ctc_login_log_json(void) {
     }
 
     /* 全局升序排序，输出倒序（最近在前） */
+    /* ev[0..ne) are struct copies of entries llWalk emitted;
+     * llWalk memset-zeroes each entry through its out-param
+     * before bumping *ne. cppcheck cannot track the (*ne)++
+     * indexed writes across the call boundary and misreads the
+     * sort input as uninitialized; clang --analyze and gcc
+     * -fanalyzer both stay clean here. Proven false positive,
+     * suppressed. */
+    // cppcheck-suppress uninitvar
     qsort(ev, ne, sizeof(llEv), llEvCmp);
 
     llBuf o;
