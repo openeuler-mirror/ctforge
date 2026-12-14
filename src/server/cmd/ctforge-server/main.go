@@ -183,7 +183,9 @@ func main() {
 	}
 	agentSrv.OnApprovalChange = func() {
 		persister.SaveAsync()
-		_ = persister.SaveUninstall()
+		if err := persister.SaveUninstall(); err != nil {
+			log.Printf("persist uninstall requests: %v", err)
+		}
 	}
 	// CMDB 资产等用户维护数据变更后的持久化（SetAsset 触发）
 	st.OnPersist = func() { persister.SaveAsync() }
