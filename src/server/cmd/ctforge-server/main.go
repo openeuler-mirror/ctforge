@@ -11,9 +11,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"ctforge/server/internal/agentconn"
@@ -396,15 +398,16 @@ func main() {
 		IdleTimeout:       90 * time.Second,
 	}
 	log.Printf("[ctforge-server] http listening on %s", *httpAddr)
+	var httpsSrv *http.Server
 	if *httpsAddr != "" && tlsCfg != nil {
+		httpsSrv = &http.Server{
+			Addr:              *httpsAddr,
+			Handler:           root,
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       90 * time.Second,
+			TLSConfig:         tlsCfg,
+		}
 		go func() {
-			httpsSrv := &http.Server{
-				Addr:              *httpsAddr,
-				Handler:           root,
-				ReadHeaderTimeout: 10 * time.Second,
-				IdleTimeout:       90 * time.Second,
-				TLSConfig:         tlsCfg,
-			}
 			log.Printf("[ctforge-server] https listening on %s", *httpsAddr)
 			if err := httpsSrv.ListenAndServeTLS(*tlsCert, *tlsKey); err != nil && err != http.ErrServerClosed {
 				log.Printf("[ctforge-server] https error: %v", err)
@@ -413,6 +416,9 @@ func main() {
 	} else if *httpsAddr != "" {
 		log.Printf("[ctforge-server] https disabled (TLS cert unavailable)")
 	}
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go drainOnSignal(sigCh, httpSrv, httpsSrv)
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
