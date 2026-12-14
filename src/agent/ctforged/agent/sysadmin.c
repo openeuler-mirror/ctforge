@@ -523,7 +523,7 @@ char *ctc_security_audit_json(void) {
     char *se = run_cmd("getenforce 2>/dev/null", 5);
     int se_enforcing = se && strstr(se, "Enforcing");
     int se_permissive = se && strstr(se, "Permissive");
-    ADD_CHECK("SELinux", se_enforcing ? "pass" : (se_permissive ? "warn" : "warn"),
+    ADD_CHECK("SELinux", se_enforcing ? "pass" : "warn",
               se_enforcing ? "Enforcing 模式" : (se_permissive ? "Permissive 模式" : "未启用或不可用"),
               se_enforcing ? "" : "建议设为 Enforcing 模式");
     free(se);
