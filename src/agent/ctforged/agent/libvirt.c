@@ -528,9 +528,9 @@ char *ctc_libvirt_info_json(const char *domain)
 
 	/* 磁盘：Type Device Target Source(路径,可含空格→剩余整段)。
 	 * 数据区从分隔线之后开始；行首缩进剥离。 */
-	int ndisk = 0;
 	int in_data = 0;
 	if (blk_out) {
+		int ndisk = 0;
 		for (char *p = blk_out; *p; ) {
 			char *nl = strchr(p, '\n');
 			size_t len = nl ? (size_t)(nl - p) : strlen(p);
@@ -596,9 +596,9 @@ char *ctc_libvirt_info_json(const char *domain)
 	/* 网卡：Interface Type Source Model MAC（5 列，Interface 常
 	 * 为 '-'）。数据区门控 + 行首缩进剥离；MAC 列含 ':' 作轻校验。 */
 	lb_put(&b, "],\"ifaces\":[");
-	int nif = 0;
 	in_data = 0;
 	if (if_out) {
+		int nif = 0;
 		for (char *p = if_out; *p; ) {
 			char *nl = strchr(p, '\n');
 			size_t len = nl ? (size_t)(nl - p) : strlen(p);
