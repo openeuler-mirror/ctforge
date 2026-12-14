@@ -44,16 +44,16 @@ static int ctfd_probe_running(void)
     char line[512];
     int found = 0;
     while (fgets(line, sizeof(line), fp)) {
-        char *p = strstr(line, "\"listen\"");
+        const char *p = strstr(line, "\"listen\"");
         if (!p)
             continue;
         /* "listen" 后找取值：冒号单查一次（二次调用分析器视为可独立返回 NULL，
          * 外层 strchr 就可能收到 NULL 第一参） */
-        char *sep = strchr(p, ':');
-        char *q1 = strchr(sep ? sep : p, '"');
+        const char *sep = strchr(p, ':');
+        const char *q1 = strchr(sep ? sep : p, '"');
         if (!q1)
             continue;
-        char *q2 = strchr(q1 + 1, '"');
+        const char *q2 = strchr(q1 + 1, '"');
         if (!q2)
             continue;
         size_t n = (size_t)(q2 - q1 - 1);
