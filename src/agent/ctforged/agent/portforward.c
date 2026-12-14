@@ -88,7 +88,7 @@ int ctc_pf_send_close(int sock, const char *forward_id, const char *conn_id) {
 static void *pf_reader(void *arg) {
     /* arg 打包：pf_ctx* + pf_conn* */
     void **pack = arg;
-    pf_ctx *ctx = pack[0];
+    const pf_ctx *ctx = pack[0];
     pf_conn *conn = pack[1];
     free(pack);
 
@@ -121,7 +121,7 @@ static int pf_connect(pf_ctx *ctx, const char *conn_id, char *errbuf, size_t err
     addr.sin_port = htons((unsigned short)ctx->local_port);
     const char *host = ctx->local_host[0] ? ctx->local_host : "127.0.0.1";
     if (inet_pton(AF_INET, host, &addr.sin_addr) != 1) {
-        struct hostent *he = gethostbyname(host);
+        const struct hostent *he = gethostbyname(host);
         if (!he) { close(fd); snprintf(errbuf, errsz, "bad host %s", host); return -1; }
         memcpy(&addr.sin_addr, he->h_addr_list[0], sizeof(addr.sin_addr));
     }
