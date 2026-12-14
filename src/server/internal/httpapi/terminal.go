@@ -480,9 +480,15 @@ func (s *Server) attach(ts *TermSession, ws *websocket.Conn, suspend bool) {
 	sid := ts.ID
 	ts.mu.Unlock()
 
-	// 回放历史输出（SSH 会话 ws=nil 跳过）
+	// 回放历史输出（SSH 会话 ws=nil 跳过）。帧拼装必须与 appendOutput 的
+	// 实时推送共用同一把锁：gorilla 仅允许单并发写者，锁外回放与泵的
+	// 锁内推送并发会在共享写缓冲上交错——重挂时直接 panic。
 	if ws != nil && len(backlog) > 0 {
-		_ = ws.WriteMessage(websocket.BinaryMessage, backlog)
+		ts.mu.Lock()
+		if ts.ws == ws {
+			_ = ws.WriteMessage(websocket.BinaryMessage, backlog)
+		}
+		ts.mu.Unlock()
 	}
 
 	// 浏览器 → agent（SSH 会话 ws=nil，跳过 ReadMessage 防空指针）
@@ -544,7 +550,12 @@ func (s *Server) attach(ts *TermSession, ws *websocket.Conn, suspend bool) {
 						}
 						cli.CloseTerm(sid)
 						termReg.remove(sid)
-						_ = ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "closed"))
+						// CloseMessage 与 appendOutput 的帧拼装共用同一把锁（单写者规则）
+						ts.mu.Lock()
+						if ts.ws == ws {
+							_ = ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "closed"))
+						}
+						ts.mu.Unlock()
 						return
 					}
 					if ctrl.Type == "suspend" {
@@ -620,11 +631,13 @@ func (s *Server) handleTerminalByID(w http.ResponseWriter, r *http.Request) {
 	ws := ts.ws
 	ts.ws = nil
 	cli := ts.ac
-	ts.mu.Unlock()
 	if ws != nil {
+		// CloseMessage 并入同一临界区：持锁期间泵的 appendOutput 不可能
+		// 并发写帧（单写者规则）；CloseTerm 仍留在锁外（agent RPC 不持会话锁）
 		_ = ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "closed by admin"))
 		_ = ws.Close()
 	}
+	ts.mu.Unlock()
 	cli.CloseTerm(id)
 	termReg.remove(id)
 	ok(w, map[string]any{"ok": true})
