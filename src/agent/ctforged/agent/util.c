@@ -13,7 +13,7 @@ char *ctc_base64_encode(const unsigned char *data, size_t len) {
     if (!out) return NULL;
     size_t i = 0, j = 0;
     while (i < len) {
-        uint32_t a = i < len ? data[i++] : 0;
+        uint32_t a = data[i++];
         uint32_t b = i < len ? data[i++] : 0;
         uint32_t c = i < len ? data[i++] : 0;
         uint32_t v = (a << 16) | (b << 8) | c;
