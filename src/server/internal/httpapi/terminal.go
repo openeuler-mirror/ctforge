@@ -229,12 +229,14 @@ func (s *TermSession) StartPump() {
 					s.mu.Lock()
 					s.pumping = false
 					s.closed = true
-					w := s.ws
-					s.mu.Unlock()
-					if w != nil {
-						_ = w.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "session ended"))
-						_ = w.Close()
+					if s.ws != nil {
+						// CloseMessage 并入同一临界区（单写者规则）：pumping 在写
+						// 之前就已清零，SSH resume 接管或通道关闭后的快速重启会孵
+						// 化新泵代际——帧写入必须与其余写点一样持锁串行化。
+						_ = s.ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "session ended"))
+						_ = s.ws.Close()
 					}
+					s.mu.Unlock()
 					return
 				}
 				s.appendOutput(data)
