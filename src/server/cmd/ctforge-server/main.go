@@ -393,6 +393,7 @@ func main() {
 		Addr:              *httpAddr,
 		Handler:           root,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       90 * time.Second,
 	}
 	log.Printf("[ctforge-server] http listening on %s", *httpAddr)
 	if *httpsAddr != "" && tlsCfg != nil {
@@ -401,6 +402,7 @@ func main() {
 				Addr:              *httpsAddr,
 				Handler:           root,
 				ReadHeaderTimeout: 10 * time.Second,
+				IdleTimeout:       90 * time.Second,
 				TLSConfig:         tlsCfg,
 			}
 			log.Printf("[ctforge-server] https listening on %s", *httpsAddr)
