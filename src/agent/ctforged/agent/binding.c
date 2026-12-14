@@ -240,7 +240,7 @@ static int scan_lan(ctc_config *cfg, server_cand *out, int max) {
         for (struct ifaddrs *p = ifa; p; p = p->ifa_next) {
             if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET) continue;
             if (!p->ifa_broadaddr) continue;
-            struct sockaddr_in *baddr = (struct sockaddr_in *)p->ifa_broadaddr;
+            const struct sockaddr_in *baddr = (struct sockaddr_in *)p->ifa_broadaddr;
             to.sin_addr = baddr->sin_addr;
             sendto(fd, pkt, (size_t)(6 + blen), 0, (struct sockaddr *)&to, sizeof(to));
         }
@@ -283,7 +283,7 @@ static int scan_lan(ctc_config *cfg, server_cand *out, int max) {
 }
 
 /* 连接到指定服务端并握手（内部用） */
-static int try_connect_handshake(const char *host, int port, ctc_config *cfg,
+static int try_connect_handshake(const char *host, int port, const ctc_config *cfg,
                                  ctc_binding *out) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
