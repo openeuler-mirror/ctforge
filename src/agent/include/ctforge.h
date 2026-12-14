@@ -468,11 +468,11 @@ int threadpoll_init(void);
 void workpool_cleanup(void);
 
 /* Signature (conditional) */
-unsigned char *load_file(char *filename, size_t *len);
-int do_verify_ebpf_section_sign(char *key_path, char *input_file);
+unsigned char *load_file(const char *filename, size_t *len);
+int do_verify_ebpf_section_sign(const char *key_path, char *input_file);
 int do_verify_ebpf_section_sign_from_mem(const char *key_path, const void *buf,
 					 size_t buf_size);
-int do_verify_tail_sign(char *key_path, char *input_file);
+int do_verify_tail_sign(const char *key_path, char *input_file);
 /* Typed load gate: verifies content + type byte and returns the
  * authenticated payload kind in *kind_out
  */
@@ -484,7 +484,7 @@ enum payload_kind payload_kind_from_type(unsigned char type);
 /* Read the (unauthenticated) type byte from a tail-signed file;
  * treat the value as a hint until verification has bound it
  */
-int payload_type_from_file(char *input_file, unsigned char *type_out);
+int payload_type_from_file(const char *input_file, unsigned char *type_out);
 bool is_tail_signed(char *input_file);
 Elf *open_elf(const char *input_filename, int *fd);
 void close_elf(Elf *elf, int fd);
