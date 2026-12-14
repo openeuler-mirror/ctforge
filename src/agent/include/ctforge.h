@@ -554,9 +554,9 @@ int sm2_verify(const char *msg, size_t msg_len, const char *pubkey_pem_path,
 int sm2_verify_builtinkey(const char *msg, size_t msg_len, const char *sig,
 			  size_t sig_len);
 
-int do_sign_ebpf_section(char *key_path, char *input_file);
-int do_sign(char *key_path, char *input_file, enum payload_kind kind);
-int do_verify_sign(char *key_path, char *input_file);
+int do_sign_ebpf_section(const char *key_path, char *input_file);
+int do_sign(const char *key_path, char *input_file, enum payload_kind kind);
+int do_verify_sign(const char *key_path, char *input_file);
 int do_remove_section(const char *input_filename, const char *section_name);
 int do_remove_ebpf_section_sign(char *input_file);
 int do_remove_sign(char *input_file);
