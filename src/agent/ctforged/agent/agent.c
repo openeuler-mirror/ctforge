@@ -454,10 +454,11 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
     } else if (!strcmp(t, MSG_NET_CONN)) {
         result = ctc_net_conn_json();
     } else if (!strcmp(t, MSG_TASK_RUN)) {
-        char task_id[128] = "", task_name[256] = "", cmd[2048] = "";
+        char task_id[128] = "", cmd[2048] = "";
         int timeout_sec = 60;
         if (msg->payload) {
             ctc_json_get_string(msg->payload, "task_id", task_id, sizeof(task_id));
+            char task_name[256] = "";
             ctc_json_get_string(msg->payload, "task_name", task_name, sizeof(task_name));
             ctc_json_get_string(msg->payload, "command", cmd, sizeof(cmd));
             timeout_sec = (int)ctc_json_get_int(msg->payload, "timeout_sec", 60);
@@ -636,11 +637,10 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
         return;
     } else if (!strcmp(t, MSG_CMD_EXEC)) {
         char cmd[2048] = "", shell[64] = "";
-        int timeout_sec = 60;
         if (msg->payload &&
             ctc_json_get_string(msg->payload, "command", cmd, sizeof(cmd))) {
             ctc_json_get_string(msg->payload, "shell", shell, sizeof(shell));
-            timeout_sec = (int)ctc_json_get_int(msg->payload, "timeout_sec", 60);
+            int timeout_sec = (int)ctc_json_get_int(msg->payload, "timeout_sec", 60);
             send_log(fd, "info", "remote command executed by server");
             result = ctc_cmd_exec_json(cmd, timeout_sec, shell);
         } else {
@@ -649,10 +649,11 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
     } else if (!strcmp(t, MSG_CTF_LSMOD)) {
         result = ctc_ctforge_exec("lsmod", "");
     } else if (!strcmp(t, MSG_CTF_INSMOD)) {
-        char modname[256] = "", params[256] = "";
+        char modname[256] = "";
         if (msg->payload &&
             ctc_json_get_string(msg->payload, "module", modname, sizeof(modname))) {
             /* optional load arguments: kmod module-params, elf child argv */
+            char params[256] = "";
             ctc_json_get_string(msg->payload, "params", params, sizeof(params));
             char combined[512];
             snprintf(combined, sizeof(combined), "%s%s%s", modname,
@@ -670,9 +671,10 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
             result = strdup("{\"error\":\"module name required\"}");
         }
     } else if (!strcmp(t, MSG_CTF_MOD)) {
-        char modname[256] = "", subcmd[512] = "";
+        char modname[256] = "";
         if (msg->payload &&
             ctc_json_get_string(msg->payload, "module", modname, sizeof(modname))) {
+            char subcmd[512] = "";
             ctc_json_get_string(msg->payload, "subcmd", subcmd, sizeof(subcmd));
             char combined[768];
             snprintf(combined, sizeof(combined), "%s %s", modname, subcmd);
