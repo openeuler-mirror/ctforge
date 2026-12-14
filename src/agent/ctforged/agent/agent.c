@@ -43,7 +43,7 @@ extern char *ctc_libvirt_action_json(const char *domain, const char *action);
 extern int ctc_tls_write(int fd, const void *buf, int n);
 extern void ctc_tls_cleanup(int fd);
 /* uninstall.c */
-extern int  ctc_uninstall_request(ctc_config *cfg);
+extern int  ctc_uninstall_request(const ctc_config *cfg);
 extern int  ctc_do_uninstall(void);
 /* discover.c */
 extern int  ctc_discover_start(const ctc_config *cfg);
