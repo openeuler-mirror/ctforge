@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -1155,14 +1156,31 @@ func sessionFrom(ctx context.Context) *auth.Session {
 	return nil
 }
 
+// clientIP 取请求来源 IP，供审计与登录记录使用。X-Forwarded-For 是客户端
+// 可任意伪造的头：默认不采信（直连部署下防审计来源伪造），仅部署于可信
+// 反向代理之后并通过 CTF_TRUST_XFF 显式开启时才采信。
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.Index(xff, ","); i > 0 {
-			return strings.TrimSpace(xff[:i])
+	if trustXFF() {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			// 取最右侧一跳（由最近的可信代理追加）；客户端预伪造的左侧条目不可信
+			if i := strings.LastIndex(xff, ","); i >= 0 {
+				xff = xff[i+1:]
+			}
+			if v := strings.TrimSpace(xff); v != "" {
+				return v
+			}
 		}
-		return xff
 	}
 	return strings.Split(r.RemoteAddr, ":")[0]
+}
+
+// trustXFF 是否采信 X-Forwarded-For（CTF_TRUST_XFF=1/true/yes，默认否）。
+func trustXFF() bool {
+	switch strings.ToLower(os.Getenv("CTF_TRUST_XFF")) {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
 }
 
 // ---- 系统账户管理 ----
