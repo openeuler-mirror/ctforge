@@ -181,6 +181,11 @@ func main() {
 	if err := st.EnableCrashPersist(*dataDir + "/crash_cache.json"); err != nil {
 		log.Printf("load crash cache: %v", err)
 	}
+	// SaveAsync 内部落盘失败的唯一出口：store 包保持纯库不引日志，
+	// 由 main 接日志（同步站点 r348 已直接记录）。
+	persister.OnSaveError = func(err error) {
+		log.Printf("persist approvals: %v", err)
+	}
 	agentSrv.OnApprovalChange = func() {
 		persister.SaveAsync()
 		if err := persister.SaveUninstall(); err != nil {
