@@ -651,8 +651,10 @@ const ctxMenuTarget = computed(() => {
   void fsTick.value; // fullscreenchange 时触发重算
   return document.fullscreenElement ? '.term-page' : 'body';
 });
-onMounted(() => document.addEventListener('fullscreenchange', () => fsTick.value++));
-onUnmounted(() => document.removeEventListener('fullscreenchange', () => fsTick.value++));
+/** 稳定引用：removeEventListener 需同一函数引用，否则移除无效 */
+const onFsChange = () => fsTick.value++;
+onMounted(() => document.addEventListener('fullscreenchange', onFsChange));
+onUnmounted(() => document.removeEventListener('fullscreenchange', onFsChange));
 function onTfCtxMenu(e: MouseEvent, f: any) {
   tfCtxMenu.show = true;
   tfCtxMenu.x = e.clientX;
