@@ -92,18 +92,36 @@ static int send_frame(int fd, const char *json) {
 
 int ctc_send(int fd, const char *type, const char *id, const char *session_id, const char *payload_json) {
     char *etype = json_escape(type);
-    size_t cap = 256 + (id ? strlen(id) : 0) + (session_id ? strlen(session_id) : 0)
+    /* cap 计入转义后的 type：json_escape 可能膨胀源串，固定 256 余量兜不住
+     * 长 type——前缀一旦截断，返回的期望长度会把 n 推过 cap，后续 cap-n
+     * 下溢成巨大 size_t，追加点即越界堆写 */
+    size_t cap = 256 + (etype ? strlen(etype) : 0) + (id ? strlen(id) : 0)
+               + (session_id ? strlen(session_id) : 0)
                + (payload_json ? strlen(payload_json) : 0);
     char *buf = malloc(cap);
     if (!etype || !buf) { free(etype); free(buf); return -1; }
     size_t n = snprintf(buf, cap, "{\"type\":\"%s\",\"version\":%d", etype, CTC_PROTO_VERSION);
-    if (id && *id) n += snprintf(buf + n, cap - n, ",\"id\":\"%s\"", id);
-    if (session_id && *session_id) n += snprintf(buf + n, cap - n, ",\"session_id\":\"%s\"", session_id);
-    if (payload_json) n += snprintf(buf + n, cap - n, ",\"payload\":%s", payload_json);
+    /* 追加链逐步校验：任一步截断即中止回收（下一步的 cap-n 已不可信） */
+    if (n >= cap) goto fail;
+    if (id && *id) {
+        n += snprintf(buf + n, cap - n, ",\"id\":\"%s\"", id);
+        if (n >= cap) goto fail;
+    }
+    if (session_id && *session_id) {
+        n += snprintf(buf + n, cap - n, ",\"session_id\":\"%s\"", session_id);
+        if (n >= cap) goto fail;
+    }
+    if (payload_json) {
+        n += snprintf(buf + n, cap - n, ",\"payload\":%s", payload_json);
+        if (n >= cap) goto fail;
+    }
     snprintf(buf + n, cap - n, "}");
     int rc = send_frame(fd, buf);
     free(etype); free(buf);
     return rc;
+fail:
+    free(etype); free(buf);
+    return -1;
 }
 
 int ctc_send_simple(int fd, const char *type, const char *payload_json) {
