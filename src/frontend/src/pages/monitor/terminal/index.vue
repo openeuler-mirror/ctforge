@@ -2298,6 +2298,7 @@ onUnmounted(() => {
   window.removeEventListener('resize', onResize);
   window.removeEventListener('keydown', onKeydown);
   if (monTimer) window.clearInterval(monTimer);
+  if (netHistTimer) window.clearInterval(netHistTimer);
   ro?.disconnect();
   panes.value.forEach((p) => {
     p.ws?.close();
