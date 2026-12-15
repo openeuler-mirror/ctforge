@@ -418,10 +418,15 @@ func main() {
 	}
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	go drainOnSignal(sigCh, httpSrv, httpsSrv)
+	drainDone := make(chan struct{})
+	go func() {
+		drainOnSignal(sigCh, httpSrv, httpsSrv)
+		close(drainDone)
+	}()
 	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+	finishShutdown(drainDone, histMgr)
 }
 
 func envOr(k, def string) string {
