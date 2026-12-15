@@ -87,7 +87,7 @@ static char *un_esc(const char *s) {
 }
 
 /* 请求服务端批准卸载。返回 0=批准，1=未批准，-1=连接失败 */
-int ctc_uninstall_request(ctc_config *cfg) {
+int ctc_uninstall_request(const ctc_config *cfg) {
     int fd = connect_server_quick(cfg);
     if (fd < 0) {
         fprintf(stderr, "[ctc-agent] cannot reach server %s:%d — uninstall blocked\n",

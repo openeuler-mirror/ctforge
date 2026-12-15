@@ -316,7 +316,7 @@ void ctc_anomaly_check(int fd, ctc_anomaly *st);
 void ctc_sysinfo(char *os_version, size_t os_sz, char *kernel, size_t k_sz);
 
 /* 卸载：需服务端批准。返回 0=已批准可卸载，1=未批准，-1=连不上服务端 */
-int ctc_uninstall_request(ctc_config *cfg);
+int ctc_uninstall_request(const ctc_config *cfg);
 
 /* 硬件信息 / 磁盘 IO / 磁盘 SMART（原始数据上报，服务端解析） */
 char *ctc_hardware_json(void);
