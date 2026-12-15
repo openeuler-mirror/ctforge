@@ -48,7 +48,6 @@ type Server struct {
 type Session struct {
 	sid         string
 	user        string
-	owner       string    // termRegistry owner = "ssh:"+user（与网页共享挂起列表）
 	role        auth.Role // SSH 认证时捕获的账户角色（admin 全权）
 	sshConn     ssh.Conn
 	termCh      ssh.Channel
