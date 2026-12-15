@@ -223,7 +223,6 @@ static int elf_line_buf_append(struct elf_line_buf *lb, const char *chunk,
 			       size_t n)
 {
 	char *p;
-	size_t cap;
 
 	if (n > ELF_LINE_MAX || lb->len + n > ELF_LINE_MAX) {
 		/* over-long line: drop what is buffered (the child
@@ -233,7 +232,7 @@ static int elf_line_buf_append(struct elf_line_buf *lb, const char *chunk,
 		return -1;
 	}
 	if (lb->len + n > lb->cap) {
-		cap = lb->cap ? lb->cap * 2 : 4096;
+		size_t cap = lb->cap ? lb->cap * 2 : 4096;
 		while (cap < lb->len + n)
 			cap *= 2;
 		p = realloc(lb->data, cap);
@@ -884,7 +883,7 @@ static int elf_unload(struct module_info *mi)
 		if (!ctx->exited)
 			kill(ctx->pid, SIGTERM);
 		pthread_mutex_unlock(&ctx->rpc_lock);
-		gone = elf_wait_exit(ctx, ELF_SHUTDOWN_GRACE_SEC);
+		(void)elf_wait_exit(ctx, ELF_SHUTDOWN_GRACE_SEC);
 	}
 
 	/* teardown closes the pipes, joins the reader and - if the
