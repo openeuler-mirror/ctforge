@@ -174,7 +174,7 @@ func TestTSDBResolveWindow(t *testing.T) {
 	}
 
 	// 最短预设 1m → 1s 步长、窗口 1 分钟
-	start, end, base, label, errMsg = tsdbResolveWindow(q("range", "1m"), now)
+	start, _, base, label, errMsg = tsdbResolveWindow(q("range", "1m"), now)
 	if errMsg != "" || label != "1m" || base != time.Second {
 		t.Fatalf("preset 1m: label=%q base=%s err=%q", label, base, errMsg)
 	}
@@ -183,7 +183,7 @@ func TestTSDBResolveWindow(t *testing.T) {
 	}
 
 	// 预设 3m → 1s 步长、窗口 3 分钟
-	start, end, base, label, errMsg = tsdbResolveWindow(q("range", "3m"), now)
+	start, _, base, label, errMsg = tsdbResolveWindow(q("range", "3m"), now)
 	if errMsg != "" || label != "3m" || base != time.Second {
 		t.Fatalf("preset 3m: label=%q base=%s err=%q", label, base, errMsg)
 	}
