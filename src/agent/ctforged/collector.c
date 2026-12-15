@@ -119,7 +119,6 @@ static void json_escape(char *out, size_t cap, const char *msg)
 static void events_write_line(const char *ts, const char *module,
 			       const char *payload)
 {
-	char esc_mod[128];
 
 	/* events_io_lock is separate from collector_lock: this runs
 	 * while collector_lock is already held by the poll loop, so
@@ -128,6 +127,7 @@ static void events_write_line(const char *ts, const char *module,
 	pthread_mutex_lock(&events_io_lock);
 	events_file_ensure();
 	if (events_fp) {
+		char esc_mod[128];
 		json_escape(esc_mod, sizeof(esc_mod), module);
 		/* one JSON object per line, valid JSONL; the stdio
 		 * buffer is flushed once per poll cycle by
@@ -150,16 +150,16 @@ static void events_write_line(const char *ts, const char *module,
  */
 static void events_cycle_flush(void)
 {
-	static time_t last_fsync;
-	time_t now;
 
 	if (!atomic_exchange(&events_pending, 0))
 		return;
 
 	pthread_mutex_lock(&events_io_lock);
 	if (events_fp) {
+		static time_t last_fsync;
+
 		fflush(events_fp);
-		now = time(NULL);
+		time_t now = time(NULL);
 		if (now != (time_t)-1 &&
 		    now - last_fsync >= LOG_FSYNC_SEC) {
 			(void)fsync(fileno(events_fp));
@@ -308,12 +308,10 @@ static void *collector_thread(void *arg)
 	pr_info("collector: thread started");
 
 	while (collector_running) {
-		int drained = 0;
-
 		pthread_mutex_lock(&collector_lock);
 		for (i = 0; i < entry_count; i++) {
 			if (entries[i].rb)
-				drained += ring_buffer__consume(
+				(void)ring_buffer__consume(
 					entries[i].rb);
 		}
 		pthread_mutex_unlock(&collector_lock);
