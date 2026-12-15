@@ -423,8 +423,6 @@ int ops_show(json_object *reqmsg, json_object **result, void *user_data)
 int ops_rmmod(json_object *reqmsg, json_object **result, void *user_data)
 {
 	json_object *msg_obj;
-	int ret = -1;
-	json_object *data_obj;
 	json_object *mod_array;
 	char *saveptr, *token;
 	char *msg_copy;
@@ -456,7 +454,7 @@ int ops_rmmod(json_object *reqmsg, json_object **result, void *user_data)
 
 	while (token != NULL) {
 		pr_dbg("try rmmod %s", token);
-		data_obj = json_object_new_object();
+		json_object *data_obj = json_object_new_object();
 
 		if (!data_obj) {
 			pr_err("rmmod: out of memory");
@@ -466,7 +464,7 @@ int ops_rmmod(json_object *reqmsg, json_object **result, void *user_data)
 		json_object_object_add(data_obj, "modname",
 				       json_object_new_string(token));
 
-		ret = do_one_rmmod(token);
+		int ret = do_one_rmmod(token);
 
 		json_object_object_add(data_obj, "ret",
 				       json_object_new_int(ret));
