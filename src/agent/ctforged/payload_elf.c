@@ -555,7 +555,11 @@ static void elf_ignore_sigpipe_once(void)
 static char *elf_json_escape(const char *src)
 {
 	size_t n = strlen(src), off = 0;
-	char *dst = malloc(2 * n + 1);
+	/* Worst case per input char is the 6-byte "\u00XX" escape used
+	 * for control characters, so a flat 2n+1 block under-sizes such
+	 * input and the append loop writes past it. Size for the real
+	 * worst case instead. */
+	char *dst = malloc(6 * n + 1);
 
 	if (!dst)
 		return NULL;
