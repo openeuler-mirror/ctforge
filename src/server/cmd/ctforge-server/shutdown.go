@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"ctforge/server/internal/history"
 )
 
 // shutdownDrainTimeout 关停排空预算：与 docker 默认 stop 宽限（10s）对齐。
@@ -26,6 +28,20 @@ func drainOnSignal(sigCh <-chan os.Signal, servers ...*http.Server) {
 		}
 		if err := srv.Shutdown(ctx); err != nil {
 			log.Printf("[ctforge-server] shutdown: %v", err)
+		}
+	}
+}
+
+// finishShutdown 排空收尾：drainOnSignal 在 goroutine 里依次 Shutdown
+// 所有 server，drainDone 在全部排空后关闭。main 的 ListenAndServe 只盯
+// HTTP server——不等这里就返回会拦腰杀仍在排空的 https 在途请求，也会
+// 丢掉 history 在途异步落盘的最后一批记录。返回即保证：所有 server 已
+// 排空、历史已 flush 到磁盘。
+func finishShutdown(drainDone <-chan struct{}, hist *history.Manager) {
+	<-drainDone
+	if hist != nil {
+		if err := hist.Flush(); err != nil {
+			log.Printf("[ctforge-server] history flush: %v", err)
 		}
 	}
 }
