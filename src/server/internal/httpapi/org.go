@@ -116,12 +116,12 @@ func (s *Server) requireAgentVisible(w http.ResponseWriter, r *http.Request, id 
 
 // GET/POST /api/orgs
 func (s *Server) handleOrgs(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
 	switch r.Method {
 	case http.MethodGet:
 		ok(w, s.perms.ListOrgs())
 	case http.MethodPost:
-		if sess = s.requirePerm(w, r, perms.PermGroup, ""); sess == nil {
+		sess := s.requirePerm(w, r, perms.PermGroup, "")
+		if sess == nil {
 			return
 		}
 		var o perms.OrgUnit
