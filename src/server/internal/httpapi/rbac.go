@@ -26,12 +26,12 @@ import (
 
 // GET/POST /api/user-groups
 func (s *Server) handleUserGroups(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
 	switch r.Method {
 	case http.MethodGet:
 		ok(w, s.perms.ListUserGroups())
 	case http.MethodPost:
-		if sess = s.requirePerm(w, r, perms.PermGroup, ""); sess == nil {
+		sess := s.requirePerm(w, r, perms.PermGroup, "")
+		if sess == nil {
 			return
 		}
 		var g perms.UserGroup

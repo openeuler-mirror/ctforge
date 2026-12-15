@@ -41,14 +41,13 @@ func (s *Server) handlePermsMeta(w http.ResponseWriter, r *http.Request) {
 
 // GET/POST /api/groups
 func (s *Server) handleGroups(w http.ResponseWriter, r *http.Request) {
-	sess := sessionFrom(r.Context())
 	switch r.Method {
 	case http.MethodGet:
 		// 分组为全站引用数据（过滤/展示），登录即可读
 		ok(w, s.perms.ListGroups())
 	case http.MethodPost:
 		// 分组维护（菜单 perm: system.group）
-		sess = s.requirePerm(w, r, perms.PermGroup, "")
+		sess := s.requirePerm(w, r, perms.PermGroup, "")
 		if sess == nil {
 			return
 		}
