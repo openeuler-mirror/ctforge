@@ -265,7 +265,7 @@ int ttl_apply(const char *apply_cmd, const char *revert_cmd, int seconds,
 	json_object *res_obj = NULL;
 	const char *msg = "";
 	time_t deadline;
-	int id = -1;
+	int id;
 	int i;
 
 	*result = NULL;
@@ -321,10 +321,8 @@ int ttl_apply(const char *apply_cmd, const char *revert_cmd, int seconds,
 	 * outstanding, ttl_entry_count stays below TTL_MAX_ENTRIES
 	 */
 	for (i = 0; i < ttl_entry_count; i++) {
-		if (strcmp(ttl_entries[i].apply_cmd, apply_cmd) == 0) {
-			id = ttl_entries[i].id;
-			break;
-		}
+		if (strcmp(ttl_entries[i].apply_cmd, apply_cmd) == 0)
+		break;
 	}
 
 	/* assign a fresh id for both insert and in-place refresh: the
