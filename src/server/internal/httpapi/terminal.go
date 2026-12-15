@@ -64,6 +64,13 @@ var termReg = &termRegistry{sessions: make(map[string]*TermSession)}
 
 const maxTermBuffer = 256 * 1024
 
+var (
+	// 保活窗口（var 供测试收窄）：termPongWait 内无 pong 续期即读超时；
+	// termWriteWait 为单次 ping 的写 deadline。ping 周期取 pongWait/9。
+	termPongWait  = 60 * time.Second
+	termWriteWait = 10 * time.Second
+)
+
 func newSessionID() string {
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
@@ -480,6 +487,23 @@ func (s *Server) attach(ts *TermSession, ws *websocket.Conn, suspend bool) {
 	sid := ts.ID
 	ts.mu.Unlock()
 
+	// 快照保活窗口：连接生命周期内（pong 续期、保活泵）只读局部副本，
+	// 不再读包级变量——测试收窄窗口后恢复初值时，活跃连接上的读不会
+	// 与恢复写构成数据竞争。
+	pongWait, writeWait := termPongWait, termWriteWait
+
+	// 保活：静默死链（NAT 超时/断网/合盖）下 ReadMessage 永久阻塞，读
+	// goroutine 与会话一起滞留注册表无人回收（空闲终端无输出，写路径
+	// 的失败检测永不触发）。挂上即设读 deadline，pong 到达续期——浏览
+	// 器协议栈自动回 pong，前端无需配合。
+	if ws != nil {
+		_ = ws.SetReadDeadline(time.Now().Add(pongWait))
+		ws.SetPongHandler(func(string) error {
+			_ = ws.SetReadDeadline(time.Now().Add(pongWait))
+			return nil
+		})
+	}
+
 	// 回放历史输出（SSH 会话 ws=nil 跳过）。帧拼装必须与 appendOutput 的
 	// 实时推送共用同一把锁：gorilla 仅允许单并发写者，锁外回放与泵的
 	// 锁内推送并发会在共享写缓冲上交错——重挂时直接 panic。
@@ -575,6 +599,30 @@ func (s *Server) attach(ts *TermSession, ws *websocket.Conn, suspend bool) {
 			}
 		}
 	}()
+
+	// 保活泵：周期 WriteControl Ping。文档明确允许与所有方法并发调用，
+	// 且带独立 deadline——不改动连接的持久写 deadline，数据写路径行为
+	// 不变（数据帧仍由 ts.mu 串行化）。无 pong 续期时读 deadline 到期
+	// → 读循环退出 → 既有 defer 单点拆除；本泵不拆会话，只在 ping 写
+	// 失败时关连接促读退出。会话被替换/拆除（ts.ws 变化）即自行退出。
+	if ws != nil {
+		go func() {
+			t := time.NewTicker(pongWait / 9)
+			defer t.Stop()
+			for range t.C {
+				ts.mu.Lock()
+				cur := ts.ws
+				ts.mu.Unlock()
+				if cur != ws {
+					return
+				}
+				if err := ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(writeWait)); err != nil {
+					_ = ws.Close()
+					return
+				}
+			}
+		}()
+	}
 }
 
 // GET /api/terminals — 列出当前用户的挂起/活跃会话
