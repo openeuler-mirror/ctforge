@@ -321,7 +321,11 @@ func (m *Manager) Login(username, password, ip, ua string) (*Session, error) {
 	m.sessions[s.Token] = s
 	m.auditLocked(username, "login", "", ip, true, "")
 	m.loginLogLocked(username, "login", true, "", ip, ua)
-	_ = m.saveLocked()
+	// 落盘失败不阻断登录（会话本就只在内存），但必须留痕：磁盘持续
+	// 写坏在重启丢状态之前，这里是唯一的可见信号。
+	if err := m.saveLocked(); err != nil {
+		log.Printf("[auth] 登录后账户状态落盘失败: %v", err)
+	}
 	return s, nil
 }
 
