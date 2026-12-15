@@ -53,7 +53,7 @@ static char *crFindVmcore(long long *mtime_out) {
     if (!d) return NULL;
     char best[1024] = "";
     long long best_mt = -1;
-    struct dirent *e;
+    const struct dirent *e;
     while ((e = readdir(d)) != NULL) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         char path[1024];
