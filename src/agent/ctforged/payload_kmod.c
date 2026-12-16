@@ -100,7 +100,8 @@ static int kmod_parse_modinfo(struct module_info *mi, char *name_out,
 		GElf_Shdr shdr;
 		const char *sname;
 		Elf_Data *data;
-		char *p, *end;
+		char *p;
+		const char *end;
 
 		if (gelf_getshdr(scn, &shdr) != &shdr)
 			continue;
