@@ -285,6 +285,8 @@ json_object *ctforge_banioctl_dump(int argc, char **argv)
 	int num_elems = 0;
 	__u32 val;
 	struct file_ioctl_target_key key, *prev = NULL;
+	(void)argc;
+	(void)argv;
 
 	if (!result || !path_rules || !user_rules || !stats)
 		goto err;
@@ -413,6 +415,8 @@ json_object *ctforge_banioctl_log(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	int map_fd;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -437,6 +441,8 @@ json_object *ctforge_banioctl_log(int argc, char **argv)
 json_object *ctforge_banioctl_help(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -450,6 +456,8 @@ json_object *ctforge_banioctl_help(int argc, char **argv)
 json_object *ctforge_banioctl_init(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 	/* global_protection is a single-entry ARRAY map: index 0 must
 	 * be written explicitly, not with the uninitialized key the
 	 * stats loop below reuses
@@ -498,6 +506,8 @@ json_object *ctforge_banioctl_init(int argc, char **argv)
 json_object *ctforge_banioctl_exit(int argc, char **argv)
 {
 	json_object *result = NULL;
+	(void)argc;
+	(void)argv;
 
 	result = json_object_new_object();
 	if (!result)

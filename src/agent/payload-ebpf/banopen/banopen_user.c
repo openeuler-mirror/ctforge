@@ -228,6 +228,8 @@ json_object *ctforge_banopen_dump(int argc, char **argv)
 	int map_fd;
 	struct file_open_target_key key, *prev = NULL;
 	__u32 val;
+	(void)argc;
+	(void)argv;
 
 	if (!result || !global_blocked || !user_blocked || !stats)
 		goto err;
@@ -363,6 +365,8 @@ err:
 json_object *ctforge_banopen_log(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -382,6 +386,8 @@ json_object *ctforge_banopen_log(int argc, char **argv)
 json_object *ctforge_banopen_help(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -397,6 +403,8 @@ json_object *ctforge_banopen_init(int argc, char **argv)
 	json_object *result = json_object_new_object();
 	__u32 key;
 	__u64 zero = 0;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -440,6 +448,8 @@ json_object *ctforge_banopen_init(int argc, char **argv)
 json_object *ctforge_banopen_exit(int argc, char **argv)
 {
 	json_object *result = NULL;
+	(void)argc;
+	(void)argv;
 
 	result = json_object_new_object();
 	if (!result)
