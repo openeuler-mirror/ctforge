@@ -736,7 +736,7 @@ int payload_module_dispatch(const char *params, json_object **result)
 	char *params_copy = NULL;
 	char **argv = NULL;
 	json_object *res = NULL;
-	char *module_name;
+	const char *module_name;
 	char msg[128];
 	int argc;
 
