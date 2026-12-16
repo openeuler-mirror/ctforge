@@ -227,7 +227,7 @@ func (s *Server) handleAIGlobal(w http.ResponseWriter, r *http.Request, auditAct
 		fail(w, http.StatusBadRequest, 40011, err.Error())
 		return
 	}
-	res, err := s.ai.AnalyzeAs(sys, prompt)
+	res, err := s.ai.AnalyzeAs(r.Context(), sys, prompt)
 	if err != nil {
 		fail(w, http.StatusBadGateway, 50212, err.Error())
 		return

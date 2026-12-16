@@ -3,6 +3,7 @@ package ai
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -74,19 +75,19 @@ func (a *Analyzer) Enabled() bool {
 }
 
 // Analyze 调用 OpenAI 兼容端点分析指标
-func (a *Analyzer) Analyze(prompt string) (*Analysis, error) {
-	return a.analyze(sysPrompt(), prompt)
+func (a *Analyzer) Analyze(ctx context.Context, prompt string) (*Analysis, error) {
+	return a.analyze(ctx, sysPrompt(), prompt)
 }
 
 // AnalyzeAs 用自定义人设分析（威胁研判/值班摘要等全局 AI 能力复用同一条链路）。
-func (a *Analyzer) AnalyzeAs(sys, prompt string) (*Analysis, error) {
+func (a *Analyzer) AnalyzeAs(ctx context.Context, sys, prompt string) (*Analysis, error) {
 	if sys == "" {
 		sys = sysPrompt()
 	}
-	return a.analyze(sys, prompt)
+	return a.analyze(ctx, sys, prompt)
 }
 
-func (a *Analyzer) analyze(sys, prompt string) (*Analysis, error) {
+func (a *Analyzer) analyze(ctx context.Context, sys, prompt string) (*Analysis, error) {
 	cfg := a.Config()
 	if !cfg.Enabled || cfg.APIKey == "" {
 		return nil, fmt.Errorf("AI 分析未启用（请先在配置里填 API Key）")
@@ -116,7 +117,7 @@ func (a *Analyzer) analyze(sys, prompt string) (*Analysis, error) {
 	}
 	url = url + "/chat/completions"
 
-	req, err := http.NewRequest("POST", url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
