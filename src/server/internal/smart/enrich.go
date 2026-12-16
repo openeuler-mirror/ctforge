@@ -21,12 +21,12 @@ type DiskView struct {
 	MountOn    string `json:"mount_on,omitempty"`
 
 	// 解析后的 SMART 详情（按通道二选一）
-	NVMe         *NVMeHealth `json:"nvme,omitempty"`
+	NVMe         *NVMeHealth  `json:"nvme,omitempty"`
 	ATAIdentify  *ATAIdentify `json:"ata_identify,omitempty"`
-	ATAAttrs     []Attr      `json:"ata_attrs,omitempty"`
-	AtaThreshold string      `json:"ata_threshold,omitempty"` // passed / exceeded / ""
+	ATAAttrs     []Attr       `json:"ata_attrs,omitempty"`
+	AtaThreshold string       `json:"ata_threshold,omitempty"` // passed / exceeded / ""
 
-	Health  Health  `json:"health"` // ok / warn / fail / unknown / unsupported
+	Health  Health   `json:"health"` // ok / warn / fail / unknown / unsupported
 	Reasons []string `json:"reasons,omitempty"`
 	Error   string   `json:"error,omitempty"` // 采集失败原因
 }

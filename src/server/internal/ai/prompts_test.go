@@ -28,9 +28,9 @@ func TestDutyPrompt(t *testing.T) {
 	d := DutyData{
 		Window: "24h", Hosts: []HostBrief{{Host: "db-1", Online: true, CPU: 12.5}},
 		OnlineRate: 80, Events: []EventBrief{{Host: "db-1", Kind: "offline", At: "2026-12-02 03:00", Note: "离线 5m0s"}},
-		Alerts:     []AlertBrief{{Host: "db-1", Kind: "offline", Level: "error", Title: "db-1 离线", At: "2026-12-02 03:00"}},
-		Tasks:      []TaskBrief{{Task: "备份", Host: "db-1", OK: true, At: "2026-12-02 02:00"}},
-		TaskTotal:  3, TaskOK: 2, TaskFail: 1,
+		Alerts:    []AlertBrief{{Host: "db-1", Kind: "offline", Level: "error", Title: "db-1 离线", At: "2026-12-02 03:00"}},
+		Tasks:     []TaskBrief{{Task: "备份", Host: "db-1", OK: true, At: "2026-12-02 02:00"}},
+		TaskTotal: 3, TaskOK: 2, TaskFail: 1,
 	}
 	p := BuildDutyPrompt(d)
 	for _, want := range []string{"24h", "db-1", "离线 5m0s", "备份", "请生成值班交接摘要"} {

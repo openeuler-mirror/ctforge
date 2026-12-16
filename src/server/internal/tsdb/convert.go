@@ -1,16 +1,17 @@
 // 指标转换：MetricsPayload → 时序行。
 //
 // 命名规范（Prometheus 惯例：基础单位 + 后缀）：
-//   ctforge_cpu_usage_percent / ctforge_cpu_steal_percent
-//   ctforge_mem_{total,used,available,cached,buffers}_bytes / ctforge_mem_usage_percent
-//   ctforge_swap_usage_percent
-//   ctforge_disk_{total,used}_bytes / ctforge_disk_usage_percent
-//   ctforge_load{1,5,15} / ctforge_uptime_seconds / ctforge_procs
-//   ctforge_net_{rx,tx}_bytes_per_sec{iface}
-//   ctforge_disk_{read,write}_bytes_per_sec{device} / ctforge_disk_{read,write}_iops{device}
-//   ctforge_disk_util_percent{device}
-//   ctforge_tcp_connections{state}
-//   ctforge_temperature_celsius{chip,sensor}
+//
+//	ctforge_cpu_usage_percent / ctforge_cpu_steal_percent
+//	ctforge_mem_{total,used,available,cached,buffers}_bytes / ctforge_mem_usage_percent
+//	ctforge_swap_usage_percent
+//	ctforge_disk_{total,used}_bytes / ctforge_disk_usage_percent
+//	ctforge_load{1,5,15} / ctforge_uptime_seconds / ctforge_procs
+//	ctforge_net_{rx,tx}_bytes_per_sec{iface}
+//	ctforge_disk_{read,write}_bytes_per_sec{device} / ctforge_disk_{read,write}_iops{device}
+//	ctforge_disk_util_percent{device}
+//	ctforge_tcp_connections{state}
+//	ctforge_temperature_celsius{chip,sensor}
 //
 // 公共标签：agent_id（主机唯一键）+ host（可读名，来自服务端登记信息）。
 // 容量字段 kb→bytes 直乘 1024（agent 上报即 KB）。
