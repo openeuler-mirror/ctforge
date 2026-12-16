@@ -246,7 +246,7 @@ int ops_insmod(json_object *reqmsg, json_object **result, void *user_data)
 		return -1;
 
 	char *saveptr;
-	char *token = strtok_r(msg_copy, " \t\n\r\f\v", &saveptr);
+	const char *token = strtok_r(msg_copy, " \t\n\r\f\v", &saveptr);
 
 	json_object *mod_array = json_object_new_array();
 
@@ -318,7 +318,7 @@ int ops_lsmod(json_object *reqmsg, json_object **result, void *user_data)
 int ops_show(json_object *reqmsg, json_object **result, void *user_data)
 {
 	DIR *dir;
-	struct dirent *de;
+	const struct dirent *de;
 	json_object *result_array;
 	char module_name[NAME_MAX];
 	const char *payload_dir = ctforged_config.payload_dir;
@@ -548,7 +548,8 @@ int ops_ttl(json_object *reqmsg, json_object **result, void *user_data)
 	json_object *msg_obj;
 	const char *params;
 	char *params_copy = NULL;
-	char *token, *save_ptr;
+	const char *token;
+	char *save_ptr;
 	char *apply_cmd = NULL;
 	char *revert_cmd = NULL;
 	char *p;
@@ -593,7 +594,7 @@ int ops_ttl(json_object *reqmsg, json_object **result, void *user_data)
 		char *end;
 		long id_val;
 		int id;
-		char *id_str = strtok_r(NULL, " ", &save_ptr);
+		const char *id_str = strtok_r(NULL, " ", &save_ptr);
 
 		if (!id_str || strtok_r(NULL, " ", &save_ptr)) {
 			*result = ttl_err_json("usage: ttl cancel ID");
