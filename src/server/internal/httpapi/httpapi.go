@@ -619,7 +619,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request, id string)
 	}
 	switch r.Method {
 	case http.MethodGet:
-		resp, err := ac.Request(proto.MsgConfigGet, "", nil, 10*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgConfigGet, "", nil, 10*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -636,7 +636,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request, id string)
 			fail(w, http.StatusBadRequest, 40001, "invalid body: expect {key,value}")
 			return
 		}
-		resp, err := ac.Request(proto.MsgConfigSet, "", kv, 10*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgConfigSet, "", kv, 10*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -677,7 +677,7 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request, id string) 
 			s.streamFileDownload(w, r, ac, path)
 			return
 		}
-		resp, err := ac.Request(proto.MsgFileList, "", proto.FileListPayload{Path: path}, 15*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgFileList, "", proto.FileListPayload{Path: path}, 15*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -698,7 +698,7 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request, id string) 
 			fail(w, http.StatusBadRequest, 40002, "content_base64 is not valid base64")
 			return
 		}
-		resp, err := ac.Request(proto.MsgFileWrite, "", p, 30*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgFileWrite, "", p, 30*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -730,7 +730,7 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request, id string) 
 			fail(w, http.StatusBadRequest, 40003, "action must be mkdir|delete|rename")
 			return
 		}
-		resp, err := ac.Request(msgType, "", payload, 15*time.Second)
+		resp, err := ac.Request(r.Context(), msgType, "", payload, 15*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -760,7 +760,7 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request, id strin
 	switch r.Method {
 	case http.MethodGet:
 		filter := r.URL.Query().Get("filter")
-		resp, err := ac.Request(proto.MsgServiceList, "", proto.ServiceListPayload{Filter: filter}, 20*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgServiceList, "", proto.ServiceListPayload{Filter: filter}, 20*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -782,7 +782,7 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request, id strin
 			fail(w, http.StatusBadRequest, 40001, "invalid body: expect {name,action}")
 			return
 		}
-		resp, err := ac.Request(proto.MsgServiceAction, "", p, 35*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgServiceAction, "", p, 35*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -823,7 +823,7 @@ func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request, id strin
 	}
 	switch {
 	case sub == "updates" && r.Method == http.MethodGet:
-		resp, err := ac.Request(proto.MsgPkgUpdates, "", nil, 65*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgPkgUpdates, "", nil, 65*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -845,7 +845,7 @@ func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request, id strin
 			fail(w, http.StatusBadRequest, 40001, "invalid body")
 			return
 		}
-		resp, err := ac.Request(proto.MsgPkgUpgrade, "", p, 610*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgPkgUpgrade, "", p, 610*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -855,7 +855,7 @@ func (s *Server) handlePackages(w http.ResponseWriter, r *http.Request, id strin
 		s.auth.AddAudit(sess.Username, "pkg_upgrade", id, clientIP(r), res.OK, strings.Join(p.Packages, ","))
 		ok(w, res)
 	case sub == "history" && r.Method == http.MethodGet:
-		resp, err := ac.Request(proto.MsgPkgHistory, "", nil, 30*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgPkgHistory, "", nil, 30*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -887,7 +887,7 @@ func (s *Server) handleSecurity(w http.ResponseWriter, r *http.Request, id strin
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgSecurityAudit, "", nil, 30*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgSecurityAudit, "", nil, 30*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -1200,7 +1200,7 @@ func (s *Server) handleSysUsers(w http.ResponseWriter, r *http.Request, id strin
 	sess := sessionFrom(r.Context())
 
 	if r.Method == http.MethodGet {
-		resp, err := ac.Request(proto.MsgSysUserList, "", nil, 20*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgSysUserList, "", nil, 20*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -1239,7 +1239,7 @@ func (s *Server) handleSysUsers(w http.ResponseWriter, r *http.Request, id strin
 			fail(w, http.StatusBadRequest, 40002, "密码至少 6 个字符")
 			return
 		}
-		resp, err := ac.Request(proto.MsgSysUserPasswd, "", p, 20*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgSysUserPasswd, "", p, 20*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -1254,7 +1254,7 @@ func (s *Server) handleSysUsers(w http.ResponseWriter, r *http.Request, id strin
 			fail(w, http.StatusBadRequest, 40001, "invalid body: expect {username,lock}")
 			return
 		}
-		resp, err := ac.Request(proto.MsgSysUserLock, "", p, 20*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgSysUserLock, "", p, 20*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -1296,7 +1296,7 @@ func (s *Server) handleSysLog(w http.ResponseWriter, r *http.Request, id string)
 		Keyword:  q.Get("keyword"),
 		Lines:    lines,
 	}
-	resp, err := ac.Request(proto.MsgSysLog, "", payload, 35*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgSysLog, "", payload, 35*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -1332,7 +1332,7 @@ func (s *Server) handleNet(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	switch sub {
 	case "traffic":
-		resp, err := ac.Request(proto.MsgNetTraffic, "", nil, 15*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgNetTraffic, "", nil, 15*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -1387,7 +1387,7 @@ func (s *Server) handleNet(w http.ResponseWriter, r *http.Request, id string) {
 			"tx_rate":    txRate,
 		})
 	case "conn":
-		resp, err := ac.Request(proto.MsgNetConn, "", nil, 15*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgNetConn, "", nil, 15*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -1434,7 +1434,7 @@ func (s *Server) handleExec(w http.ResponseWriter, r *http.Request, id string) {
 		p.TimeoutSec = 60
 	}
 	// 超时时间比 agent 侧多 5s 缓冲
-	resp, err := ac.Request(proto.MsgCmdExec, "", p, time.Duration(p.TimeoutSec+5)*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgCmdExec, "", p, time.Duration(p.TimeoutSec+5)*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -1470,12 +1470,12 @@ func splitPath(s string) []string {
 // streamFileDownload 分块拉取并流式写出，支持任意大小文件。
 // 关键点：不把整个文件读进内存，边收边写。
 func (s *Server) streamFileDownload(w http.ResponseWriter, r *http.Request, ac interface {
-	Request(msgType, sessionID string, payload any, timeout time.Duration) (*proto.Message, error)
+	Request(ctx context.Context, msgType, sessionID string, payload any, timeout time.Duration) (*proto.Message, error)
 }, path string) {
 	const chunkSize = 3 * 1024 * 1024
 
 	// 先取第一块，拿到文件总大小
-	resp, err := ac.Request(proto.MsgFileRead, "", proto.FileReadPayload{
+	resp, err := ac.Request(r.Context(), proto.MsgFileRead, "", proto.FileReadPayload{
 		Path: path, Offset: 0, Limit: chunkSize,
 	}, 60*time.Second)
 	if err != nil {
@@ -1540,7 +1540,7 @@ func (s *Server) streamFileDownload(w http.ResponseWriter, r *http.Request, ac i
 
 	// 循环拉剩余块
 	for offset < total {
-		resp, err := ac.Request(proto.MsgFileRead, "", proto.FileReadPayload{
+		resp, err := ac.Request(r.Context(), proto.MsgFileRead, "", proto.FileReadPayload{
 			Path: path, Offset: offset, Limit: chunkSize,
 		}, 120*time.Second)
 		if err != nil {

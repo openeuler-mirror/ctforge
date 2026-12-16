@@ -275,7 +275,7 @@ func (s *Server) handleBaselineRefresh(w http.ResponseWriter, r *http.Request) {
 				results[i] = res
 				return
 			}
-			resp, err := ac.Request(proto.MsgSecurityAudit, "", nil, 30*time.Second)
+			resp, err := ac.Request(r.Context(), proto.MsgSecurityAudit, "", nil, 30*time.Second)
 			if err != nil {
 				res.Error = err.Error()
 				results[i] = res

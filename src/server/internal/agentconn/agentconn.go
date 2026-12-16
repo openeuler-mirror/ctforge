@@ -1,6 +1,7 @@
 package agentconn
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -544,11 +545,12 @@ func (ac *AgentConn) write(m *proto.Message) error {
 	return proto.Encode(ac.conn, m)
 }
 
-// Request 发送请求并等待 ack/error 应答（用于 config/file 类操作）。
+// Request 发送请求并等待 ack/error 应答（用于 config/file 类操作）；
+// ctx 取消（如浏览器断开）时提前中止等待，timeout 仍为兜底上限。
 // 非错误应答要求非空载荷：现网 agent 的应答恒带 JSON 载荷（未匹配消息
 // 也回显式 error 对象），空载荷应答只来自畸形/半成品帧——放行会让调用
 // 方拿零值结构体当成功结果回传浏览器（Ok:false 假失败/空数据假成功）。
-func (ac *AgentConn) Request(msgType string, sessionID string, payload any, timeout time.Duration) (*proto.Message, error) {
+func (ac *AgentConn) Request(ctx context.Context, msgType string, sessionID string, payload any, timeout time.Duration) (*proto.Message, error) {
 	id := fmt.Sprintf("req-%d", time.Now().UnixNano())
 	ch := make(chan *proto.Message, 1)
 	ac.pending.Store(id, ch)
@@ -572,6 +574,8 @@ func (ac *AgentConn) Request(msgType string, sessionID string, payload any, time
 			return nil, fmt.Errorf("agent %s reply without payload", resp.Type)
 		}
 		return resp, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	case <-time.After(timeout):
 		return nil, errors.New("agent response timeout")
 	}

@@ -1152,7 +1152,7 @@ func (s *Server) handleFileEdit(w http.ResponseWriter, r *http.Request, id strin
 			fail(w, http.StatusBadRequest, 40001, "missing path")
 			return
 		}
-		resp, err := ac.Request(proto.MsgFileRead, "", map[string]string{"path": path}, 30*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgFileRead, "", map[string]string{"path": path}, 30*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return
@@ -1214,7 +1214,7 @@ func (s *Server) handleFileEdit(w http.ResponseWriter, r *http.Request, id strin
 			"content_base64": base64Encode([]byte(req.Content)),
 			"append":         false,
 		}
-		resp, err := ac.Request(proto.MsgFileWrite, "", payload, 30*time.Second)
+		resp, err := ac.Request(r.Context(), proto.MsgFileWrite, "", payload, 30*time.Second)
 		if err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 			return

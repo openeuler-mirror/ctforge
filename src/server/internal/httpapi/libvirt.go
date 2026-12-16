@@ -52,7 +52,7 @@ func (s *Server) handleLibvirtList(w http.ResponseWriter, r *http.Request, id st
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgLibvirtList, "", nil, 35*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgLibvirtList, "", nil, 35*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -84,7 +84,7 @@ func (s *Server) handleLibvirtInfo(w http.ResponseWriter, r *http.Request, id st
 		fail(w, http.StatusBadRequest, 40002, "invalid domain")
 		return
 	}
-	resp, err := ac.Request(proto.MsgLibvirtInfo, "", proto.LibvirtInfoPayload{
+	resp, err := ac.Request(r.Context(), proto.MsgLibvirtInfo, "", proto.LibvirtInfoPayload{
 		Domain: domain,
 	}, 35*time.Second)
 	if err != nil {
@@ -128,7 +128,7 @@ func (s *Server) handleLibvirtAction(w http.ResponseWriter, r *http.Request, id 
 		fail(w, http.StatusBadRequest, 40003, "action not allowed")
 		return
 	}
-	resp, err := ac.Request(proto.MsgLibvirtAction, "", p, 60*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgLibvirtAction, "", p, 60*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
