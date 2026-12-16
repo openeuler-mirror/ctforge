@@ -132,6 +132,8 @@ json_object *ctforge_antikey_dump(int argc, char **argv)
 {
 	int map_fd;
 	__u32 key, *prev_key = NULL;
+	(void)argc;
+	(void)argv;
 	/* The map value is a u32: a narrower buffer would make the
 	 * lookup syscall overwrite adjacent stack bytes.
 	 */
@@ -238,6 +240,8 @@ json_object *ctforge_antikey_log(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	int map_fd;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -262,6 +266,8 @@ json_object *ctforge_antikey_log(int argc, char **argv)
 json_object *ctforge_antikey_help(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -277,6 +283,8 @@ json_object *ctforge_antikey_init(int argc, char **argv)
 	json_object *result = json_object_new_object();
 	__u32 key;
 	__u64 zero = 0;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -317,6 +325,8 @@ json_object *ctforge_antikey_init(int argc, char **argv)
 json_object *ctforge_antikey_exit(int argc, char **argv)
 {
 	json_object *result = NULL;
+	(void)argc;
+	(void)argv;
 
 	result = json_object_new_object();
 	if (!result)
