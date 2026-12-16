@@ -211,8 +211,6 @@ json_object *ctforge_antirm_dump(int argc, char **argv)
 		err = bpf_map_get_next_key(protected_files_mapfd, prev_key,
 					   key);
 		if (err) {
-			if (errno == ENOENT)
-				err = 0;
 			break;
 		}
 

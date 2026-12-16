@@ -251,8 +251,6 @@ json_object *ctforge_banopen_dump(int argc, char **argv)
 	while (1) {
 		err = bpf_map_get_next_key(map_fd, prev, &key);
 		if (err) {
-			if (errno == ENOENT)
-				err = 0;
 			break;
 		}
 		if (!bpf_map_lookup_elem(map_fd, &key, &val)) {

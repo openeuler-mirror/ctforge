@@ -142,8 +142,6 @@ json_object *ctforge_bannetlisten_dump(int argc, char **argv)
 		err = bpf_map_get_next_key(protected_ports_mapfd, prev_key,
 					   key);
 		if (err) {
-			if (errno == ENOENT)
-				err = 0;
 			break;
 		}
 
