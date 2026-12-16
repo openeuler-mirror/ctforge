@@ -196,8 +196,8 @@ void collector_log_external(const char *module_name,
 }
 
 /* v1 structured record: typed fields + escaped ctx string */
-static int collector_on_event_v1(struct collector_entry *e,
-				 struct ctforge_event *ev)
+static int collector_on_event_v1(const struct collector_entry *e,
+				 const struct ctforge_event *ev)
 {
 	time_t now = time(NULL);
 	struct tm tm_buf;
@@ -256,8 +256,8 @@ static int collector_on_event_v1(struct collector_entry *e,
 /* legacy record: 256-byte string, kept until every module is
  * converted to struct ctforge_event
  */
-static int collector_on_event_legacy(struct collector_entry *e,
-				     struct ebpf_log *msg)
+static int collector_on_event_legacy(const struct collector_entry *e,
+				     const struct ebpf_log *msg)
 {
 	time_t now = time(NULL);
 	struct tm tm_buf;
@@ -283,9 +283,14 @@ static int collector_on_event_legacy(struct collector_entry *e,
 	return 0;
 }
 
+/* 'data' stays non-const: this handler is registered through libbpf's
+ * ring_buffer__new, whose sample callback type (ring_buffer_sample_fn)
+ * fixes void *data; a const-qualified parameter would make this
+ * function's type incompatible with the registration slot. */
+// cppcheck-suppress constParameterCallback
 static int collector_on_event(void *ctx, void *data, size_t data_sz)
 {
-	struct collector_entry *e = ctx;
+	const struct collector_entry *e = ctx;
 
 	if (data_sz == sizeof(struct ctforge_event)) {
 		collector_on_event_v1(e, data);
