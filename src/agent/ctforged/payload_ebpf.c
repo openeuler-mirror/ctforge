@@ -12,7 +12,7 @@
 #include <dlfcn.h>
 
 static so_func_t module_find_symbol(struct module_info *mi,
-				    char *module_name, char *sym_name)
+				    const char *module_name, const char *sym_name)
 {
 	char symbol_full_name[PATH_MAX];
 	so_func_t sym_func;
@@ -174,7 +174,6 @@ err_close:
 static int ebpf_unload(struct module_info *mi)
 {
 	json_object *result;
-	int ret;
 
 	if (!mi->module_ops.exit) {
 		pr_dbg("module %s exit func not found!", mi->module_name);
@@ -205,7 +204,7 @@ static int ebpf_unload(struct module_info *mi)
 
 	dlerror();
 	if (mi->dl_handle) {
-		ret = dlclose(mi->dl_handle);
+		int ret = dlclose(mi->dl_handle);
 		mi->dl_handle = NULL;
 		pr_dbg("dlclose %s so handle ret=%d", mi->module_name, ret);
 	}
@@ -219,12 +218,12 @@ static int ebpf_unload(struct module_info *mi)
 static json_object *ebpf_dispatch(struct module_info *mi, int argc,
 				  char **argv)
 {
-	char *sym_name = (argc == 1) ? (char *)"help" : argv[1];
+	const char *sym_name = (argc == 1) ? "help" : argv[1];
 	so_func_t so_func = module_find_symbol(mi, mi->module_name,
 					       sym_name);
-	char msg[128];
-
 	if (!so_func) {
+		char msg[128];
+
 		snprintf(msg, sizeof(msg), "mod '%s' symbol '%s' not found",
 			 mi->module_name, sym_name);
 		return payload_err_json(msg);
