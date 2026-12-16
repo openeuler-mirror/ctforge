@@ -219,6 +219,22 @@ struct elf_reader {
 	struct payload_elf_proc *ctx;
 };
 
+/* gcc's -fanalyzer reports a NULL destination in the append below
+ * that is an exploration artifact, not a real one: the analyzer
+ * merges the reader-thread loop states and imagines a buffer whose
+ * data pointer is NULL while its capacity is nonzero. data only
+ * ever holds the checked result of realloc and stays NULL only
+ * while the capacity is zero, so a nonzero chunk always takes the
+ * grow branch first; clang --analyze reports this file clean, and
+ * raising --param=analyzer-max-enodes-per-path makes the gcc
+ * finding disappear. Hide this single warning from gcc's analyzer
+ * around this function only; the !__clang__ guard keeps the pragma
+ * away from the production build and the clang gates, whose
+ * analyzer stays active. */
+#if !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wanalyzer-null-argument"
+#endif
 static int elf_line_buf_append(struct elf_line_buf *lb, const char *chunk,
 			       size_t n)
 {
@@ -245,6 +261,9 @@ static int elf_line_buf_append(struct elf_line_buf *lb, const char *chunk,
 	lb->len += n;
 	return 0;
 }
+#if !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 /* hand every complete line in the buffer to @emit and drop it;
  * lines are NUL-terminated in place (the newline byte is
@@ -910,7 +929,7 @@ static json_object *elf_dispatch(struct module_info *mi, int argc,
 {
 	json_object *reply = NULL, *res;
 	const char *method = (argc > 1) ? argv[1] : "help";
-	char args[512];
+	char args[512] = { 0 };
 	size_t off = 0;
 	const char *err;
 	int ret;
