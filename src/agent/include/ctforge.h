@@ -248,7 +248,7 @@ struct module_info {
 	struct module_ops module_ops;	/* ebpf backend only */
 	void *dl_handle;		/* ebpf backend only */
 	struct list_head list;
-	__u32 payload_fd;
+	int payload_fd;		/* decompressed payload memfd, -1 when none */
 	size_t payload_size;
 	/* kind-specific backend; set before the module is registered */
 	const struct payload_backend *backend;
