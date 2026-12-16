@@ -86,8 +86,8 @@ func TestDisabledWriterIsNoOp(t *testing.T) {
 	if !w.disabled {
 		t.Fatal("empty url should disable writer")
 	}
-	w.Start()  // no-op，不得 panic / 起协程
-	w.Stop()   // no-op
+	w.Start() // no-op，不得 panic / 起协程
+	w.Stop()  // no-op
 	w.Enqueue([]Line{{Name: "x", Labels: nil, Value: 1, TS: 1}})
 	if sent, dropped := w.Stats(); sent != 0 || dropped != 0 {
 		t.Errorf("disabled writer stats = %d/%d, want 0/0", sent, dropped)

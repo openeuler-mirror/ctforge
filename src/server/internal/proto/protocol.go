@@ -169,30 +169,30 @@ type MetricsPayload struct {
 	// Class 分级上报标记（v2 agent）：fast/temp/disk/host 四级频率各自独立上报，
 	// 每级报文只携带本级字段的最新值，未携带字段为零值。
 	// 空 = 旧版全量报文（所有字段一次上报），服务端按全量处理。
-	Class          string  `json:"class,omitempty"`
-	UptimeSec      uint64  `json:"uptime_sec"`
-	CPUPercent     float64 `json:"cpu_percent"`
-	CPUStealPct    float64 `json:"cpu_steal_percent,omitempty"` // 虚机被宿主偷走的时间占比
-	Load1          float64 `json:"load1"`
-	Load5          float64 `json:"load5"`
-	Load15         float64 `json:"load15"`
-	MemTotalKB     uint64  `json:"mem_total_kb"`
-	MemUsedKB      uint64  `json:"mem_used_kb"`
-	MemPercent     float64 `json:"mem_percent"`
-	MemAvailableKB uint64  `json:"mem_available_kb,omitempty"` // 可用内存（权威值）
-	MemCachedKB    uint64  `json:"mem_cached_kb,omitempty"`
-	MemBuffersKB   uint64  `json:"mem_buffers_kb,omitempty"`
-	SwapTotalKB    uint64  `json:"swap_total_kb"`
-	SwapUsedKB     uint64  `json:"swap_used_kb"`
-	SwapPercent    float64 `json:"swap_percent,omitempty"` // swap 使用率（内存压力领先指标）
-	DiskTotalKB    uint64  `json:"disk_total_kb"`
-	DiskUsedKB     uint64  `json:"disk_used_kb"`
-	DiskPercent    float64 `json:"disk_percent"`
-	Net    []NetRateItem `json:"net,omitempty"`    // 周期扩展：网卡速率
-	DiskIO []DiskIOItem  `json:"disk_io,omitempty"` // 周期扩展：磁盘 IO（独立基线）
-	TCP    *TCPStates    `json:"tcp,omitempty"`     // 周期扩展：TCP 连接状态计数
-	Temps  []TempItem    `json:"temps,omitempty"`   // 周期扩展：hwmon 温度
-	Procs  int           `json:"procs"`
+	Class          string        `json:"class,omitempty"`
+	UptimeSec      uint64        `json:"uptime_sec"`
+	CPUPercent     float64       `json:"cpu_percent"`
+	CPUStealPct    float64       `json:"cpu_steal_percent,omitempty"` // 虚机被宿主偷走的时间占比
+	Load1          float64       `json:"load1"`
+	Load5          float64       `json:"load5"`
+	Load15         float64       `json:"load15"`
+	MemTotalKB     uint64        `json:"mem_total_kb"`
+	MemUsedKB      uint64        `json:"mem_used_kb"`
+	MemPercent     float64       `json:"mem_percent"`
+	MemAvailableKB uint64        `json:"mem_available_kb,omitempty"` // 可用内存（权威值）
+	MemCachedKB    uint64        `json:"mem_cached_kb,omitempty"`
+	MemBuffersKB   uint64        `json:"mem_buffers_kb,omitempty"`
+	SwapTotalKB    uint64        `json:"swap_total_kb"`
+	SwapUsedKB     uint64        `json:"swap_used_kb"`
+	SwapPercent    float64       `json:"swap_percent,omitempty"` // swap 使用率（内存压力领先指标）
+	DiskTotalKB    uint64        `json:"disk_total_kb"`
+	DiskUsedKB     uint64        `json:"disk_used_kb"`
+	DiskPercent    float64       `json:"disk_percent"`
+	Net            []NetRateItem `json:"net,omitempty"`     // 周期扩展：网卡速率
+	DiskIO         []DiskIOItem  `json:"disk_io,omitempty"` // 周期扩展：磁盘 IO（独立基线）
+	TCP            *TCPStates    `json:"tcp,omitempty"`     // 周期扩展：TCP 连接状态计数
+	Temps          []TempItem    `json:"temps,omitempty"`   // 周期扩展：hwmon 温度
+	Procs          int           `json:"procs"`
 }
 
 // NetRateItem 网卡速率（agent 差分窗口内的 bytes/s）
@@ -693,22 +693,22 @@ type UpgradeResult struct {
 // ---- 硬件信息 ----
 
 type HardwareResult struct {
-	CPUModel       string        `json:"cpu_model"`
-	CPUCores       int           `json:"cpu_cores"`
-	CPUThreads     int           `json:"cpu_threads"`
-	CPUMHz         float64       `json:"cpu_mhz,omitempty"`
-	MemTotalKB     uint64        `json:"mem_total_kb"`
-	SwapTotalKB    uint64        `json:"swap_total_kb"`
-	Disks          []DiskInfo    `json:"disks"`
-	NetCards       []NetCardInfo `json:"net_cards"`
+	CPUModel    string        `json:"cpu_model"`
+	CPUCores    int           `json:"cpu_cores"`
+	CPUThreads  int           `json:"cpu_threads"`
+	CPUMHz      float64       `json:"cpu_mhz,omitempty"`
+	MemTotalKB  uint64        `json:"mem_total_kb"`
+	SwapTotalKB uint64        `json:"swap_total_kb"`
+	Disks       []DiskInfo    `json:"disks"`
+	NetCards    []NetCardInfo `json:"net_cards"`
 	// PCI/USB 不用 omitempty：老 agent 上报里没有这两个字段，解码为 nil，
 	// 服务端原样输出 null——前端以 null=需升级、[]=已采集但无设备 区分。
-	PCIDevs []PCIItem `json:"pci"`
-	USBDevs []USBItem `json:"usb"`
-	Virtualization string        `json:"virtualization,omitempty"`
-	MachineID      string        `json:"machine_id,omitempty"`
-	BIOSVendor     string        `json:"bios_vendor,omitempty"`
-	BoardName      string        `json:"board_name,omitempty"`
+	PCIDevs        []PCIItem `json:"pci"`
+	USBDevs        []USBItem `json:"usb"`
+	Virtualization string    `json:"virtualization,omitempty"`
+	MachineID      string    `json:"machine_id,omitempty"`
+	BIOSVendor     string    `json:"bios_vendor,omitempty"`
+	BoardName      string    `json:"board_name,omitempty"`
 }
 
 type DiskInfo struct {
@@ -875,14 +875,14 @@ type CrashEvent struct {
 // CrashLogEntry 是单次崩溃现场。Source 标数据来源：
 // vmcore（kdump 落盘，最权威）/ journal_prev（上次启动）/ journal_current（当前启动）。
 type CrashLogEntry struct {
-	Source    string        `json:"source"`
-	CrashTime int64         `json:"crash_time"` // epoch 秒；0=不可得
-	Panic     string        `json:"panic,omitempty"`
-	Frames    []CrashFrame  `json:"frames"` // 刻意不加 omitempty：null=agent 未升级
-	Events    []CrashEvent  `json:"events"`
-	Tainted   string        `json:"tainted,omitempty"`
-	RawTail   string        `json:"raw_tail"`
-	Path      string        `json:"path,omitempty"` // vmcore 崩溃文件位置
+	Source    string       `json:"source"`
+	CrashTime int64        `json:"crash_time"` // epoch 秒；0=不可得
+	Panic     string       `json:"panic,omitempty"`
+	Frames    []CrashFrame `json:"frames"` // 刻意不加 omitempty：null=agent 未升级
+	Events    []CrashEvent `json:"events"`
+	Tainted   string       `json:"tainted,omitempty"`
+	RawTail   string       `json:"raw_tail"`
+	Path      string       `json:"path,omitempty"` // vmcore 崩溃文件位置
 }
 
 // CrashLogResult 是一次宕机采集的整包结果。
@@ -890,7 +890,7 @@ type CrashLogResult struct {
 	Entries     []CrashLogEntry `json:"entries"`
 	Total       int             `json:"total"`
 	Kernel      string          `json:"kernel,omitempty"`
-	CollectedAt int64           `json:"collected_at"` // epoch 毫秒
+	CollectedAt int64           `json:"collected_at"`    // epoch 毫秒
 	Stale       bool            `json:"stale,omitempty"` // 服务端标记：离线回看的缓存结果（agent 不发）
 }
 

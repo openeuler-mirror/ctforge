@@ -180,7 +180,7 @@ func renderPNG(code string) ([]byte, error) {
 		}
 	}
 	for range 3 { // 游走噪线：随机起笔，逐像素上下抖动横穿
-		y := 3 + rand.IntN(imgH - 6)
+		y := 3 + rand.IntN(imgH-6)
 		c := grayish()
 		for x := 0; x < imgW; x++ {
 			img.Set(x, y, c)
