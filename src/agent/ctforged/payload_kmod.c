@@ -309,8 +309,7 @@ static json_object *kmod_list_params(struct module_info *mi,
 	return res;
 }
 
-static json_object *kmod_read_param(struct module_info *mi,
-				    const char *base, const char *param)
+static json_object *kmod_read_param(const char *base, const char *param)
 {
 	char path[PATH_MAX];
 	char buf[4096];
@@ -348,8 +347,7 @@ static json_object *kmod_read_param(struct module_info *mi,
 	return res;
 }
 
-static json_object *kmod_write_param(struct module_info *mi,
-				     const char *base, const char *param,
+static json_object *kmod_write_param(const char *base, const char *param,
 				     int argc, char **argv)
 {
 	char path[PATH_MAX];
@@ -426,9 +424,9 @@ static json_object *kmod_dispatch(struct module_info *mi, int argc,
 		return payload_err_json(msg);
 	}
 	if (argc == 2)
-		return kmod_read_param(mi, base, argv[1]);
+		return kmod_read_param(base, argv[1]);
 
-	return kmod_write_param(mi, base, argv[1], argc, argv);
+	return kmod_write_param(base, argv[1], argc, argv);
 }
 
 const struct payload_backend kmod_backend = {
