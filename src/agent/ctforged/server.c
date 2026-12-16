@@ -277,7 +277,7 @@ static int handle_log_event(void *ctx, void *data, size_t data_sz)
 		pr_err("Invalid message size: %zu", data_sz);
 		return -1;
 	}
-	struct ebpf_log *msg = (struct ebpf_log *)data;
+	const struct ebpf_log *msg = (struct ebpf_log *)data;
 
 	/* The producer (bpf_snprintf) terminates the string, but the
 	 * record is a fixed 256-byte array: force termination here so
@@ -1008,7 +1008,6 @@ int start_uv_server(struct ctforge_config *daemon_cfg)
 {
 	const char *listen_addr = daemon_cfg->listen;
 	struct stat st;
-	int r;
 
 	/* async op completions are written back from the loop thread;
 	 * this must be in place before any client can queue an op
@@ -1032,7 +1031,7 @@ int start_uv_server(struct ctforge_config *daemon_cfg)
 		}
 
 		uv_pipe_init(ctforged_uv_loop, &ctforged_unix_server, 0);
-		r = uv_pipe_bind(&ctforged_unix_server, path);
+		int r = uv_pipe_bind(&ctforged_unix_server, path);
 		if (r == 0) {
 			/* Explicit chmod overrides a permissive umask
 			 * (a 0666 umask would otherwise yield 0777).
