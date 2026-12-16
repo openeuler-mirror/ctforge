@@ -565,6 +565,11 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 
+	if (!ctforged_config.listen) {
+		pr_err("No listen address in config\n");
+		return 1;
+	}
+
 	if (strncmp(ctforged_config.listen, "unix://", 7) == 0) {
 		is_unix = 1;
 		uv_pipe_init(loop, &ctforged_sock_client, 0);
