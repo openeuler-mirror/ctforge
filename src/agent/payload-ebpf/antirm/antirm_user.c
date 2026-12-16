@@ -170,8 +170,6 @@ usage:
 
 json_object *ctforge_antirm_dump(int argc, char **argv)
 {
-	int i;
-	int ret;
 	int protected_files_mapfd;
 	struct protected_file_key *key = NULL, *prev_key = NULL;
 	__u32 *value = NULL;

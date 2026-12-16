@@ -222,7 +222,6 @@ json_object *ctforge_banopen_dump(int argc, char **argv)
 	json_object *global_blocked = json_object_new_array();
 	json_object *user_blocked = json_object_new_array();
 	json_object *stats = json_object_new_object();
-	int stats_mapfd;
 	char msg[216];
 	int err;
 	unsigned int num_elems;
@@ -398,7 +397,6 @@ json_object *ctforge_banopen_init(int argc, char **argv)
 	json_object *result = json_object_new_object();
 	__u32 key;
 	__u64 zero = 0;
-	__u32 prot_key = 0, prot_val = 0;
 
 	if (!result)
 		return NULL;
