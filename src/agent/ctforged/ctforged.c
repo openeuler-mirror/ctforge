@@ -133,17 +133,6 @@ int ctforged_init_signal(void)
 	return 0;
 }
 
-static void on_write_done(uv_write_t *req, int status)
-{
-	struct ctforge_write_req *wr = (struct ctforge_write_req *)req->data;
-
-	if (status < 0)
-		pr_err("Write error: %s", uv_strerror(status));
-
-	free(wr->buf);
-	free(wr);
-}
-
 jsonrpc_method_fn find_method(const char *name, void **user_data,
 			      int *is_async)
 {
@@ -226,6 +215,8 @@ int ops_insmod(json_object *reqmsg, json_object **result, void *user_data)
 	char cur_name[NAME_MAX] = { 0 };
 	char cur_params[512] = { 0 };
 
+	(void)user_data;
+
 	/* params must be a plain command string: a non-string type
 	 * would silently serialize to JSON text and be parsed as a
 	 * garbage module name
@@ -295,6 +286,8 @@ int ops_insmod(json_object *reqmsg, json_object **result, void *user_data)
 int ops_lsmod(json_object *reqmsg, json_object **result, void *user_data)
 {
 	json_object *msg_obj;
+
+	(void)user_data;
 
 	if (!json_object_object_get_ex(reqmsg, "params", &msg_obj))
 		return -1;
@@ -428,6 +421,8 @@ int ops_rmmod(json_object *reqmsg, json_object **result, void *user_data)
 	char *msg_copy;
 	const char *msg;
 	char jmsg[128];
+
+	(void)user_data;
 
 	/* params must be a plain command string, see ops_insmod */
 	if (!json_object_object_get_ex(reqmsg, "params", &msg_obj) ||
@@ -729,6 +724,9 @@ int ops_status(json_object *reqmsg, json_object **result, void *user_data)
 
 int ops_events(json_object *reqmsg, json_object **result, void *user_data)
 {
+	(void)reqmsg;
+	(void)user_data;
+
 	return collector_status(result);
 }
 
@@ -768,9 +766,17 @@ int jsonrpc_register_async(const char *method_name, jsonrpc_method_fn fn,
 	return jsonrpc_register_flags(method_name, fn, user_data, 1);
 }
 
+static void payload_init_task(void *arg)
+{
+	(void)arg;
+	payload_init();
+}
+
 int main(int argc, char **argv)
 {
 	int ret;
+
+	(void)argv;
 
 	/* 进程启动时刻：ops_status uptime_sec 数据源 */
 	ctforged_start_time = time(NULL);
@@ -864,7 +870,7 @@ int main(int argc, char **argv)
 	register_cleanup(workpool_cleanup, "workpool_cleanup");
 
 	pr_info("Workpool add payload_init");
-	if (threadpool_add(workpool, (void (*)(void *))payload_init, NULL))
+	if (threadpool_add(workpool, payload_init_task, NULL))
 		pr_err("Failed to queue payload_init task");
 
 	pr_info("Register ops method");

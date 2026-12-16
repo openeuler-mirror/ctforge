@@ -352,11 +352,6 @@ struct ctforge_conn_ctx {
 	int refs;
 };
 
-struct ctforge_write_req {
-	uv_write_t req;
-	char *buf;
-};
-
 typedef int (*jsonrpc_method_fn)(json_object *params, json_object **result,
 				 void *user_data);
 
