@@ -69,6 +69,8 @@ json_object *ctforge_auditnet_init(int argc, char **argv)
 json_object *ctforge_auditnet_exit(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;

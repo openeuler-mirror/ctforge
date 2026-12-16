@@ -72,6 +72,8 @@ json_object *ctforge_auditpriv_init(int argc, char **argv)
 json_object *ctforge_auditpriv_exit(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;

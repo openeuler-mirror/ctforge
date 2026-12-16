@@ -177,6 +177,8 @@ json_object *ctforge_biba_dump(int argc, char **argv)
 	json_object *rules = json_object_new_array();
 	json_object *users = json_object_new_array();
 	json_object *stats = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result || !rules || !stats || !users)
 		goto err;
@@ -310,6 +312,8 @@ json_object *ctforge_biba_log(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	int map_fd;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -334,6 +338,8 @@ json_object *ctforge_biba_log(int argc, char **argv)
 json_object *ctforge_biba_help(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -349,6 +355,8 @@ json_object *ctforge_biba_init(int argc, char **argv)
 	json_object *result = json_object_new_object();
 	__u32 key;
 	__u64 zero = 0;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -388,6 +396,8 @@ json_object *ctforge_biba_init(int argc, char **argv)
 json_object *ctforge_biba_exit(int argc, char **argv)
 {
 	json_object *result = NULL;
+	(void)argc;
+	(void)argv;
 
 	result = json_object_new_object();
 	if (!result)
