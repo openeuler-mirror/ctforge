@@ -191,11 +191,7 @@ json_object *ctforge_bannetconnect_dump(int argc, char **argv)
 	(void)argv;
 
 	/* Allocate memory */
-	key = malloc(sizeof(struct {
-		__u32 ip_addr;
-		__u16 port;
-		__u16 protocol;
-	}));
+	key = malloc(sizeof(*key));
 	value = malloc(sizeof(__u32));
 	if (!key || !value) {
 		free(key);
