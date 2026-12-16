@@ -479,6 +479,7 @@ int ops_rmmod(json_object *reqmsg, json_object **result, void *user_data)
 		json_object_array_add(mod_array, data_obj);
 		token = strtok_r(NULL, " \t\n\r\f\v", &saveptr);
 	}
+	free(msg_copy);
 	*result = mod_array;
 	return 0;
 }
