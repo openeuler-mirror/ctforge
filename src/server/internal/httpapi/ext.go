@@ -387,7 +387,7 @@ func (s *Server) handlePortForwards(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.CreatedBy = sess.Username
-		if err := s.pf.Create(&f); err != nil {
+		if err := s.pf.Create(r.Context(), &f); err != nil {
 			fail(w, http.StatusBadGateway, 50211, err.Error())
 			return
 		}

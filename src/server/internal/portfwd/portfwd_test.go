@@ -1,10 +1,12 @@
 package portfwd
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"sync"
 	"testing"
+	"time"
 
 	"ctforge/server/internal/agentconn"
 	"ctforge/server/internal/proto"
@@ -90,10 +92,10 @@ func TestCreateRejectsDuplicateID(t *testing.T) {
 	m, client := pfTestEnv(t)
 	pfAgentLoop(client)
 
-	if err := m.Create(&Forward{ID: "pf-a", AgentID: "pf-agent", TargetPort: 38401, LocalPort: 22}); err != nil {
+	if err := m.Create(context.Background(), &Forward{ID: "pf-a", AgentID: "pf-agent", TargetPort: 38401, LocalPort: 22}); err != nil {
 		t.Fatalf("首个创建应成功: %v", err)
 	}
-	if err := m.Create(&Forward{ID: "pf-a", AgentID: "pf-agent", TargetPort: 38402, LocalPort: 22}); err == nil {
+	if err := m.Create(context.Background(), &Forward{ID: "pf-a", AgentID: "pf-agent", TargetPort: 38402, LocalPort: 22}); err == nil {
 		t.Fatal("同 ID 二次创建必须拒绝（放行会覆盖先者成幽灵转发）")
 	}
 	if list := m.List(); len(list) != 1 || list[0].TargetPort != 38401 {
@@ -148,12 +150,12 @@ func TestCreateDuplicateIDInFlightRejected(t *testing.T) {
 
 	done1 := make(chan error, 1)
 	go func() {
-		done1 <- m.Create(&Forward{ID: "pf-b", AgentID: "pf-agent", TargetPort: 38411, LocalPort: 22})
+		done1 <- m.Create(context.Background(), &Forward{ID: "pf-b", AgentID: "pf-agent", TargetPort: 38411, LocalPort: 22})
 	}()
 	<-firstOpen // #1 已扣在 agent 请求阶段（注册前的全部窗口）
 
 	// 同 ID、不同端口：在途窗口内必须拒绝
-	if err := m.Create(&Forward{ID: "pf-b", AgentID: "pf-agent", TargetPort: 38412, LocalPort: 22}); err == nil {
+	if err := m.Create(context.Background(), &Forward{ID: "pf-b", AgentID: "pf-agent", TargetPort: 38412, LocalPort: 22}); err == nil {
 		t.Fatal("同 ID 创建在途时必须拒绝：dup 检查与注册之间的窗口放行会覆盖先者成幽灵转发") // RED on HEAD
 	}
 
@@ -167,5 +169,40 @@ func TestCreateDuplicateIDInFlightRejected(t *testing.T) {
 	}
 	if err := m.Close("pf-b"); err != nil {
 		t.Fatalf("close: %v", err)
+	}
+}
+
+// TestCreateAbortsOnContextCancel 请求域取消必须即时打断 pf_open。
+// RED on HEAD（r384/r389 ctx 传播家族）：Create 用 context.Background()
+// 发 agent 请求，浏览器断连后 handler goroutine 要挂满 15s 超时。
+// 假 agent 只读不答，ctx 在 150ms 取消，Create 必须在 2s 内带错返回。
+func TestCreateAbortsOnContextCancel(t *testing.T) {
+	m, client := pfTestEnv(t)
+
+	// 假 agent 只读不答（r389 net.Pipe 教训：必须排空请求帧，
+	// 否则写超时会污染计时断言）。
+	go func() {
+		for {
+			if _, err := proto.Decode(client); err != nil {
+				return
+			}
+		}
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := &Forward{AgentID: "pf-agent", TargetPort: 38421, LocalPort: 22}
+	started := time.Now()
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		cancel()
+	}()
+	err := m.Create(ctx, f)
+	elapsed := time.Since(started)
+	if err == nil {
+		t.Fatal("agent 不应答，Create 必须失败")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("ctx 取消后 Create 应立即返回，实际耗时 %v", elapsed)
 	}
 }
