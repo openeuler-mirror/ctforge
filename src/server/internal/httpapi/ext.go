@@ -523,7 +523,7 @@ func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request, id stri
 	metrics["offline_count"] = a.OfflineCount
 
 	prompt := ai.BuildPrompt(a.Hostname, a.OSVersion, a.Kernel, metrics, hw)
-	res, err := s.ai.Analyze(prompt)
+	res, err := s.ai.Analyze(r.Context(), prompt)
 	if err != nil {
 		fail(w, http.StatusBadGateway, 50212, err.Error())
 		return
@@ -887,7 +887,7 @@ func (s *Server) handleCrashAnalyze(w http.ResponseWriter, r *http.Request, id s
 		data.Sites = append(data.Sites, brief)
 	}
 
-	analysis, err := s.ai.AnalyzeAs(ai.CrashSysPrompt(), ai.BuildCrashPrompt(data))
+	analysis, err := s.ai.AnalyzeAs(r.Context(), ai.CrashSysPrompt(), ai.BuildCrashPrompt(data))
 	if err != nil {
 		fail(w, http.StatusBadGateway, 50212, err.Error())
 		return
