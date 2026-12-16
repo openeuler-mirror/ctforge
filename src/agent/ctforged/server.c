@@ -216,49 +216,6 @@ static void make_raw_res(struct ctforge_conn_ctx *ctx, const char *raw_msg)
 }
 
 /**
- * @brief Construct and send a JSON-formatted response.
- */
-static void make_json_res(struct ctforge_conn_ctx *ctx, int taskid, int type,
-			  const char *method, const char *msg)
-{
-	if (!ctx || !method || !msg)
-		return;
-
-	json_object *root = json_object_new_object();
-
-	if (!root) {
-		make_raw_res(ctx, "Failed to create JSON root object");
-		return;
-	}
-
-	json_object_object_add(root, "type", json_object_new_int(type));
-	json_object_object_add(root, "taskid", json_object_new_int(taskid));
-	json_object_object_add(root, "message", json_object_new_string(msg));
-
-	const char *json_str =
-		json_object_to_json_string_ext(root, JSON_C_TO_STRING_SPACED);
-
-	if (!json_str) {
-		json_object_put(root);
-		make_raw_res(ctx, "Failed to serialize JSON");
-		return;
-	}
-
-	char *dup_msg = strdup(json_str);
-
-	json_object_put(root);
-	if (!dup_msg) {
-		make_raw_res(ctx, "strdup failed: out of memory");
-		return;
-	}
-
-	if (send_message_to_client(ctx, dup_msg) != 0)
-		pr_err("Failed to send JSON response");
-
-	free(dup_msg);
-}
-
-/**
  * @brief Send an error message as raw text.
  */
 static void make_err_res(struct ctforge_conn_ctx *ctx, const char *err_msg)
@@ -921,6 +878,8 @@ static void on_client_read(uv_stream_t *stream, ssize_t nread,
 static void alloc_buffer(uv_handle_t *handle, size_t suggested_size,
 			 uv_buf_t *buf)
 {
+	(void)handle;
+
 	buf->base = (char *)malloc(suggested_size);
 
 	/* libuv convention: len = 0 tells the loop allocation failed */
