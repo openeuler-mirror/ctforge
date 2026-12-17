@@ -280,20 +280,19 @@ json_object *ctforge_banopen_dump(int argc, char **argv)
 	num_elems = 0;
 	map_fd = skel->maps.user_blocked_files.map_fd;
 	if (map_fd >= 0) {
-		struct file_open_user_target_key key, *prev = NULL;
-		__u32 val;
+		struct file_open_user_target_key ukey, *uprev = NULL;
 
-		while (bpf_map_get_next_key(map_fd, prev, &key) == 0) {
-			if (bpf_map_lookup_elem(map_fd, &key, &val) == 0 &&
+		while (bpf_map_get_next_key(map_fd, uprev, &ukey) == 0) {
+			if (bpf_map_lookup_elem(map_fd, &ukey, &val) == 0 &&
 			    val) {
-				unsigned int maj = (key.dev >> 20) & 0xfff;
-				unsigned int min = key.dev & 0xfffff;
+				unsigned int maj = (ukey.dev >> 20) & 0xfff;
+				unsigned int min = ukey.dev & 0xfffff;
 
 				json_object *entry = json_object_new_object();
 
 				json_object_object_add(
 					entry, "dev",
-					json_object_new_uint64(key.dev));
+					json_object_new_uint64(ukey.dev));
 				json_object_object_add(
 					entry, "major",
 					json_object_new_int(maj));
@@ -302,14 +301,14 @@ json_object *ctforge_banopen_dump(int argc, char **argv)
 					json_object_new_int(min));
 				json_object_object_add(
 					entry, "ino",
-					json_object_new_uint64(key.ino));
+					json_object_new_uint64(ukey.ino));
 				json_object_object_add(
 					entry, "uid",
-					json_object_new_uint64(key.uid));
+					json_object_new_uint64(ukey.uid));
 
 				json_object_array_add(user_blocked, entry);
 			}
-			prev = &key;
+			uprev = &ukey;
 			num_elems++;
 		}
 	}
@@ -319,23 +318,23 @@ json_object *ctforge_banopen_dump(int argc, char **argv)
 
 	map_fd = skel->maps.stats.map_fd;
 	if (map_fd >= 0) {
-		__u64 val;
-		__u32 key;
+		__u64 count;
+		__u32 stat_key;
 
-		key = 0;
-		if (bpf_map_lookup_elem(map_fd, &key, &val) == 0)
+		stat_key = 0;
+		if (bpf_map_lookup_elem(map_fd, &stat_key, &count) == 0)
 			json_object_object_add(stats, "file_open_attempts",
-					       json_object_new_uint64(val));
+					       json_object_new_uint64(count));
 
-		key = 1;
-		if (bpf_map_lookup_elem(map_fd, &key, &val) == 0)
+		stat_key = 1;
+		if (bpf_map_lookup_elem(map_fd, &stat_key, &count) == 0)
 			json_object_object_add(stats, "blocked_opens",
-					       json_object_new_uint64(val));
+					       json_object_new_uint64(count));
 
-		key = 2;
-		if (bpf_map_lookup_elem(map_fd, &key, &val) == 0)
+		stat_key = 2;
+		if (bpf_map_lookup_elem(map_fd, &stat_key, &count) == 0)
 			json_object_object_add(stats, "allowed_opens",
-					       json_object_new_uint64(val));
+					       json_object_new_uint64(count));
 	}
 	json_object_object_add(result, "statistics", stats);
 
