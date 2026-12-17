@@ -104,7 +104,6 @@ int BPF_PROG(security_file_open, struct file *file, int ret)
 	int mode = f_flags & O_ACCMODE;
 
 	bool should_block = false;
-	const char *action = "UNKNOWN";
 
 	if (mode == O_RDONLY) {
 		if (*inode_label >= *uid_label) {
@@ -119,7 +118,6 @@ int BPF_PROG(security_file_open, struct file *file, int ret)
 			return 0;
 		}
 		should_block = true;
-		action = "BLOCK";
 	} else if (mode == O_WRONLY) {
 		if (*inode_label <= *uid_label) {
 			/* *-Integrity (no write up): a subject may only
@@ -133,7 +131,6 @@ int BPF_PROG(security_file_open, struct file *file, int ret)
 			return 0;
 		}
 		should_block = true;
-		action = "BLOCK";
 	} else if (mode == O_RDWR || mode == (O_RDWR | O_WRONLY)) {
 		/* read+write needs both directional rules to hold at
 		 * once, which for Biba means equal labels (the equal
@@ -143,7 +140,6 @@ int BPF_PROG(security_file_open, struct file *file, int ret)
 		 * letting it escape judgement.
 		 */
 		should_block = true;
-		action = "BLOCK";
 	} else {
 		/* unreachable: f_flags & O_ACCMODE is 2 bits and all
 		 * four values are handled above
@@ -166,7 +162,7 @@ int BPF_PROG(security_file_open, struct file *file, int ret)
 				BPF_CORE_READ(file, f_path.dentry, d_name.name);
 			/* Prepare args for bpf_snprintf */
 			__u64 args[5] = { (__u64)pid, (__u64)filename,
-					  fkey.dev, fkey.ino, (__u64)action };
+					  fkey.dev, fkey.ino, (__u64)"BLOCK" };
 			long len;
 
 			len = bpf_snprintf(
