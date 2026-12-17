@@ -39,6 +39,8 @@ SEC("fmod_ret/security_key_permission")
 int BPF_PROG(security_key_permission, key_ref_t key_ref,
 	     const struct cred *cred, enum key_need_perm need_perm, int ret)
 {
+	(void)ctx;
+	(void)key_ref;
 	/* Only intervene if previous LSM hooks allowed the operation */
 	if (ret != 0)
 		return ret;

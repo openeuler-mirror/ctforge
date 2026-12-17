@@ -94,6 +94,8 @@ SEC("fmod_ret/security_inode_unlink")
 int BPF_PROG(security_inode_unlink, struct inode *dir, struct dentry *dentry,
 	     int ret)
 {
+	(void)ctx;
+	(void)dir;
 	if (ret != 0)
 		return ret;
 

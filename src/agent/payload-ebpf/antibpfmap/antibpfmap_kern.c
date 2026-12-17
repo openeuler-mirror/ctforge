@@ -71,6 +71,8 @@ static __always_inline int rule_verdict(u32 tgid, u32 map_id)
 SEC("fmod_ret/security_bpf_map")
 int BPF_PROG(security_bpf_map, struct bpf_map *map, fmode_t fmode, int ret)
 {
+	(void)ctx;
+	(void)fmode;
 	/* Only enforce policy on successful accesses */
 	if (ret != 0)
 		return ret;

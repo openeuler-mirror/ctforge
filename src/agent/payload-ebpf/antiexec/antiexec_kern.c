@@ -97,6 +97,7 @@ send_log_msg(const char *filename, __u64 dev, __u64 ino)
 SEC("fmod_ret/security_bprm_check")
 int BPF_PROG(bprm_check_security, struct linux_binprm *bprm, int ret)
 {
+	(void)ctx;
 	__u64 *count;
 	__u32 stats_key;
 	struct protected_file_key key = {};
