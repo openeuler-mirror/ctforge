@@ -49,6 +49,7 @@ struct {
 SEC("fmod_ret/security_bprm_check")
 int BPF_PROG(bprm_check, struct linux_binprm *bprm, int ret)
 {
+	(void)ctx;
 	/* Always count attempt if feature might be active */
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);

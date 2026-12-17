@@ -153,6 +153,9 @@ SEC("fmod_ret/security_file_ioctl")
 int BPF_PROG(file_ioctl_hook, struct file *file, unsigned int cmd,
 	     unsigned long arg, int ret)
 {
+	(void)ctx;
+	(void)cmd;
+	(void)arg;
 	if (ret != 0)
 		return ret;
 
@@ -167,6 +170,9 @@ SEC("fmod_ret/security_file_ioctl_compat")
 int BPF_PROG(file_ioctl_compat_hook, struct file *file, unsigned int cmd,
 	     unsigned long arg, int ret)
 {
+	(void)ctx;
+	(void)cmd;
+	(void)arg;
 	if (ret != 0)
 		return ret;
 

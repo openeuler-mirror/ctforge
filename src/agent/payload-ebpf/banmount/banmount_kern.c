@@ -44,6 +44,10 @@ SEC("fmod_ret/security_sb_set_mnt_opts")
 int BPF_PROG(security_sb_set_mnt_opts, struct super_block *sb, void *mnt_opts,
 	     unsigned long kern_flags, unsigned long *set_kern_flags, int ret)
 {
+	(void)ctx;
+	(void)mnt_opts;
+	(void)kern_flags;
+	(void)set_kern_flags;
 	/* Always count attempt */
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);

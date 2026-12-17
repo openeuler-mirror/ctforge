@@ -40,6 +40,8 @@ SEC("lsm/task_fix_setuid")
 int BPF_PROG(task_fix_setuid, struct cred *new, const struct cred *old,
 	     int flags)
 {
+	(void)ctx;
+	(void)flags;
 	/* ATTEMPT */
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);
@@ -108,6 +110,8 @@ SEC("lsm/task_fix_setgid")
 int BPF_PROG(task_fix_setgid, struct cred *new, const struct cred *old,
 	     int flags)
 {
+	(void)ctx;
+	(void)flags;
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);
 
@@ -184,6 +188,8 @@ SEC("lsm/bprm_creds_from_file")
 int BPF_PROG(bprm_creds_from_file, struct linux_binprm *bprm,
 	     struct file *file)
 {
+	(void)ctx;
+	(void)file;
 	struct task_struct *task;
 	struct msg_t *log_data;
 	__u32 b_euid, b_egid;

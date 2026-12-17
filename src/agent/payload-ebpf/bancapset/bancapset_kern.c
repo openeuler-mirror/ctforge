@@ -40,6 +40,9 @@ int BPF_PROG(capset_hook, struct cred *new, const struct cred *old,
 	     kernel_cap_t *effective, kernel_cap_t *inheritable,
 	     kernel_cap_t *permitted, int ret)
 {
+	(void)ctx;
+	(void)new;
+	(void)old;
 	if (ret != 0)
 		return ret;
 
