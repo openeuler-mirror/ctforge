@@ -37,15 +37,13 @@ struct tc_entry {
 static struct tc_entry *g_tc_list_head;
 static pthread_mutex_t g_tc_list_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static int execute_tc_detach(const char *ifname, unsigned int ifindex,
-			     enum bpf_tc_attach_point point)
+static int execute_tc_detach(const char *ifname, unsigned int ifindex)
 {
 	struct bpf_tc_hook hook = {};
 	int err;
 
 	hook.sz = sizeof(hook);
 	hook.ifindex = ifindex;
-	hook.attach_point = point;
 
 	fprintf(stdout,
 		"Info: Destroying TC hook (clsact qdisc) on %s (ifindex=%u)...\n",
@@ -145,8 +143,7 @@ static void tc_list_cleanup_all(void)
 	while (curr) {
 		struct tc_entry *next = curr->next;
 
-		execute_tc_detach(curr->ifname, curr->ifindex,
-				  curr->attach_point);
+		execute_tc_detach(curr->ifname, curr->ifindex);
 
 		free(curr);
 		curr = next;
