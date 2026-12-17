@@ -29,18 +29,26 @@
 /* 把命令整体转义进单引号里，避免 bash -c 只取第一个词 */
 static char *xrun_cmd(const char *cmd, int timeout_sec) {
     char wrapped[8192];
-    size_t qcap = strlen(cmd) * 2 + 128;
+    /* Worst case: every char is a quote, each expanding to '\'' (4 bytes). */
+    size_t qcap = strlen(cmd) * 4 + 1;
     char *q = malloc(qcap);
     if (!q) return NULL;
     size_t j = 0;
     for (const char *p = cmd; *p; p++) {
-        if (*p == '\'') { q[j++] = '\''; q[j++] = '\\'; q[j++] = '\''; }
-        else q[j++] = *p;
+        if (*p == '\'') {
+            /* close quote + escaped quote + reopen quote: '\'' */
+            if (j + 4 > qcap) { free(q); return NULL; }
+            q[j++] = '\''; q[j++] = '\\'; q[j++] = '\''; q[j++] = '\'';
+        } else {
+            if (j + 1 > qcap) { free(q); return NULL; }
+            q[j++] = *p;
+        }
     }
     q[j] = 0;
-    snprintf(wrapped, sizeof(wrapped), "timeout %d bash -c '%s' 2>/dev/null", timeout_sec, q);
+    int wlen = snprintf(wrapped, sizeof(wrapped), "timeout %d bash -c '%s' 2>/dev/null", timeout_sec, q);
     free(q);
-    if (strlen(wrapped) >= sizeof(wrapped)) return NULL;
+    /* snprintf returns the would-be length; detect the truncation it clamped. */
+    if (wlen < 0 || (size_t)wlen >= sizeof(wrapped)) return NULL;
     FILE *f = popen(wrapped, "r");
     if (!f) return NULL;
     size_t cap = 16384, n = 0;
