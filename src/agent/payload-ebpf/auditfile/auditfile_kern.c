@@ -88,6 +88,7 @@ static __always_inline void send_event(__u32 pid, __u32 uid, __u64 dev,
 SEC("fmod_ret/security_file_open")
 int BPF_PROG(file_open_hook, struct file *file, int ret)
 {
+	(void)ctx;
 	struct inode *inode;
 	struct watched_key key = {};
 	__u64 id = bpf_get_current_pid_tgid();

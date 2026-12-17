@@ -104,6 +104,7 @@ SEC("fmod_ret/security_vm_enough_memory_mm")
 int BPF_PROG(security_vm_enough_memory_mm, struct mm_struct *mm, long pages,
 	     int ret)
 {
+	(void)ctx;
 	if (ret != 0)
 		return ret;
 

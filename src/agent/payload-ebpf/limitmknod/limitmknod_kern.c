@@ -45,6 +45,9 @@ SEC("fmod_ret/security_inode_mknod")
 int BPF_PROG(inode_mknod, struct inode *dir, struct dentry *dentry,
 	     umode_t mode, dev_t dev, int ret)
 {
+	(void)ctx;
+	(void)dir;
+	(void)dev;
 	if (ret != 0)
 		return ret;
 

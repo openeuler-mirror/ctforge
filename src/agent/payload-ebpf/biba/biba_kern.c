@@ -60,6 +60,7 @@ struct {
 SEC("fmod_ret/security_file_open")
 int BPF_PROG(security_file_open, struct file *file, int ret)
 {
+	(void)ctx;
 	if (ret != 0)
 		return ret;
 
