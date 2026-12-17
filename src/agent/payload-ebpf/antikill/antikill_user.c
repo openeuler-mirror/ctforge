@@ -88,7 +88,7 @@ static int get_file_inode_devid(const char *path, __u64 *inode, __u32 *devid)
  */
 json_object *ctforge_antikill_update(int argc, char **argv)
 {
-	char *target;
+	const char *target;
 	int action;
 	int err;
 	int map_fd;

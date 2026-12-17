@@ -52,7 +52,7 @@ json_object *ctforge_antimmap_update(int argc, char **argv)
 {
 	/* update FILEPATH ACTION or update global ACTION */
 	/* action: 0=allowed, 1=blocked */
-	char *target;
+	const char *target;
 	int action;
 	int err;
 	int blocked_map_fd;

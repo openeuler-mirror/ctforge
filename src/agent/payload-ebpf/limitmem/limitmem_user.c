@@ -39,7 +39,9 @@ struct user_mem_value {
 
 json_object *ctforge_limitmem_update(int argc, char **argv)
 {
-	char *uid_str, *quota_str, *endp;
+	const char *uid_str;
+	const char *quota_str;
+	char *endp;
 	unsigned long uid_val;
 	long long quota;
 	int err;

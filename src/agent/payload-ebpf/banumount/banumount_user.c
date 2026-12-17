@@ -76,7 +76,7 @@ json_object *ctforge_banumount_update(int argc, char **argv)
 	if (argc != 4)
 		goto usage;
 
-	char *path = argv[2];
+	const char *path = argv[2];
 	u32 action = (u32)atoi(argv[3]);
 
 	if (action != 0 && action != 1) {

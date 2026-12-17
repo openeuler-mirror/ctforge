@@ -48,8 +48,8 @@ static int get_dev_ino_by_path(const char *path, unsigned long long *dev,
 
 json_object *ctforge_filemac_update(int argc, char **argv)
 {
-	char *target;
-	char *perm_str;
+	const char *target;
+	const char *perm_str;
 	int map_fd;
 	struct protected_file_key key;
 	__u32 policy = 0;

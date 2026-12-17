@@ -182,7 +182,7 @@ json_object *ctforge_lockdown_dump(int argc, char **argv)
 {
 	int map_fd;
 	int key, prev_key;
-	int *prev_key_ptr = NULL;
+	const int *prev_key_ptr = NULL;
 	__u32 val;
 	int err;
 	size_t i;

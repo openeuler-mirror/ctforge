@@ -58,7 +58,7 @@ static int get_dev_ino_by_path(const char *path, unsigned long long *dev,
 
 static uid_t get_uid_by_name(const char *username)
 {
-	struct passwd *pw = getpwnam(username);
+	const struct passwd *pw = getpwnam(username);
 
 	if (!pw) {
 		fprintf(stderr, "User '%s' not found\n", username);

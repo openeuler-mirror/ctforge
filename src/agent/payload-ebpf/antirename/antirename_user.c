@@ -50,7 +50,7 @@ static int get_dev_ino_by_path(const char *path, unsigned long long *dev,
 
 json_object *ctforge_antirename_update(int argc, char **argv)
 {
-	char *target;
+	const char *target;
 	int action;
 	int err;
 	int map_fd;
