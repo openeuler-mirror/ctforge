@@ -150,7 +150,7 @@ func (m *Manager) Create(t *Task) error {
 		return fmt.Errorf("cron 和 command 不能为空")
 	}
 	if _, err := ParseCron(t.Cron); err != nil {
-		return fmt.Errorf("cron 表达式无效: %v", err)
+		return fmt.Errorf("cron 表达式无效: %w", err)
 	}
 	if t.ID == "" {
 		t.ID = newID()
@@ -177,7 +177,7 @@ func (m *Manager) Update(id string, patch *Task) error {
 	// 已先行修复，此处对齐）。
 	if patch.Cron != "" {
 		if _, err := ParseCron(patch.Cron); err != nil {
-			return fmt.Errorf("cron 表达式无效: %v", err)
+			return fmt.Errorf("cron 表达式无效: %w", err)
 		}
 	}
 	m.mu.Lock()
@@ -377,7 +377,7 @@ func ParseCron(expr string) (*Cron, error) {
 	for i, p := range parts {
 		v, err := parseField(p, ranges[i][0], ranges[i][1])
 		if err != nil {
-			return nil, fmt.Errorf("第 %d 段: %v", i+1, err)
+			return nil, fmt.Errorf("第 %d 段: %w", i+1, err)
 		}
 		fields[i] = v
 	}

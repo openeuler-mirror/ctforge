@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -92,3 +93,25 @@ func TestAnalyzeAsAbortsOnContextCancel(t *testing.T) {
 	// 主动拆掉被放弃的连接，让 defer 的 srv.Close() 不必等满 3s
 	srv.CloseClientConnections()
 }
+
+// TestAnalyzeWrapsTransportCause 传输层错误必须以 %w 包装：errors.Is/As
+// 需要穿透包装看见原因——浏览器断开时 r.Context() 取消 → client.Do
+// 返回 context.Canceled，调用方靠 errors.Is(err, context.Canceled) 区分
+// “上游故障”与“客户端已走”。旧实现用 %v 嵌入，包装链断裂，探测全盲。
+func TestAnalyzeWrapsTransportCause(t *testing.T) {
+	boom := errors.New("rt-boom")
+	a := NewAnalyzer(&Config{Enabled: true, APIKey: "k", BaseURL: "http://127.0.0.1:1", Model: "m"})
+	a.client = &http.Client{Transport: rtFunc(func(*http.Request) (*http.Response, error) { return nil, boom })}
+	_, err := a.Analyze(context.Background(), "metrics")
+	if err == nil {
+		t.Fatal("expected transport failure")
+	}
+	if !errors.Is(err, boom) { // RED on HEAD
+		t.Fatalf("rt-unwrap-broken: errors.Is cannot see the cause through the wrap: %v", err)
+	}
+}
+
+// rtFunc 让测试注入传输层失败（同包直写未导出的 client 字段）。
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
