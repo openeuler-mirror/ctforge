@@ -82,7 +82,7 @@ json_object *ctforge_banumount_update(int argc, char **argv)
 	if (action != 0 && action != 1) {
 		json_object_object_add(result, "code", json_object_new_int(-1));
 		snprintf(msg, sizeof(msg),
-			 "Invalid action %d, should be 0 or 1", action);
+			 "Invalid action %u, should be 0 or 1", action);
 		json_object_object_add(result, "msg",
 				       json_object_new_string(msg));
 		return result;
