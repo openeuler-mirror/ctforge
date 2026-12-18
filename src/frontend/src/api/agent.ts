@@ -60,7 +60,6 @@ export const login = (username: string, password: string, captchaId: string, cap
     captcha_code: captchaCode,
   });
 export const logout = () => http.post('/auth/logout');
-export const getMe = () => http.get<never, { username: string; role: string }>('/auth/me');
 export const changePassword = (old_password: string, new_password: string) =>
   http.post('/auth/password', { old_password, new_password });
 
@@ -262,7 +261,6 @@ export const getTSDb = (id: string, range: string, custom?: { start: number; end
       ? `/agents/${id}/tsdb?start=${custom.start}&end=${custom.end}`
       : `/agents/${id}/tsdb?range=${encodeURIComponent(range)}`,
   );
-export const getLogs = (id: string, limit = 200) => http.get<never, LogEntry[]>(`/agents/${id}/logs?limit=${limit}`);
 export const analyzeLogs = (id: string, keyword = '', level = '', limit = 200) =>
   http.get<never, { entries: LogEntry[]; stats: Record<string, number> }>(
     `/agents/${id}/logs-analyze?keyword=${encodeURIComponent(keyword)}&level=${level}&limit=${limit}`,
@@ -894,27 +892,6 @@ export const listOrgs = () => http.get<never, OrgUnit[]>('/orgs');
 export const createOrg = (o: Partial<OrgUnit>) => http.post('/orgs', o);
 export const updateOrg = (id: string, o: Partial<OrgUnit>) => http.put(`/orgs/${id}`, o);
 export const deleteOrg = (id: string) => http.delete(`/orgs/${id}`);
-export const getMyGrant = () =>
-  http.get<
-    never,
-    { username: string; role: string; permissions: string[]; scope: MachineScope; expires_at: number; valid: boolean }
-  >('/me/grant');
-
-// ---------- 上下线历史 ----------
-export interface HistEvent {
-  agent_id: string;
-  hostname: string;
-  ip?: string;
-  kind: 'online' | 'offline';
-  at: number;
-  duration_s?: number;
-  latency_ms?: number;
-}
-export const listHistory = (agentId = '', limit = 200) =>
-  http.get<never, HistEvent[]>(`/history?agent_id=${encodeURIComponent(agentId)}&limit=${limit}`);
-export const historyStats = (agentId = '', hours = 24) =>
-  http.get<never, Record<string, number>>(`/history/stats?agent_id=${encodeURIComponent(agentId)}&hours=${hours}`);
-
 // ---------- 端口转发 ----------
 export interface PortForward {
   id: string;
@@ -1147,11 +1124,3 @@ export const getTopology = () => http.get<never, any>('/topology');
 // 并自动补全 sha256 / version（发布版本或内置二进制的校验信息）
 export const remoteUpgrade = (id: string, url?: string, version?: string, sha256?: string) =>
   http.post(`/agents/${id}/upgrade`, { url, version, sha256 });
-export const remoteUninstall = (id: string) => http.post(`/agents/${id}/remote-uninstall`);
-
-// ---------- 终端 ----------
-export function terminalWSUrl(id: string) {
-  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  const token = getToken();
-  return `${proto}://${location.host}/ws/terminal?agent_id=${encodeURIComponent(id)}&token=${encodeURIComponent(token)}`;
-}
