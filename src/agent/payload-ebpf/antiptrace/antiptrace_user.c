@@ -267,6 +267,8 @@ json_object *ctforge_antiptrace_dump(int argc, char **argv)
 	json_object *stats = json_object_new_object();
 	char jmsg[256];
 	int stats_mapfd;
+	(void)argc;
+	(void)argv;
 
 	if (!result || !rules || !stats)
 		goto err;
@@ -411,6 +413,8 @@ json_object *ctforge_antiptrace_log(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	int map_fd;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -436,6 +440,8 @@ json_object *ctforge_antiptrace_log(int argc, char **argv)
 json_object *ctforge_antiptrace_help(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -453,6 +459,8 @@ json_object *ctforge_antiptrace_init(int argc, char **argv)
 	__u32 key;
 	__u64 zero = 0;
 	int err;
+	(void)argc;
+	(void)argv;
 
 	skel = antiptrace_kern__open_and_load();
 	if (!skel) {
@@ -491,6 +499,8 @@ json_object *ctforge_antiptrace_init(int argc, char **argv)
 json_object *ctforge_antiptrace_exit(int argc, char **argv)
 {
 	json_object *result = NULL;
+	(void)argc;
+	(void)argv;
 
 	result = json_object_new_object();
 	if (!result)
