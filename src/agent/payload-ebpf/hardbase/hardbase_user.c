@@ -27,13 +27,12 @@
 struct sysctl_rule {
 	const char *path;	/* proc path below /proc/sys/ */
 	const char *value;	/* baseline value */
-	const char *desc;
 };
 
 static const struct sysctl_rule baseline_rules[] = {
-	{ "kernel/kptr_restrict", "2", "hide kernel pointers" },
-	{ "kernel/dmesg_restrict", "1", "restrict dmesg to CAP_SYSLOG" },
-	{ "kernel/perf_event_paranoid", "3", "disable unprivileged perf" },
+	{ "kernel/kptr_restrict", "2" },
+	{ "kernel/dmesg_restrict", "1" },
+	{ "kernel/perf_event_paranoid", "3" },
 	/*
 	 * 2, not 1: since v6.6 the bpf_unpriv_handler one-way lock
 	 * rejects every write of a value != 1 with EPERM once this
@@ -41,19 +40,19 @@ static const struct sysctl_rule baseline_rules[] = {
 	 * could never be restored. 2 blocks unprivileged BPF just
 	 * the same but stays reversible.
 	 */
-	{ "kernel/unprivileged_bpf_disabled", "2", "disable unprivileged BPF" },
+	{ "kernel/unprivileged_bpf_disabled", "2" },
 	/*
 	 * 2, not KSPP's 3: Yama scope 3 is a one-way setting (it
 	 * cannot be changed again), which would break restore.
 	 */
-	{ "kernel/yama/ptrace_scope", "2", "restrict ptrace to descendants" },
-	{ "kernel/randomize_va_space", "2", "full ASLR" },
-	{ "fs/protected_hardlinks", "1", "restrict hardlink creation" },
-	{ "fs/protected_symlinks", "1", "restrict symlink following" },
-	{ "fs/protected_fifos", "2", "restrict fifo open in sticky dirs" },
-	{ "fs/protected_regular", "2", "restrict file creation in sticky dirs" },
-	{ "fs/suid_dumpable", "0", "no core dumps of suid binaries" },
-	{ "net/core/bpf_jit_harden", "2", "blind BPF JIT constants" },
+	{ "kernel/yama/ptrace_scope", "2" },
+	{ "kernel/randomize_va_space", "2" },
+	{ "fs/protected_hardlinks", "1" },
+	{ "fs/protected_symlinks", "1" },
+	{ "fs/protected_fifos", "2" },
+	{ "fs/protected_regular", "2" },
+	{ "fs/suid_dumpable", "0" },
+	{ "net/core/bpf_jit_harden", "2" },
 };
 
 #define RULE_COUNT (sizeof(baseline_rules) / sizeof(*baseline_rules))
