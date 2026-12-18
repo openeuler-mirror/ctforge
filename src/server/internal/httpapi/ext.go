@@ -16,7 +16,6 @@ import (
 	"ctforge/server/internal/ai"
 	"ctforge/server/internal/auth"
 	"ctforge/server/internal/crash"
-	"ctforge/server/internal/history"
 	"ctforge/server/internal/perms"
 	"ctforge/server/internal/portfwd"
 	"ctforge/server/internal/proto"
@@ -1284,8 +1283,6 @@ func (s *Server) hasPerm(username, perm, agentID string) bool {
 	}
 	return s.perms.Check(username, perm, agentID)
 }
-
-var _ = history.Event{}
 
 // ==================== Docker 管理 ====================
 
