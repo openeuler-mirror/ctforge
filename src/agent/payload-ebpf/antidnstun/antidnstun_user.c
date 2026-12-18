@@ -172,7 +172,6 @@ json_object *ctforge_antidnstun_update(int argc, char **argv)
 	char msg[128];
 	unsigned int size;
 	int map_fd;
-	int err;
 	uint32_t key = 0;
 
 	if (!result)
@@ -205,7 +204,7 @@ json_object *ctforge_antidnstun_update(int argc, char **argv)
 			return result;
 		}
 
-		err = bpf_map_update_elem(map_fd, &key, &size, BPF_ANY);
+		int err = bpf_map_update_elem(map_fd, &key, &size, BPF_ANY);
 		if (err) {
 			json_object_object_add(result, "code",
 					       json_object_new_int(-1));
