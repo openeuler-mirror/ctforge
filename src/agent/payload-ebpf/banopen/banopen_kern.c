@@ -100,6 +100,7 @@ static __always_inline void send_event(enum log_type type, __u32 uid,
 SEC("fmod_ret/security_file_open")
 int BPF_PROG(file_open_hook, struct file *file, int ret)
 {
+	(void)ctx;
 	u64 *count;
 	u32 stats_key;
 	struct file_open_target_key global_key = {};

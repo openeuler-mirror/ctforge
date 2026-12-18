@@ -47,6 +47,10 @@ int BPF_PROG(security_task_prctl, int option, unsigned long arg2,
 	     unsigned long arg3, unsigned long arg4, unsigned long arg5,
 	     int ret)
 {
+	(void)ctx;
+	(void)arg3;
+	(void)arg4;
+	(void)arg5;
 	/* Update attempt counter */
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);

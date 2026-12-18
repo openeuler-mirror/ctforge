@@ -69,6 +69,8 @@ static __always_inline void send_log_msg(const char *action, __u64 port)
 SEC("fmod_ret/security_socket_listen")
 int BPF_PROG(socket_listen_hook, struct socket *sock, int backlog, int ret)
 {
+	(void)ctx;
+	(void)backlog;
 	if (ret != 0)
 		return ret;
 

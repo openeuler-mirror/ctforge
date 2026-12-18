@@ -40,6 +40,7 @@ struct {
 SEC("fmod_ret/security_bpf_prog")
 int BPF_PROG(security_bpf_prog, struct bpf_prog *prog, int ret)
 {
+	(void)ctx;
 	/* Always count attempt */
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);

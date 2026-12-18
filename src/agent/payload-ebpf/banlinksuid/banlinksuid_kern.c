@@ -47,6 +47,9 @@ SEC("fmod_ret/security_inode_link")
 int BPF_PROG(inode_link, struct dentry *old_dentry, struct inode *dir,
 	     struct dentry *new_dentry, int ret)
 {
+	(void)ctx;
+	(void)dir;
+	(void)new_dentry;
 	if (ret != 0)
 		return ret;
 

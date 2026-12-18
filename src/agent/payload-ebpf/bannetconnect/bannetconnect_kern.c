@@ -57,6 +57,7 @@ SEC("fmod_ret/security_socket_connect")
 int BPF_PROG(socket_connect_hook, struct socket *sock, struct sockaddr *addr,
 	     int addrlen, int ret)
 {
+	(void)ctx;
 	if (ret != 0)
 		return ret;
 

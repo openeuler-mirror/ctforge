@@ -60,6 +60,7 @@ static inline bool is_current_user_exempt(void)
 SEC("fmod_ret/security_inode_permission")
 int BPF_PROG(security_inode_permission, struct inode *inode, int mask, int ret)
 {
+	(void)ctx;
 	__u64 dev, ino;
 	__u32 stats_key;
 	__u64 *count;

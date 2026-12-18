@@ -41,6 +41,8 @@ struct {
 SEC("fmod_ret/security_sb_umount")
 int BPF_PROG(security_sb_umount, struct vfsmount *mnt, int flags, int ret)
 {
+	(void)ctx;
+	(void)flags;
 	/* Only enforce policy if previous hooks allowed the operation */
 	if (ret != 0)
 		return ret;
