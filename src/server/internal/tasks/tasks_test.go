@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -286,5 +287,19 @@ func TestNewManagerBacksUpCorruptFile(t *testing.T) {
 	}
 	if _, err := NewManager(dirPath); err == nil {
 		t.Fatal("读错误应原样上抛，不走降级")
+	}
+}
+
+// TestCreateCronErrorUnwraps Create 的 cron 校验错误必须以 %w 包装：
+// Unwrap 非 nil 是调用方 errors.Is/As 可穿透的最小契约。旧实现用 %v
+// 嵌入断链（Unwrap 恒 nil）。
+func TestCreateCronErrorUnwraps(t *testing.T) {
+	m := newTestManager(t)
+	err := m.Create(&Task{Cron: "bad", Command: "x"})
+	if err == nil {
+		t.Fatal("expected cron validation error")
+	}
+	if errors.Unwrap(err) == nil { // RED on HEAD
+		t.Fatalf("cron-unwrap-broken: Unwrap is nil: %v", err)
 	}
 }

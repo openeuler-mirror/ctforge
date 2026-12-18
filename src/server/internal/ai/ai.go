@@ -126,7 +126,7 @@ func (a *Analyzer) analyze(ctx context.Context, sys, prompt string) (*Analysis, 
 
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("AI 调用失败: %v", err)
+		return nil, fmt.Errorf("AI 调用失败: %w", err)
 	}
 	defer resp.Body.Close()
 

@@ -115,7 +115,7 @@ func (m *Manager) Create(ctx context.Context, f *Forward) error {
 		LocalPort:  f.LocalPort,
 	}, 15*time.Second)
 	if err != nil {
-		return fmt.Errorf("agent pf_open failed: %v", err)
+		return fmt.Errorf("agent pf_open failed: %w", err)
 	}
 	var ack proto.AckPayload
 	_ = proto.DecodePayload(resp, &ack)
@@ -129,7 +129,7 @@ func (m *Manager) Create(ctx context.Context, f *Forward) error {
 	if err != nil {
 		// 回滚 agent 侧
 		_ = ac.SendNoWait(proto.MsgPortForwardClose, "", map[string]string{"forward_id": f.ID})
-		return fmt.Errorf("listen %s: %v", addr, err)
+		return fmt.Errorf("listen %s: %w", addr, err)
 	}
 
 	af := &activeForward{
