@@ -110,7 +110,6 @@
       "wechatLogin": "Login with WeChat",
       "accountLogin": "Login with Account",
       "phoneLogin": "Login with Mobile Phone",
-      "loginSuccess": "Login successful",
       "countdown": "Resend after {count} seconds",
       "input": {
         "account": "please enter account",
