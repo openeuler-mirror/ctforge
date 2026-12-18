@@ -565,7 +565,6 @@ json_object *ctforge_firewalld_help(int argc, char **argv)
 static int pin_fwrules_map(int new_fd)
 {
 	__u32 key, next_key, value;
-	char errbuf[128];
 	int err, old_fd;
 
 	old_fd = bpf_obj_get(FWRULES_PIN_PATH);
@@ -584,6 +583,7 @@ static int pin_fwrules_map(int new_fd)
 
 	err = bpf_obj_pin(new_fd, FWRULES_PIN_PATH);
 	if (err) {
+		char errbuf[128];
 		snprintf(errbuf, sizeof(errbuf),
 			 "pin ctk_fwrules to %s failed: %s",
 			 FWRULES_PIN_PATH, strerror(errno));

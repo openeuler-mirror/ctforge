@@ -179,7 +179,6 @@ json_object *ctforge_bannetconnect_dump(int argc, char **argv)
 	struct ip_protocol *key = NULL;
 	struct ip_protocol *prev_key = NULL;
 	__u32 *value = NULL;
-	int err;
 	unsigned int num_elems = 0;
 	char ip_str[INET_ADDRSTRLEN];
 	json_object *result = json_object_new_object();
@@ -223,7 +222,7 @@ json_object *ctforge_bannetconnect_dump(int argc, char **argv)
 
 	/* Iterate through all elements in the map */
 	while (1) {
-		err = bpf_map_get_next_key(blocked_map_fd, prev_key, key);
+		int err = bpf_map_get_next_key(blocked_map_fd, prev_key, key);
 		if (err) {
 			break;
 		}

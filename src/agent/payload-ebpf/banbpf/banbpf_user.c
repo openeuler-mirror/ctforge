@@ -184,13 +184,13 @@ json_object *ctforge_banbpf_dump(int argc, char **argv)
 	json_object *rules = json_object_new_array();
 	json_object *stats = json_object_new_object();
 	int stats_mapfd;
-	char msg[216];
 	unsigned int num_elems = 0;
 	(void)argc;
 	(void)argv;
 
 	map_fd = skel->maps.banned_prog_types.map_fd;
 	if (map_fd < 0) {
+		char msg[216];
 		json_object_object_add(result, "code", json_object_new_int(-1));
 		snprintf(msg, sizeof(msg), "Failed to get map fd");
 		json_object_object_add(result, "msg",
