@@ -66,6 +66,7 @@ struct {
 SEC("fmod_ret/security_inode_permission")
 int BPF_PROG(security_inode_permission, struct inode *inode, int mask, int ret)
 {
+	(void)ctx;
 	if (ret != 0)
 		return ret;
 

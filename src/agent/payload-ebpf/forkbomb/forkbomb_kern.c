@@ -82,6 +82,9 @@ static __always_inline void inc_stat(__u32 which)
 SEC("fmod_ret/security_task_alloc")
 int BPF_PROG(task_alloc, struct task_struct *task, unsigned long clone_flags)
 {
+	(void)ctx;
+	(void)task;
+	(void)clone_flags;
 	__u64 now = bpf_ktime_get_ns();
 	__u32 uid = bpf_get_current_uid_gid() & 0xFFFFFFFF;
 	__u32 cfg_key = 0;

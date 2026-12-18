@@ -124,6 +124,7 @@ SEC("fmod_ret/security_socket_connect")
 int BPF_PROG(socket_connect_hook, struct socket *sock, struct sockaddr *addr,
 	     int addrlen, int ret)
 {
+	(void)ctx;
 	struct sockaddr_in *a4 = (void *)addr;
 	struct sockaddr_in6 *a6 = (void *)addr;
 	struct sock *sk;
@@ -210,6 +211,8 @@ int BPF_PROG(socket_connect_hook, struct socket *sock, struct sockaddr *addr,
 SEC("fmod_ret/security_socket_listen")
 int BPF_PROG(socket_listen_hook, struct socket *sock, int backlog, int ret)
 {
+	(void)ctx;
+	(void)backlog;
 	struct sock *sk;
 	__u64 id = bpf_get_current_pid_tgid();
 	__u32 uid = (__u32)bpf_get_current_uid_gid();
@@ -245,6 +248,8 @@ SEC("fmod_ret/security_socket_accept")
 int BPF_PROG(socket_accept_hook, struct socket *sock, struct socket *newsock,
 	     int ret)
 {
+	(void)ctx;
+	(void)newsock;
 	struct sock *sk;
 	__u64 id = bpf_get_current_pid_tgid();
 	__u32 uid = (__u32)bpf_get_current_uid_gid();

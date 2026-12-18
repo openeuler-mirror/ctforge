@@ -38,6 +38,7 @@ struct {
 SEC("fmod_ret/security_locked_down")
 int BPF_PROG(security_locked_down, enum lockdown_reason what, int ret)
 {
+	(void)ctx;
 	/* Always count attempt */
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);

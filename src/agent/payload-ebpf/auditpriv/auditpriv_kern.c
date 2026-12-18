@@ -132,6 +132,7 @@ SEC("fmod_ret/security_task_fix_setuid")
 int BPF_PROG(task_fix_setuid_hook, struct cred *new,
 	     const struct cred *old, int flags, int ret)
 {
+	(void)ctx;
 	__u64 id = bpf_get_current_pid_tgid();
 	__u32 uid = (__u32)bpf_get_current_uid_gid();
 	__u32 o_uid, o_euid, o_suid, o_fsuid;
@@ -172,6 +173,7 @@ SEC("fmod_ret/security_task_fix_setgid")
 int BPF_PROG(task_fix_setgid_hook, struct cred *new,
 	     const struct cred *old, int flags, int ret)
 {
+	(void)ctx;
 	__u64 id = bpf_get_current_pid_tgid();
 	__u32 uid = (__u32)bpf_get_current_uid_gid();
 	__u32 o_gid, o_egid, o_sgid, o_fsgid;
@@ -211,6 +213,7 @@ int BPF_PROG(capset_hook, struct cred *new, const struct cred *old,
 	     const kernel_cap_t *inheritable,
 	     const kernel_cap_t *permitted, int ret)
 {
+	(void)ctx;
 	__u64 id = bpf_get_current_pid_tgid();
 	__u32 uid = (__u32)bpf_get_current_uid_gid();
 	__u64 o_eff, o_inh, o_perm;
