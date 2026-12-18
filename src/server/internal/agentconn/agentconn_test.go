@@ -1,6 +1,7 @@
 package agentconn
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"testing"
@@ -526,7 +527,7 @@ func TestRequestRejectsPayloadlessReply(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		resp, rerr := ac.Request("config_get", "", nil, 5*time.Second)
+		resp, rerr := ac.Request(context.Background(), "config_get", "", nil, 5*time.Second)
 		done <- result{resp, rerr}
 	}()
 	frame, ferr := proto.Decode(client)
@@ -591,5 +592,59 @@ func TestDispatchPendingSendNeverBlocks(t *testing.T) {
 		}
 	default:
 		t.Fatalf("cap-1 pending 应答不得因非阻塞化被丢弃") // both trees
+	}
+}
+
+// TestRequestAbortsOnContextCancel 端到端：请求上下文取消（浏览器断开）必须
+// 中止 agent RPC 等待——否则 handler goroutine 被钉住跑满整个超时。
+// 只断言我方等待的快速返回；对端是否感知断开不是本包契约。
+func TestRequestAbortsOnContextCancel(t *testing.T) {
+	st := store.New(t.TempDir())
+	srv := NewServer(st, "")
+	srv.SetIdentity("srv-id-ctx", "test", "127.0.0.1", 9000)
+	srv.SetSettings(store.NewSettings(""))
+
+	if ack := dialHandshake(t, srv, "ctx-cancel-1"); !ack.Approved {
+		t.Fatalf("默认批准开启时应自动准入，message=%q", ack.Message)
+	}
+	client, server := net.Pipe()
+	t.Cleanup(func() { client.Close() })
+	go func() {
+		srv.Handle(server)
+		server.Close()
+	}()
+	if err := proto.Encode(client, &proto.Message{ID: "reg-ctx-1", Type: proto.MsgRegister,
+		Payload: proto.MustPayload(map[string]any{"agent_id": "ctx-cancel-1", "hostname": "h-ctx"})}); err != nil {
+		t.Fatalf("encode register: %v", err)
+	}
+	ack, err := proto.Decode(client)
+	if err != nil || ack.Type != proto.MsgAck {
+		t.Fatalf("注册应答异常: %v type=%s", err, ackType(ack))
+	}
+	ac, ok := srv.Get("ctx-cancel-1")
+	if !ok {
+		t.Fatal("注册后应能取到活动连接")
+	}
+
+	// agent 侧读走请求帧但永不回帧（模拟 agent 卡死）。net.Pipe 无缓冲：
+	// 不排空请求帧会阻塞服务端写满 15s 写超时，污染计时窗口。
+	go func() {
+		_, _ = proto.Decode(client)
+	}()
+
+	// 调用方取消 ctx 后，等待必须立刻中止而非跑满 3s
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		cancel() // 模拟浏览器中途断开
+	}()
+	start := time.Now()
+	_, err = ac.Request(ctx, "config_get", "", nil, 3*time.Second)
+	if d := time.Since(start); d >= 1500*time.Millisecond {
+		t.Fatalf("agent RPC 等待应随 ctx 取消快速中止，实际耗时 %v", d) // RED on HEAD
+	}
+	if err != context.Canceled {
+		t.Fatalf("期望 context.Canceled，实际 %v", err)
 	}
 }

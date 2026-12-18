@@ -114,7 +114,7 @@ func main() {
 				if !ok {
 					continue
 				}
-				resp, err := ac.Request("task_run", "", map[string]any{
+				resp, err := ac.Request(context.Background(), "task_run", "", map[string]any{
 					"task_id": "adhoc", "command": command, "timeout_sec": timeoutSec,
 				}, time.Duration(timeoutSec+5)*time.Second)
 				if err != nil {
@@ -150,7 +150,7 @@ func main() {
 		if !online {
 			return false, -1, "", "", 0, false, fmt.Errorf("agent offline: %s", agentID)
 		}
-		resp, err := ac.Request("task_run", "", map[string]any{
+		resp, err := ac.Request(context.Background(), "task_run", "", map[string]any{
 			"task_id": "adhoc", "command": command, "timeout_sec": timeoutSec,
 		}, time.Duration(timeoutSec+5)*time.Second)
 		if err != nil {

@@ -3,6 +3,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -497,7 +498,7 @@ func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request, id stri
 
 	// 采集硬件信息
 	hw := map[string]any{}
-	if resp, err := ac.Request(proto.MsgHardware, "", nil, 25*time.Second); err == nil {
+	if resp, err := ac.Request(r.Context(), proto.MsgHardware, "", nil, 25*time.Second); err == nil {
 		_ = json.Unmarshal(resp.Payload, &hw)
 	}
 
@@ -548,7 +549,7 @@ func (s *Server) handleHardware(w http.ResponseWriter, r *http.Request, id strin
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgHardware, "", nil, 25*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgHardware, "", nil, 25*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -575,7 +576,7 @@ func (s *Server) handleDiskIO(w http.ResponseWriter, r *http.Request, id string)
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgDiskIO, "", nil, 15*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgDiskIO, "", nil, 15*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -605,7 +606,7 @@ func (s *Server) handleDiskSmart(w http.ResponseWriter, r *http.Request, id stri
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgDiskSmart, "", nil, 60*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgDiskSmart, "", nil, 60*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -637,7 +638,7 @@ func (s *Server) handleLoginLog(w http.ResponseWriter, r *http.Request, id strin
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgLoginLog, "", nil, 15*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgLoginLog, "", nil, 15*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -665,7 +666,7 @@ func (s *Server) handleRebootLog(w http.ResponseWriter, r *http.Request, id stri
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgRebootLog, "", nil, 15*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgRebootLog, "", nil, 15*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -692,7 +693,7 @@ func handleAgentLog[T any](s *Server, w http.ResponseWriter, r *http.Request, id
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(msg, "", nil, 15*time.Second)
+	resp, err := ac.Request(r.Context(), msg, "", nil, 15*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -720,7 +721,7 @@ func (s *Server) handleKernelLog(w http.ResponseWriter, r *http.Request, id stri
 
 // pullCrashLog 拉取目标主机的宕机采集；在线拉取失败或 agent 离线时降级
 // 回放缓存（Stale=true）。返回 (结果, 0, "") 或 (nil, 业务码, 消息)。
-func (s *Server) pullCrashLog(id string) (*proto.CrashLogResult, int, string) {
+func (s *Server) pullCrashLog(ctx context.Context, id string) (*proto.CrashLogResult, int, string) {
 	serveCached := func() (*proto.CrashLogResult, bool) {
 		data, _ := s.st.CachedCrashLog(id)
 		if len(data) == 0 {
@@ -741,7 +742,7 @@ func (s *Server) pullCrashLog(id string) (*proto.CrashLogResult, int, string) {
 		return nil, 50201, "agent offline"
 	}
 	// journalctl 两级查询各 15s 超时 + vmcore 读取，整体预算放宽到 45s
-	resp, err := ac.Request(proto.MsgCrashLog, "", nil, 45*time.Second)
+	resp, err := ac.Request(ctx, proto.MsgCrashLog, "", nil, 45*time.Second)
 	if err != nil {
 		if cached, hit := serveCached(); hit {
 			return cached, 0, ""
@@ -763,7 +764,7 @@ const crashCacheTTL = 10 * time.Minute
 // getCrashLog 采集口径统一入口。默认缓存优先：TTL 内的缓存直接回放
 // （agent 恰好离线时补标 stale），refresh=true 跳过缓存强制在线重采；
 // 缓存缺失、超龄或重采失败时走 pullCrashLog 的降级回看。
-func (s *Server) getCrashLog(id string, refresh bool) (*proto.CrashLogResult, int, string) {
+func (s *Server) getCrashLog(ctx context.Context, id string, refresh bool) (*proto.CrashLogResult, int, string) {
 	if !refresh {
 		if data, at := s.st.CachedCrashLog(id); len(data) > 0 && time.Since(time.UnixMilli(at)) < crashCacheTTL {
 			var res proto.CrashLogResult
@@ -775,7 +776,7 @@ func (s *Server) getCrashLog(id string, refresh bool) (*proto.CrashLogResult, in
 			}
 		}
 	}
-	return s.pullCrashLog(id)
+	return s.pullCrashLog(ctx, id)
 }
 
 // GET /api/agents/{id}/crash-log
@@ -790,7 +791,7 @@ func (s *Server) handleCrashLog(w http.ResponseWriter, r *http.Request, id strin
 	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
 		return
 	}
-	res, code, msg := s.getCrashLog(id, r.URL.Query().Get("refresh") == "1")
+	res, code, msg := s.getCrashLog(r.Context(), id, r.URL.Query().Get("refresh") == "1")
 	if res == nil {
 		fail(w, statusOfCode(code), code, msg)
 		return
@@ -808,7 +809,7 @@ func (s *Server) handleCrashMatch(w http.ResponseWriter, r *http.Request, id str
 	if s.requirePerm(w, r, perms.PermSysLog, id) == nil {
 		return
 	}
-	res, code, msg := s.getCrashLog(id, r.URL.Query().Get("refresh") == "1")
+	res, code, msg := s.getCrashLog(r.Context(), id, r.URL.Query().Get("refresh") == "1")
 	if res == nil {
 		fail(w, statusOfCode(code), code, msg)
 		return
@@ -843,7 +844,7 @@ func (s *Server) handleCrashAnalyze(w http.ResponseWriter, r *http.Request, id s
 		fail(w, http.StatusNotFound, 40401, "agent not found")
 		return
 	}
-	res, code, msg := s.getCrashLog(id, r.URL.Query().Get("refresh") == "1")
+	res, code, msg := s.getCrashLog(r.Context(), id, r.URL.Query().Get("refresh") == "1")
 	if res == nil {
 		fail(w, statusOfCode(code), code, msg)
 		return
@@ -1191,7 +1192,7 @@ func (s *Server) handleRemoteUpgrade(w http.ResponseWriter, r *http.Request, id 
 			}
 		}
 	}
-	resp, err := ac.Request(proto.MsgUpgrade, "", proto.UpgradePayload{
+	resp, err := ac.Request(r.Context(), proto.MsgUpgrade, "", proto.UpgradePayload{
 		URL: req.URL, SHA256: req.SHA256, Version: req.Version,
 	}, 320*time.Second)
 	if err != nil {
@@ -1304,7 +1305,7 @@ func (s *Server) handleDockerContainers(w http.ResponseWriter, r *http.Request, 
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgDockerList, "", nil, 30*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgDockerList, "", nil, 30*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -1331,7 +1332,7 @@ func (s *Server) handleDockerImages(w http.ResponseWriter, r *http.Request, id s
 		fail(w, http.StatusBadGateway, 50201, "agent offline")
 		return
 	}
-	resp, err := ac.Request(proto.MsgDockerImages, "", nil, 25*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgDockerImages, "", nil, 25*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -1364,7 +1365,7 @@ func (s *Server) handleDockerAction(w http.ResponseWriter, r *http.Request, id s
 		fail(w, http.StatusBadRequest, 40001, "invalid body")
 		return
 	}
-	resp, err := ac.Request(proto.MsgDockerAction, "", p, 70*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgDockerAction, "", p, 70*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -1393,7 +1394,7 @@ func (s *Server) handleDockerLogs(w http.ResponseWriter, r *http.Request, id str
 	if lines <= 0 || lines > 2000 {
 		lines = 200
 	}
-	resp, err := ac.Request(proto.MsgDockerLogs, "", proto.DockerLogsPayload{
+	resp, err := ac.Request(r.Context(), proto.MsgDockerLogs, "", proto.DockerLogsPayload{
 		ContainerID: r.URL.Query().Get("container_id"),
 		Lines:       lines,
 	}, 35*time.Second)
@@ -1430,7 +1431,7 @@ func (s *Server) handleDockerInspect(w http.ResponseWriter, r *http.Request, id 
 		fail(w, http.StatusBadRequest, 40001, "missing container_id")
 		return
 	}
-	resp, err := ac.Request(proto.MsgDockerInspect, "", map[string]string{"container_id": cid}, 30*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgDockerInspect, "", map[string]string{"container_id": cid}, 30*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -1476,7 +1477,7 @@ func (s *Server) handleDockerCreate(w http.ResponseWriter, r *http.Request, id s
 		fail(w, http.StatusBadRequest, 40002, "需要 image 和 name")
 		return
 	}
-	resp, err := ac.Request(proto.MsgDockerCreate, "", p, 120*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgDockerCreate, "", p, 120*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -1511,7 +1512,7 @@ func (s *Server) handleDockerCompose(w http.ResponseWriter, r *http.Request, id 
 		fail(w, http.StatusBadRequest, 40002, "需要 action")
 		return
 	}
-	resp, err := ac.Request(proto.MsgDockerCompose, "", p, 180*time.Second)
+	resp, err := ac.Request(r.Context(), proto.MsgDockerCompose, "", p, 180*time.Second)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -1586,13 +1587,13 @@ func (s *Server) handleChangeServerIP(w http.ResponseWriter, r *http.Request, id
 
 	// 依次下发：server_host → server_port，最后触发重连
 	type kv = proto.ConfigKV
-	if _, err := ac.Request(proto.MsgConfigSet, "", kv{Key: "server_host", Value: req.ServerHost}, 10*time.Second); err != nil {
+	if _, err := ac.Request(r.Context(), proto.MsgConfigSet, "", kv{Key: "server_host", Value: req.ServerHost}, 10*time.Second); err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, "set server_host: "+err.Error())
 		return
 	}
 	if req.ServerPort > 0 {
 		portStr := strconv.Itoa(req.ServerPort)
-		if _, err := ac.Request(proto.MsgConfigSet, "", kv{Key: "server_port", Value: portStr}, 10*time.Second); err != nil {
+		if _, err := ac.Request(r.Context(), proto.MsgConfigSet, "", kv{Key: "server_port", Value: portStr}, 10*time.Second); err != nil {
 			fail(w, http.StatusGatewayTimeout, 50401, "set server_port: "+err.Error())
 			return
 		}

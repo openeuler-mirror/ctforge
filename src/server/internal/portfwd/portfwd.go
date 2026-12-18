@@ -3,6 +3,7 @@
 package portfwd
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -106,7 +107,7 @@ func (m *Manager) Create(f *Forward) error {
 	f.CreatedAt = time.Now().UnixMilli()
 
 	// 1. 通知 agent 开启转发
-	resp, err := ac.Request(proto.MsgPortForwardOpen, "", proto.PortForwardOpenPayload{
+	resp, err := ac.Request(context.Background(), proto.MsgPortForwardOpen, "", proto.PortForwardOpenPayload{
 		ForwardID:  f.ID,
 		TargetHost: f.TargetHost,
 		TargetPort: f.TargetPort,

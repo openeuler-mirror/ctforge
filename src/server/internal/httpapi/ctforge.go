@@ -166,7 +166,7 @@ func (s *Server) handleCtforge(w http.ResponseWriter, r *http.Request, id string
 	case "mod":
 		timeout = 15 * time.Second
 	}
-	resp, err := ac.Request(msgType, "", payload, timeout)
+	resp, err := ac.Request(r.Context(), msgType, "", payload, timeout)
 	if err != nil {
 		fail(w, http.StatusGatewayTimeout, 50401, err.Error())
 		return
@@ -247,7 +247,7 @@ func (s *Server) handleCtforgeLogs(w http.ResponseWriter, r *http.Request, id st
 		"for f in /var/log/ctforge/ctforge_service.log /var/log/ctforge/ctforge_kernel.log; do"+
 			" if [ -f \"$f\" ]; then echo \"===== $f =====\"; tail -n %d \"$f\"; fi; done", lines)
 
-	resp, err := ac.Request(proto.MsgCmdExec, "", proto.CmdExecPayload{
+	resp, err := ac.Request(r.Context(), proto.MsgCmdExec, "", proto.CmdExecPayload{
 		Command:    cmd,
 		TimeoutSec: 20,
 		Shell:      "/bin/sh",
@@ -343,7 +343,7 @@ func (s *Server) handleCtforgeEventlog(w http.ResponseWriter, r *http.Request, i
 		"f=/var/log/ctforge/events/events-$(date +%%Y%%m%%d).jsonl; "+
 			"if [ -f \"$f\" ]; then tail -n %d \"$f\"; fi", rawTail)
 
-	resp, err := ac.Request(proto.MsgCmdExec, "", proto.CmdExecPayload{
+	resp, err := ac.Request(r.Context(), proto.MsgCmdExec, "", proto.CmdExecPayload{
 		Command:    cmd,
 		TimeoutSec: 20,
 		Shell:      "/bin/sh",
@@ -427,7 +427,7 @@ func (s *Server) handleCtforgeDeploy(w http.ResponseWriter, r *http.Request, id 
 		"curl -fsSL http://%s:8080/api/deploy/script.sh | sh -s -- --ctforged-only",
 		host)
 
-	resp, err := ac.Request(proto.MsgCmdExec, "", proto.CmdExecPayload{
+	resp, err := ac.Request(r.Context(), proto.MsgCmdExec, "", proto.CmdExecPayload{
 		Command:    cmd,
 		TimeoutSec: 120,
 		Shell:      "/bin/sh",
