@@ -225,7 +225,11 @@ function download(): void {
   const a = document.createElement('a');
   a.href = url;
   a.download = reportFileName(props.hostLabel || props.agentId.slice(0, 12));
+  /* 锚点必须挂在文档里再触发点击：游离锚点在部分环境（含 headless 浏览器）
+   * 会得到 0 字节下载；blob 读取是异步的，revoke 也要延迟释放 */
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 </script>
