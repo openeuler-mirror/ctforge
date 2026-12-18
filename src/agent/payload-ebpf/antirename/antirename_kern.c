@@ -117,6 +117,11 @@ int BPF_PROG(inode_rename_hook, struct inode *old_dir,
 	     struct dentry *old_dentry, struct inode *new_dir,
 	     struct dentry *new_dentry, int flags, int ret)
 {
+	(void)ctx;
+	(void)old_dir;
+	(void)new_dir;
+	(void)new_dentry;
+	(void)flags;
 	if (ret != 0)
 		return ret;
 
@@ -128,6 +133,11 @@ int BPF_PROG(path_rename_hook, const struct path *old_path,
 	     struct dentry *old_dentry, const struct path *new_path,
 	     struct dentry *new_dentry, unsigned int flags, int ret)
 {
+	(void)ctx;
+	(void)old_path;
+	(void)new_path;
+	(void)new_dentry;
+	(void)flags;
 	if (ret != 0)
 		return ret;
 

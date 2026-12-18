@@ -80,6 +80,8 @@ SEC("fmod_ret/security_kernel_read_file")
 int BPF_PROG(security_kernel_read_file, struct file *file,
 	     enum kernel_read_file_id id, bool contents, int ret)
 {
+	(void)ctx;
+	(void)contents;
 	char mod_name[MAX_MODULE_NAME_LEN] = { 0 };
 	char all_key[MAX_MODULE_NAME_LEN] = "all";
 	struct dentry *dentry;

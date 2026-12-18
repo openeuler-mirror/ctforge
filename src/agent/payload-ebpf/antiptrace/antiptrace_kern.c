@@ -95,6 +95,8 @@ SEC("fmod_ret/security_ptrace_access_check")
 int BPF_PROG(ptrace_access_check_hook, struct task_struct *child,
 	     unsigned int mode, int ret)
 {
+	(void)ctx;
+	(void)mode;
 	u64 *count;
 	u32 stats_key;
 	__u32 *is_protected;

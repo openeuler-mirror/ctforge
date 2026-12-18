@@ -58,6 +58,9 @@ SEC("fmod_ret/security_mmap_file")
 int BPF_PROG(mmap_file_hook, struct file *file, unsigned long prot,
 	     unsigned long flags, int ret)
 {
+	(void)ctx;
+	(void)prot;
+	(void)flags;
 	if (ret != 0)
 		return ret;
 

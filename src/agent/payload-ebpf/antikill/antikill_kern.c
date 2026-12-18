@@ -53,6 +53,10 @@ int BPF_PROG(security_task_kill, struct task_struct *p,
 	     struct kernel_siginfo *info, int sig, const struct cred *cred,
 	     int ret)
 {
+	(void)ctx;
+	(void)info;
+	(void)sig;
+	(void)cred;
 	if (ret != 0)
 		return ret;
 
