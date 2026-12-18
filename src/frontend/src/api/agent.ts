@@ -1140,7 +1140,6 @@ export const getDiskSmart = (id: string) =>
 
 // ---------- 统计 / 拓扑 ----------
 export const getStatsOverview = () => http.get<never, Record<string, number>>('/stats/overview');
-export const getStatsAgents = (hours = 24) => http.get<never, any[]>(`/stats/agents?hours=${hours}`);
 export const getTopology = () => http.get<never, any>('/topology');
 
 // ---------- 远程升级 / 卸载 ----------
