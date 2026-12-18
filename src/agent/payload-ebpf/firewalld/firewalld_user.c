@@ -147,7 +147,7 @@ static void xdp_list_cleanup_all(void)
 	fprintf(stdout, "Info: XDP cleanup complete.\n");
 }
 
-static unsigned int ipToInt(char *p)
+static unsigned int ipToInt(const char *p)
 {
 	int k, i = 0, b;
 	unsigned int ip = 0, mk = 0xffffffff;
