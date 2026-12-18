@@ -760,9 +760,14 @@ char *ctc_docker_inspect_json(const char *container_id) {
     /* 内容就是合法的 JSON，直接嵌入为 payload */
     *end = 0;
     char *inner = start + 1;
-    /* 去掉尾部逗号 */
+    /* 去掉尾部的换行/空格；剪空说明 inspect 没有对象可展示 */
     size_t n = strlen(inner);
     while (n && (inner[n-1] == '\n' || inner[n-1] == ' ')) inner[--n] = 0;
+    if (n == 0) {
+        /* docker inspect 对不存在的对象输出 []：空 data 拼不出合法 JSON，按错误帧返回 */
+        free(out);
+        return strdup("{\"error\":\"no such container\"}");
+    }
     /* 包装：原始 JSON 作为 payload 的一部分 */
     char *res = malloc(n + 64);
     if (!res) { free(out); return strdup("{\"error\":\"allocation failed\"}"); } /* OOM：兜底小帧，不再向 NULL snprintf */
