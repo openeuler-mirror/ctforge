@@ -93,7 +93,6 @@ int BPF_PROG(file_open_hook, struct file *file, int ret)
 	__u64 id = bpf_get_current_pid_tgid();
 	__u32 uid = (__u32)bpf_get_current_uid_gid();
 	__u32 *watched;
-	__u64 dev, ino;
 
 	if (ret != 0)
 		return ret;
