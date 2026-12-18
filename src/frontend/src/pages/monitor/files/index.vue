@@ -201,7 +201,7 @@
     >
       <t-progress v-if="uploading" :percentage="uploadProgress" style="margin-bottom: 12px" />
       <t-input v-model="uploadName" placeholder="远端文件名" style="margin-bottom: 8px" />
-      <input ref="fileInput" type="file" @change="onFilePicked" />
+      <input ref="fileInput" type="file" aria-label="选择要上传的文件" @change="onFilePicked" />
     </t-dialog>
 
     <!-- 在线编辑器 -->

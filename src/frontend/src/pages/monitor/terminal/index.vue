@@ -33,7 +33,7 @@
       <t-button size="small" :theme="showMonitor ? 'primary' : 'default'" @click="toggleMonitor">资源监控</t-button>
       <t-button size="small" :theme="showTransfer ? 'primary' : 'default'" @click="toggleTransfer">文件传输</t-button>
       <t-tooltip content="快捷键帮助">
-        <t-button theme="default" size="small" variant="text" @click="showShortcuts = true">
+        <t-button theme="default" size="small" variant="text" aria-label="快捷键帮助" @click="showShortcuts = true">
           <t-icon name="help-circle" />
         </t-button>
       </t-tooltip>
@@ -140,10 +140,10 @@
           <t-button size="small" variant="outline" @click="tGoUp" :disabled="transferPath === '/'">上级</t-button>
           <t-button size="small" theme="primary" @click="tUpload">上传</t-button>
           <t-button-group size="small" variant="outline">
-            <t-button :theme="transferView === 'list' ? 'primary' : 'default'" @click="setTransferView('list')">
+            <t-button :theme="transferView === 'list' ? 'primary' : 'default'" aria-label="列表视图" @click="setTransferView('list')">
               <t-icon name="view-list" />
             </t-button>
-            <t-button :theme="transferView === 'icon' ? 'primary' : 'default'" @click="setTransferView('icon')">
+            <t-button :theme="transferView === 'icon' ? 'primary' : 'default'" aria-label="图标视图" @click="setTransferView('icon')">
               <t-icon name="view-module" />
             </t-button>
           </t-button-group>

@@ -11,6 +11,7 @@
     <div v-if="!unsupported" class="grafana-frame-wrap">
       <iframe
         v-if="frameSrc"
+        title="主机监控图表"
         :src="frameSrc"
         class="grafana-frame"
         referrerpolicy="no-referrer"

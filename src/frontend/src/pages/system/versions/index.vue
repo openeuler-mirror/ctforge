@@ -41,7 +41,7 @@
         </t-form-item>
         <t-form-item label="amd64 二进制">
           <div>
-            <input ref="fileAmd64" type="file" class="file-input" @change="onPickFile('amd64', $event)" />
+            <input ref="fileAmd64" type="file" class="file-input" aria-label="amd64 二进制" @change="onPickFile('amd64', $event)" />
             <div v-if="pickedFiles.amd64" class="file-picked">
               {{ pickedFiles.amd64.name }}（{{ fmtSize(pickedFiles.amd64.size) }}）
             </div>
@@ -49,7 +49,7 @@
         </t-form-item>
         <t-form-item label="arm64 二进制">
           <div>
-            <input ref="fileArm64" type="file" class="file-input" @change="onPickFile('arm64', $event)" />
+            <input ref="fileArm64" type="file" class="file-input" aria-label="arm64 二进制" @change="onPickFile('arm64', $event)" />
             <div v-if="pickedFiles.arm64" class="file-picked">
               {{ pickedFiles.arm64.name }}（{{ fmtSize(pickedFiles.arm64.size) }}）
             </div>

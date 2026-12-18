@@ -1,5 +1,5 @@
 <template>
-  <img :class="className" :src="url" />
+  <img :class="className" :src="url" alt="预览图" />
 </template>
 <script setup lang="ts">
 import { computed } from 'vue';
