@@ -93,6 +93,8 @@ json_object *ctforge_bansetuid_dump(int argc, char **argv)
 	char jmsg[128];
 	int lookup_result;
 	char *policy;
+	(void)argc;
+	(void)argv;
 
 	/* Check if global configuration is enabled */
 	lookup_result = bpf_map_lookup_elem(skel->maps.config_map.map_fd,
@@ -146,6 +148,8 @@ json_object *ctforge_bansetuid_log(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	int map_fd;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -170,6 +174,8 @@ json_object *ctforge_bansetuid_log(int argc, char **argv)
 json_object *ctforge_bansetuid_help(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -185,6 +191,8 @@ json_object *ctforge_bansetuid_init(int argc, char **argv)
 	json_object *result = json_object_new_object();
 	__u32 key;
 	__u64 zero = 0;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -225,6 +233,8 @@ json_object *ctforge_bansetuid_init(int argc, char **argv)
 json_object *ctforge_bansetuid_exit(int argc, char **argv)
 {
 	json_object *result = NULL;
+	(void)argc;
+	(void)argv;
 
 	result = json_object_new_object();
 	if (!result)

@@ -196,6 +196,8 @@ json_object *ctforge_banumount_dump(int argc, char **argv)
 	struct mount_protection_key *key = malloc(sizeof(*key));
 	__u32 *value = malloc(sizeof(__u32));
 	int err;
+	(void)argc;
+	(void)argv;
 
 	if (!result || !rules || !stats)
 		goto err;
@@ -328,6 +330,8 @@ json_object *ctforge_banumount_log(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	int map_fd;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -352,6 +356,8 @@ json_object *ctforge_banumount_log(int argc, char **argv)
 json_object *ctforge_banumount_help(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -367,6 +373,8 @@ json_object *ctforge_banumount_init(int argc, char **argv)
 	json_object *result = json_object_new_object();
 	__u32 key;
 	__u64 zero = 0;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -407,6 +415,8 @@ json_object *ctforge_banumount_init(int argc, char **argv)
 json_object *ctforge_banumount_exit(int argc, char **argv)
 {
 	json_object *result = NULL;
+	(void)argc;
+	(void)argv;
 
 	result = json_object_new_object();
 	if (!result)
