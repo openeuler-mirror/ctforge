@@ -65,7 +65,7 @@ func newID(prefix string) string {
 }
 
 // Create 创建转发：通知 agent + 服务端起监听
-func (m *Manager) Create(f *Forward) error {
+func (m *Manager) Create(ctx context.Context, f *Forward) error {
 	ac, online := m.agentSrv.Get(f.AgentID)
 	if !online {
 		return fmt.Errorf("agent %s offline", f.AgentID)
@@ -107,7 +107,7 @@ func (m *Manager) Create(f *Forward) error {
 	f.CreatedAt = time.Now().UnixMilli()
 
 	// 1. 通知 agent 开启转发
-	resp, err := ac.Request(context.Background(), proto.MsgPortForwardOpen, "", proto.PortForwardOpenPayload{
+	resp, err := ac.Request(ctx, proto.MsgPortForwardOpen, "", proto.PortForwardOpenPayload{
 		ForwardID:  f.ID,
 		TargetHost: f.TargetHost,
 		TargetPort: f.TargetPort,
