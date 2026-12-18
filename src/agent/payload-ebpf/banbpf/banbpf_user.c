@@ -53,7 +53,7 @@ json_object *ctforge_banbpf_update(int argc, char **argv)
 
 	// Check if the third argument is an action
 	if ((strcmp(argv[2], "ban") == 0)) {
-		char *type_str = argv[3];
+		const char *type_str = argv[3];
 
 		if (strcmp(type_str, "all") == 0) {
 			key = SPECIAL_KEY_ALL;
@@ -101,7 +101,7 @@ json_object *ctforge_banbpf_update(int argc, char **argv)
 		return result;
 
 	} else if (strcmp(argv[2], "unban") == 0) {
-		char *type_str = argv[3];
+		const char *type_str = argv[3];
 
 		if (strcmp(type_str, "all") == 0) {
 			// unban all

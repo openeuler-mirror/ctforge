@@ -22,7 +22,7 @@ const char *antikey_help =
 
 uid_t get_uid_by_name(const char *username)
 {
-	struct passwd *pw = getpwnam(username);
+	const struct passwd *pw = getpwnam(username);
 
 	if (!pw) {
 		fprintf(stderr, "User '%s' not found\n", username);
@@ -131,7 +131,8 @@ usage:
 json_object *ctforge_antikey_dump(int argc, char **argv)
 {
 	int map_fd;
-	__u32 key, *prev_key = NULL;
+	__u32 key;
+	const __u32 *prev_key = NULL;
 	(void)argc;
 	(void)argv;
 	/* The map value is a u32: a narrower buffer would make the

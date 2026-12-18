@@ -100,7 +100,7 @@ static int get_proc_exe_dev_ino(pid_t pid, __u64 *dev, __u64 *ino)
 /* Function to update protected processes map */
 json_object *ctforge_antiptrace_update(int argc, char **argv)
 {
-	char *target;
+	const char *target;
 	int action;
 	int err;
 	int protected_map_fd;

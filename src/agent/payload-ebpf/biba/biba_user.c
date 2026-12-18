@@ -26,7 +26,7 @@ static const char *biba_help =
 
 static uid_t get_uid_by_username(const char *username)
 {
-	struct passwd *pwd = getpwnam(username);
+	const struct passwd *pwd = getpwnam(username);
 
 	if (pwd == NULL) {
 		perror("getpwnam");
@@ -65,7 +65,7 @@ json_object *ctforge_biba_update(int argc, char **argv)
 {
 	/* update /PATH/TO/FILE level */
 	/* update USERNAME      level */
-	char *target;
+	const char *target;
 	int level;
 	int target_id;
 	int err;
