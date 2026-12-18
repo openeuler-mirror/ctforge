@@ -112,7 +112,6 @@ static void tc_list_remove(const char *ifname, enum bpf_tc_attach_point point)
 	pthread_mutex_lock(&g_tc_list_lock);
 	struct tc_entry *curr = g_tc_list_head;
 	struct tc_entry *prev = NULL;
-	unsigned int ifindex = if_nametoindex(ifname);
 
 	while (curr) {
 		if (strcmp(curr->ifname, ifname) == 0 &&

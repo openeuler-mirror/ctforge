@@ -208,7 +208,6 @@ json_object *ctforge_antiexec_dump(int argc, char **argv)
 	struct protected_file_key *key = NULL, *prev_key = NULL;
 	struct protected_file_data *value = NULL;
 	int err;
-	unsigned int num_elems = 0;
 	json_object *result = json_object_new_object();
 	json_object *rules = json_object_new_array();
 	json_object *stats = json_object_new_object();
@@ -254,7 +253,6 @@ json_object *ctforge_antiexec_dump(int argc, char **argv)
 			json_object_array_add(rules, entry);
 		}
 		prev_key = key;
-		num_elems++;
 	}
 	json_object_object_add(result, "rules", rules);
 

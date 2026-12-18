@@ -32,7 +32,6 @@ json_object *ctforge_banprctl_update(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	char jmsg[256];
-	int map_fd;
 	int ret;
 
 	if (!result)

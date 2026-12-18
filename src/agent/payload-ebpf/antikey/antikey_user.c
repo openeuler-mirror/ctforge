@@ -168,7 +168,6 @@ json_object *ctforge_antikey_dump(int argc, char **argv)
 			break;
 		}
 		if (!bpf_map_lookup_elem(map_fd, &key, &policy)) {
-			int written;
 			char *policy_str = policy ? "deny" : "allow";
 			json_object *entry = json_object_new_object();
 

@@ -155,7 +155,6 @@ json_object *ctforge_banwrite_dump(int argc, char **argv)
 		if (bpf_map_lookup_elem(map_fd, &key, &value) == 0) {
 			unsigned int major = (key.dev >> 20) & 0xfff;
 			unsigned int minor = key.dev & 0xfffff;
-			char line[256];
 
 			json_object *entry = json_object_new_object();
 

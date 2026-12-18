@@ -147,11 +147,6 @@ static void xdp_list_cleanup_all(void)
 	fprintf(stdout, "Info: XDP cleanup complete.\n");
 }
 
-static inline __u64 ptr_to_u64(const void *ptr)
-{
-	return (__u64)(unsigned long)ptr;
-}
-
 static unsigned int ipToInt(char *p)
 {
 	int k, i = 0, b;
