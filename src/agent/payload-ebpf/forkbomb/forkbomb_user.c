@@ -81,6 +81,8 @@ json_object *ctforge_forkbomb_dump(int argc, char **argv)
 	int stats_mapfd;
 	char jmsg[128];
 	int err;
+	(void)argc;
+	(void)argv;
 
 	__u32 key = 0;
 	__u32 rate_limit = 0;
@@ -141,6 +143,8 @@ json_object *ctforge_forkbomb_log(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	int map_fd;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -165,6 +169,8 @@ json_object *ctforge_forkbomb_log(int argc, char **argv)
 json_object *ctforge_forkbomb_help(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -182,6 +188,8 @@ json_object *ctforge_forkbomb_init(int argc, char **argv)
 			     .rlim_max = RLIM_INFINITY };
 	int err;
 	char jmsg[128];
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -238,6 +246,8 @@ json_object *ctforge_forkbomb_init(int argc, char **argv)
 json_object *ctforge_forkbomb_exit(int argc, char **argv)
 {
 	json_object *result = NULL;
+	(void)argc;
+	(void)argv;
 
 	result = json_object_new_object();
 	if (!result)

@@ -13,6 +13,8 @@ json_object *ctforge_traceexec_log(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	int map_fd;
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -37,6 +39,8 @@ json_object *ctforge_traceexec_log(int argc, char **argv)
 json_object *ctforge_traceexec_help(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -50,6 +54,8 @@ json_object *ctforge_traceexec_help(int argc, char **argv)
 json_object *ctforge_traceexec_init(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
+	(void)argc;
+	(void)argv;
 
 	if (!result)
 		return NULL;
@@ -92,6 +98,8 @@ json_object *ctforge_traceexec_init(int argc, char **argv)
 json_object *ctforge_traceexec_exit(int argc, char **argv)
 {
 	json_object *result = NULL;
+	(void)argc;
+	(void)argv;
 
 	result = json_object_new_object();
 	if (!result)
