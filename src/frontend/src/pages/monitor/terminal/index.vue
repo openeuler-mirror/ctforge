@@ -1996,7 +1996,11 @@ async function tDownload(f: any) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = f.name;
+    /* 锚点必须挂在文档里再触发点击：游离锚点在部分环境（含 headless 浏览器）
+     * 会得到 0 字节下载；revoke 需延迟释放，见下方 setTimeout */
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(a.href), 20000);
     MessagePlugin.success('已下载 ' + f.name);
   } catch (e: any) {
