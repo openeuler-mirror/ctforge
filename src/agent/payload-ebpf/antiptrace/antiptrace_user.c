@@ -314,8 +314,6 @@ json_object *ctforge_antiptrace_dump(int argc, char **argv)
 	while (1) {
 		err = bpf_map_get_next_key(protected_map_fd, prev_key, key);
 		if (err) {
-			if (errno == ENOENT)
-				err = 0;
 			break;
 		}
 

@@ -194,8 +194,6 @@ json_object *ctforge_biba_dump(int argc, char **argv)
 	while (1) {
 		err = bpf_map_get_next_key(filepath_mapfd, prev_key, key);
 		if (err) {
-			if (errno == ENOENT)
-				err = 0;
 			break;
 		}
 		if (!bpf_map_lookup_elem(filepath_mapfd, key, value)) {
@@ -226,8 +224,6 @@ json_object *ctforge_biba_dump(int argc, char **argv)
 	while (1) {
 		err = bpf_map_get_next_key(user_mapfd, prev_key, key);
 		if (err) {
-			if (errno == ENOENT)
-				err = 0;
 			break;
 		}
 		if (!bpf_map_lookup_elem(user_mapfd, key, value)) {

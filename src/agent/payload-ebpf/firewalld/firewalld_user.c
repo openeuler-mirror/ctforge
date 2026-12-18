@@ -310,8 +310,6 @@ json_object *ctforge_firewalld_dump(int argc, char **argv)
 		memset(ipstr, 0, 16);
 		err = bpf_map_get_next_key(fw_map, prev_key, key);
 		if (err) {
-			if (errno == ENOENT)
-				err = 0;
 			break;
 		}
 		if (!bpf_map_lookup_elem(fw_map, key, value)) {
