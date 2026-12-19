@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"sort"
@@ -1261,7 +1262,11 @@ func (s *Server) handleRemoteUninstall(w http.ResponseWriter, r *http.Request, i
 	go func(agentID string) {
 		// 给客户端 2s 执行自删（服务端等 2.5s，留 0.5s 余量）再清理服务端记录
 		time.Sleep(2500 * time.Millisecond)
-		s.st.RemoveAgent(agentID)
+		if err := s.st.RemoveAgent(agentID); err != nil {
+			// 异步清理没有响应面：落盘失败至少要留痕，否则重启后主机
+			// 复活时无从追查
+			log.Printf("[httpapi] tombstone persist failed for %s: %v", agentID, err)
+		}
 	}(id)
 	s.auth.AddAudit(sess.Username, "agent_remote_uninstall", id, clientIP(r), true, "")
 	ok(w, map[string]any{"ok": true, "message": "uninstall command sent, agent will be removed"})

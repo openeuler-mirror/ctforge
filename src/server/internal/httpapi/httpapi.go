@@ -424,7 +424,13 @@ func (s *Server) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 				fail(w, http.StatusForbidden, 40300, "权限不足（仅管理员可删除主机）")
 				return
 			}
-			s.st.RemoveAgent(id)
+			if err := s.st.RemoveAgent(id); err != nil {
+				// 删除已在内存完成（本会话拒绝重新注册），但黑名单没写进磁盘——
+				// 重启后该主机可能重新出现，必须让管理员当场看到
+				s.auth.AddAudit(sess.Username, "agent_delete", id, clientIP(r), false, "黑名单落盘失败: "+err.Error())
+				fail(w, http.StatusInternalServerError, 50021, "主机已删除但黑名单落盘失败（重启后可能重新出现）: "+err.Error())
+				return
+			}
 			s.auth.AddAudit(sess.Username, "agent_delete", id, clientIP(r), true, "")
 			ok(w, map[string]any{"ok": true})
 		default:
