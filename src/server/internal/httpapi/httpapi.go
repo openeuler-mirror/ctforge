@@ -953,6 +953,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	h := r.Header.Get("Authorization")
 	token := strings.TrimPrefix(h, "Bearer ")
 	if token != "" {
@@ -962,6 +966,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	sess := s.requireAuth(w, r)
 	if sess == nil {
 		return

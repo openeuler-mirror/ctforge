@@ -847,6 +847,10 @@ func (s *Server) handleTaskByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTaskRecords(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	sess := s.requirePerm(w, r, perms.PermTask, "")
 	if sess == nil {
 		return

@@ -28,6 +28,10 @@ type ctforgeRequest struct {
 // handleCtforge 路由 ctforge 子命令到对应 handler
 // PATH: /api/agents/{id}/ctforge/{sub}
 func (s *Server) handleCtforge(w http.ResponseWriter, r *http.Request, id string, sub string) {
+	if r.Method != http.MethodPost {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	// 读类子命令（lsmod/status/show/events/logs/eventlog）按 agent.view；
 	// 模块变更类（insmod/rmmod/mod/ttl）按 agent.upgrade（内核模块级写操作）
 	readSubs := map[string]bool{"lsmod": true, "status": true, "show": true, "events": true, "logs": true, "eventlog": true}
