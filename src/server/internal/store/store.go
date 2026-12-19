@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"sync"
 	"time"
@@ -180,10 +181,16 @@ func (s *Store) loadTombstones() {
 		return
 	}
 	var ids []string
-	if json.Unmarshal(data, &ids) == nil {
-		for _, id := range ids {
-			s.tombstones[id] = true
-		}
+	if err := json.Unmarshal(data, &ids); err != nil {
+		// 坏文件不得无声清空黑名单：整张删除黑名单丢失后，被删主机重新
+		// 注册即可复活，而坏文件还会在下一次保存时被覆盖——损坏现场
+		// 一并销毁，无从追查。与仓库既有纪律一致（backupCorrupt 同款）：
+		// 先挪 .corrupt 留最近一代供人工抢救，留日志，从空黑名单继续
+		log.Printf("[store] 黑名单文件损坏，从空黑名单继续: %v", backupCorrupt(s.tombFile, err))
+		return
+	}
+	for _, id := range ids {
+		s.tombstones[id] = true
 	}
 }
 
