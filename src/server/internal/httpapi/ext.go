@@ -1015,11 +1015,10 @@ func (s *Server) handleStatsAgents(w http.ResponseWriter, r *http.Request) {
 		}
 		st := s.hist.Stats(a.AgentID, since)
 		m := map[string]any{
-			"agent_id":      a.AgentID,
-			"hostname":      a.Hostname,
-			"online":        a.Online,
-			"offline_count": a.OfflineCount,
-			"latency_ms":    a.LatencyMs,
+			"agent_id":   a.AgentID,
+			"hostname":   a.Hostname,
+			"online":     a.Online,
+			"latency_ms": a.LatencyMs,
 		}
 		for k, v := range st {
 			m[k] = v
