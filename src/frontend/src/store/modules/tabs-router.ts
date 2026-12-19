@@ -18,8 +18,6 @@ const state = {
   isRefreshing: false,
 };
 
-// 不需要做多标签tabs页缓存的列表 值为每个页面对应的name 如 DashboardDetail
-// const ignoreCacheRoutes = ['DashboardDetail'];
 const ignoreCacheRoutes = ['login'];
 
 export const useTabsRouterStore = defineStore('tabsRouter', {
@@ -76,12 +74,6 @@ export const useTabsRouterStore = defineStore('tabsRouter', {
       if (routeIdx === undefined) return;
       const homeIdx: number = this.tabRouters.findIndex((route: TRouterInfo) => route.isHome);
       this.tabRouterList = routeIdx === homeIdx ? homeRoute : homeRoute.concat([this.tabRouterList?.[routeIdx]]);
-    },
-    removeTabRouterList() {
-      this.tabRouterList = [];
-    },
-    initTabRouterList(newRoutes: TRouterInfo[]) {
-      newRoutes?.forEach((route: TRouterInfo) => this.appendTabRouterList(route));
     },
   },
   persist: true,
