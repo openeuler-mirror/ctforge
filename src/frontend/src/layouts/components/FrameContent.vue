@@ -1,7 +1,7 @@
 <template>
   <div :class="prefixCls" :style="getWrapStyle">
     <t-loading :loading="loading" size="large" :style="getWrapStyle">
-      <iframe ref="frameRef" :src="frameSrc" :class="`${prefixCls}__main`" @load="hideLoading"></iframe>
+      <iframe ref="frameRef" :src="frameSrc" :class="`${prefixCls}__main`" title="内容页面" @load="hideLoading"></iframe>
     </t-loading>
   </div>
 </template>
