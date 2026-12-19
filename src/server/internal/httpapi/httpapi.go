@@ -110,7 +110,8 @@ func (s *Server) Handler() http.Handler { return cors(limitBody(s.mux)) }
 // 体无任何限制——匿名客户端就能用一个超大 JSON 字符串值让 Decode 无界
 // 分配内存。上限 8MB：最大的合法载荷是文件管理器的分块上传（前端按
 // 3MB 分块、base64 后约 4MB＋封套），其余接口都在 KB 级。agent 发布走
-// multipart 且自带 128MB 单文件上限（releasePublish），豁免之。
+// multipart 且自带请求体总上限（2×128MB＋封套）与 128MB 单文件上限
+// （releasePublish），豁免之。
 func limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/agent-releases") {

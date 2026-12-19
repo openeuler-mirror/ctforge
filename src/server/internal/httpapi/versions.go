@@ -252,6 +252,13 @@ var versionRe = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$`)
 
 const maxReleaseSize = 128 << 20 // 128MB 上限（合体二进制 ~3MB，留足余量）
 
+// 发布请求体总上限：两 arch 同时满额 128MB＋multipart 封套余量。
+// /api/agent-releases 豁免 limitBody 的 8MB 全局上限，而 ParseMultipartForm
+// 会把超过内存阈值（32MB）的部分整段溢写临时文件，per-file 128MB 检查
+// 在解析完成后才跑——解析阶段必须先有总上限，否则豁免路径等于无界落盘。
+// var 而非 const：测试把它压小以证明拒绝点在解析阶段。
+var maxReleaseBody int64 = 2*maxReleaseSize + 8<<20
+
 // handleAgentReleases GET 列表 / POST 发布（multipart）
 //
 //	GET  /api/agent-releases                       → { versions, latest, builtin: {version, files} }
@@ -318,6 +325,7 @@ func (s *Server) releaseList(w http.ResponseWriter) {
 }
 
 func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxReleaseBody)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		fail(w, http.StatusBadRequest, 40020, "multipart 解析失败: "+err.Error())
 		return
