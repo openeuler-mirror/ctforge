@@ -1,7 +1,7 @@
 /**
  * 登录态持久化辅助
  * - token / 用户名 / 角色 存 localStorage，页面刷新、关闭浏览器后重开都保持登录
- * - 记录过期时间，过期前自动静默续期
+ * - 记录过期时间；无续期机制，过期后由 http 拦截器统一清理并跳回登录页
  * - 提供统一的清除方法
  */
 
@@ -76,16 +76,6 @@ export function hasValidLocalAuth(): boolean {
     return false;
   }
   return true;
-}
-
-/** 刷新过期时间（服务端续期时调用） */
-export function touchExpire(expiresAt?: number) {
-  try {
-    const exp = expiresAt ? expiresAt * 1000 : Date.now() + 12 * 3600 * 1000;
-    localStorage.setItem(LS_EXPIRE, String(exp));
-  } catch {
-    /* ignore */
-  }
 }
 
 /* 权限点缓存（登录后由 /api/me/grant 写入，菜单据此过滤） */
