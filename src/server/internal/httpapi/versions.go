@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -94,12 +95,30 @@ func (s *Server) releasesDir() string { return filepath.Join(s.dataDir, "agent-r
 // releasesLoad 启动时恢复发布清单（失败静默：视为未发布过）
 func (s *Server) releasesLoad() {
 	relOnce.Do(func() {
-		data, err := os.ReadFile(filepath.Join(s.releasesDir(), "manifest.json"))
-		if err != nil {
-			return
-		}
-		_ = json.Unmarshal(data, &relMani)
+		relMani = loadReleaseManifest(s.releasesDir())
 	})
+}
+
+// loadReleaseManifest 从 dir 读发布清单。读错误（文件不存在等）不算损坏，
+// 照旧视为未发布；解析失败才是损坏——此前 Unmarshal 的错误被整体丢弃：
+// 生效版本静默回退内置二进制（agent 更新拿到错误版本），半解析残留还可能
+// 留在全局清单里，坏文件更会在下一次发布时被覆盖、现场销毁。与仓库既有
+// 纪律一致（auth/history/perms/rules/store 等 10 处同款）：先挪 .corrupt
+// 留最近一代供人工抢救，留日志，回到未发布继续。
+func loadReleaseManifest(dir string) releaseManifest {
+	man := releaseManifest{}
+	path := filepath.Join(dir, "manifest.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return man // 文件不存在：视为未发布
+	}
+	if err := json.Unmarshal(data, &man); err != nil {
+		if rerr := os.Rename(path, path+".corrupt"); rerr == nil {
+			log.Printf("[httpapi] 发布清单损坏，已备份为 %s.corrupt，视为未发布继续: %v", path, err)
+		}
+		return releaseManifest{} // 半解析状态不可信：回到未发布
+	}
+	return man
 }
 
 func (s *Server) releasesSave() error {
