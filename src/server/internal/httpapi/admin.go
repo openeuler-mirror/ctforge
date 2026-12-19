@@ -978,6 +978,10 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAlertResolve(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	// 先解析路径：机器级校验需要 agentID（与 handleUninstallDecide 同一约定）
 	rest := strings.TrimPrefix(r.URL.Path, "/api/alerts/")
 	parts := splitPath(rest)
