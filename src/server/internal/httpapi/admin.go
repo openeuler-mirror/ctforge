@@ -321,8 +321,14 @@ func (s *Server) handleDeployConfig(w http.ResponseWriter, r *http.Request) {
 				fail(w, http.StatusBadRequest, 40002, "invalid server_host")
 				return
 			}
+			// 先落盘后改内存：保存失败即整体失败（生成的安装脚本继续用
+			// 旧地址），不再出现 ok:true 而磁盘没有的静默不一致
+			if err := s.saveDeployConfig(body.ServerHost); err != nil {
+				s.auth.AddAudit(sess.Username, "deploy_config", "server_host", clientIP(r), false, "落盘失败: "+err.Error())
+				fail(w, http.StatusInternalServerError, 50022, "部署配置落盘失败: "+err.Error())
+				return
+			}
 			s.deploy.ServerHost = body.ServerHost
-			s.saveDeployConfig()
 			s.auth.AddAudit(sess.Username, "deploy_config", "server_host", clientIP(r), true, body.ServerHost)
 		}
 		ok(w, map[string]any{"ok": true, "server_host": body.ServerHost})
@@ -372,27 +378,31 @@ func (s *Server) deployDownloadURL() string {
 	return fmt.Sprintf("http://%s:8080/download/agent", detectOutboundIP())
 }
 
-// saveDeployConfig 持久化部署配置到 deploy_config.json
-func (s *Server) saveDeployConfig() {
+// saveDeployConfig 持久化部署配置到 deploy_config.json。host 由调用方
+// 传入（先落盘后改内存，见 handleDeployConfig）；错误必须向上传播：
+// 此前 marshal/写 tmp/rename 三个失败点全部静默，管理员以为已保存，
+// 重启后所有安装脚本却回落自动检测——保存结果与磁盘不一致。
+func (s *Server) saveDeployConfig(host string) error {
 	if s.dataDir == "" || s.deploy == nil {
-		return
+		return nil
 	}
 	cfg := struct {
 		ServerHost string `json:"server_host"`
 	}{
-		ServerHost: s.deploy.ServerHost,
+		ServerHost: host,
 	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
 	path := filepath.Join(s.dataDir, "deploy_config.json")
-	// 原子写入：先写临时文件再 rename
+	// 原子写入：先写临时文件再 rename（rename 的错误同样不得吞掉——
+	// tmp 写成功而 rename 失败时旧文件仍在，同样是不一致）
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return
+		return err
 	}
-	_ = os.Rename(tmp, path)
+	return os.Rename(tmp, path)
 }
 
 // loadDeployConfig 启动时从 deploy_config.json 恢复自定义地址
