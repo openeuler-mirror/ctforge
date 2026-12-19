@@ -35,25 +35,6 @@ export const dockerLogs = (agentId: string, containerId: string, lines = 200) =>
     `/agents/${agentId}/docker/logs?container_id=${encodeURIComponent(containerId)}&lines=${lines}`,
   );
 
-// 心跳历史
-export interface HeartbeatPoint {
-  timestamp: number;
-  latency_ms: number;
-}
-export interface DockerPortMap {
-  host_ip: string;
-  host_port: string;
-  proto: string;
-  container_port: string;
-}
-
-export interface DockerMount {
-  type: string;
-  source: string;
-  target: string;
-  read_only: boolean;
-}
-
 export interface DockerCreatePayload {
   name: string;
   image: string;
