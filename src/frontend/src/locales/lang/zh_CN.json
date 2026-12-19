@@ -1,9 +1,6 @@
 {
   "common": {
-    "appName": "CTForge",
-    "copyright": "Copyright © 2021-2025 Tencent. All Rights Reserved",
-    "conjunction": "和",
-    "admin": "admin"
+    "appName": "CTForge"
   },
   "components": {
     "copySuccess": "复制成功",
