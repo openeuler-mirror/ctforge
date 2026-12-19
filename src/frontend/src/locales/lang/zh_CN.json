@@ -110,7 +110,6 @@
       "wechatLogin": "使用微信扫一扫登录",
       "accountLogin": "使用账号登录",
       "phoneLogin": "使用手机号登录",
-      "loginSuccess": "登录成功",
       "countdown": "{count}秒后可重发",
       "input": {
         "account": "请输入账号",
