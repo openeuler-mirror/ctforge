@@ -419,6 +419,13 @@ func (s *Server) loadDeployConfig() {
 		ServerHost string `json:"server_host"`
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
+		// 坏文件不得无声丢掉管理员的配置：自定义下载地址静默回落自动
+		// 检测，而坏文件还会在下一次保存时被覆盖——现场一并销毁。与
+		// 仓库既有纪律一致（auth/history/perms/rules/store 共 9 处同
+		// 款）：先挪 .corrupt 留最近一代供人工抢救，留日志，从默认继续
+		if rerr := os.Rename(path, path+".corrupt"); rerr == nil {
+			log.Printf("[httpapi] 部署配置文件损坏，已备份为 %s.corrupt，从自动检测继续: %v", path, err)
+		}
 		return
 	}
 	if cfg.ServerHost != "" {
