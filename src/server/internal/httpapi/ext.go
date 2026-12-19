@@ -28,6 +28,10 @@ import (
 
 // GET /api/perms/meta
 func (s *Server) handlePermsMeta(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	ok(w, map[string]any{
 		"groups": perms.PermGroups,
 		"perms":  perms.AllPerms(),
@@ -232,6 +236,10 @@ func (s *Server) handleMySSHKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMyGrant(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	sess := s.requireAuth(w, r)
 	if sess == nil {
 		return
@@ -314,6 +322,10 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/history/stats?agent_id=&hours=24
 func (s *Server) handleHistoryStats(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	hours, _ := strconv.Atoi(r.URL.Query().Get("hours"))
 	if hours <= 0 || hours > 720 {
 		hours = 24
@@ -915,6 +927,10 @@ func (s *Server) handlePkgLog(w http.ResponseWriter, r *http.Request, id string)
 
 // GET /api/stats/overview
 func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	// 统计视图权限点（菜单 perm: system.stats）
 	if s.requirePerm(w, r, perms.PermStats, "") == nil {
 		return
@@ -993,6 +1009,10 @@ func (s *Server) handleStatsOverview(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/stats/agents — 每台主机的 24h 统计
 func (s *Server) handleStatsAgents(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+		return
+	}
 	// 统计视图权限点 + 可见性隔离（非 admin 仅返回可见主机）
 	sess := s.requirePerm(w, r, perms.PermStats, "")
 	if sess == nil {
