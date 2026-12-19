@@ -1,5 +1,4 @@
 {
-  "lang": "English",
   "common": {
     "appName": "CTForge",
     "copyright": "Copyright © 2021-2025 Tencent. All Rights Reserved",
@@ -7,16 +6,8 @@
     "admin": "admin"
   },
   "components": {
-    "isSetup": {
-      "on": "Enabled",
-      "off": "Disabled"
-    },
-    "manage": "Manage",
-    "delete": "Delete",
-    "deleteSuccess": "Deleted successfully",
     "copySuccess": "Copied successfully",
-    "copyFail": "Copy failed",
-    "submitSuccess": "Submitted successfully"
+    "copyFail": "Copy failed"
   },
   "layout": {
     "header": {
