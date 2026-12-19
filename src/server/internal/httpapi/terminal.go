@@ -690,5 +690,11 @@ func (s *Server) handleTerminalByID(w http.ResponseWriter, r *http.Request) {
 	ts.mu.Unlock()
 	cli.CloseTerm(id)
 	termReg.remove(id)
+	// 关闭终端会话记审计：正常退出走 WS 断开不经此路径，走到这里的
+	// 都是刻意动作（清自己的挂起会话，或 admin 踢他人会话）；detail
+	// 记会话属主，审计页能回答「谁关了谁的终端」。
+	if sess != nil && s.auth != nil {
+		s.auth.AddAudit(sess.Username, "terminal_close", id, clientIP(r), true, ts.owner)
+	}
 	ok(w, map[string]any{"ok": true})
 }
