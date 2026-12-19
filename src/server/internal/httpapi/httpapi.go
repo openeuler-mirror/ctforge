@@ -1005,9 +1005,14 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.auth.ChangePassword(sess.Username, req.OldPassword, req.NewPassword); err != nil {
+		// 自改密码是安全关键凭据轮换：失败（原密码错误＝有人在拿偷来的
+		// 会话试探）与成功都必须进审计页。管理员侧改密（sys_user_passwd）
+		// 有审计，登录失败有审计，唯独自改密码零留痕。
+		s.auth.AddAudit(sess.Username, "passwd_change", sess.Username, clientIP(r), false, err.Error())
 		fail(w, http.StatusBadRequest, 40002, err.Error())
 		return
 	}
+	s.auth.AddAudit(sess.Username, "passwd_change", sess.Username, clientIP(r), true, "")
 	ok(w, map[string]any{"ok": true})
 }
 
