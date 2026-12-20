@@ -861,10 +861,10 @@ int main(int argc, char **argv)
 
 	/* Cleanups run in reverse registration order, so the actual
 	 * shutdown sequence is: clean_unix_socket -> workpool_cleanup
-	 * -> async_response_drain -> netlink_stop -> ttl_stop ->
-	 * collector_stop -> clean config. The workers are joined
-	 * before the reply queue is drained (finishing workers may
-	 * still post completions) and before the ttl thread is
+	 * -> async_response_drain -> agent_stop -> netlink_stop ->
+	 * ttl_stop -> collector_stop -> clean config. The workers
+	 * are joined before the reply queue is drained (finishing
+	 * workers may still post completions) and before the ttl
 	 * stopped (its dispatches share module_op_lock with them).
 	 */
 	register_cleanup(async_response_drain, "async_response_drain");
