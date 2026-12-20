@@ -1101,12 +1101,14 @@ func (s *Server) handleNotifyChannel(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusInternalServerError, 50001, err.Error())
 			return
 		}
+		s.auth.AddAudit(sess.Username, "notify_channel_upsert", ch.ID, clientIP(r), true, ch.Name)
 		ok(w, ch)
 	case http.MethodDelete:
 		if err := s.rules.DeleteChannel(id); err != nil {
 			fail(w, http.StatusInternalServerError, 50001, err.Error())
 			return
 		}
+		s.auth.AddAudit(sess.Username, "notify_channel_delete", id, clientIP(r), true, "")
 		ok(w, map[string]any{"ok": true})
 	default:
 		fail(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
