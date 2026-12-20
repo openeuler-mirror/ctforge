@@ -2,12 +2,20 @@
 
 #include "ctforge.h"
 
-int netlink_sock_fd;
+static int netlink_sock_fd;
 
 #define MAX_MSG_SIZE 1024
 #define MAX_PAYLOAD 1024
 
 static pthread_t netlink_thread_id;
+/* Under netlink_ctl_lock: a joinable thread handle exists. The
+ * loop exits on its own after clearing netlink_running (socket
+ * or handshake give-up, hard receive error), so the next start
+ * must join the old handle before overwriting it -- otherwise
+ * every self-exit + restart cycle leaks one joinable thread
+ * (its stack stays mapped until process exit).
+ */
+static int netlink_thread_joinable;
 /* Cross-thread stop flag: C11 atomic, so the reader thread's
  * polling loop is a well-defined atomic load
  */
@@ -351,6 +359,17 @@ int netlink_thread_start(void)
 		return 0;
 	}
 
+	/* reap a self-exited thread before reusing the handle: the
+	 * loop clears netlink_running on its own exit paths, so the
+	 * previous handle can still be un-joined here (the join
+	 * returns promptly -- that thread cleared the flag on its
+	 * way out)
+	 */
+	if (netlink_thread_joinable) {
+		pthread_join(netlink_thread_id, NULL);
+		netlink_thread_joinable = 0;
+	}
+
 	netlink_running = 1;
 	if (pthread_create(&netlink_thread_id, NULL, netlink_thread,
 			   NULL) != 0) {
@@ -359,6 +378,7 @@ int netlink_thread_start(void)
 		pr_err("netlink: failed to start thread");
 		return -1;
 	}
+	netlink_thread_joinable = 1;
 	pthread_mutex_unlock(&netlink_ctl_lock);
 	pr_info("netlink: thread started");
 	return 0;
@@ -368,12 +388,21 @@ void netlink_thread_stop(void)
 {
 	pthread_mutex_lock(&netlink_ctl_lock);
 	if (!netlink_running) {
+		/* the loop may have exited on its own (give-up or hard
+		 * receive error): reap it here so stop always leaves
+		 * the thread fully joined
+		 */
+		if (netlink_thread_joinable) {
+			pthread_join(netlink_thread_id, NULL);
+			netlink_thread_joinable = 0;
+		}
 		pthread_mutex_unlock(&netlink_ctl_lock);
 		return;
 	}
 
 	netlink_running = 0;
 	pthread_join(netlink_thread_id, NULL);
+	netlink_thread_joinable = 0;
 	pthread_mutex_unlock(&netlink_ctl_lock);
 	pr_info("netlink: thread stopped");
 }
