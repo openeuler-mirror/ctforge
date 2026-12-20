@@ -3,6 +3,7 @@ package sshgateway
 import (
 	"bytes"
 	"io"
+	"net"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -503,5 +504,61 @@ func TestSuspendedMenuMarksWebSource(t *testing.T) {
 	}
 	if !strings.Contains(out, "web-remark") || !strings.Contains(out, "ssh-remark") {
 		t.Fatalf("两个种子会话都应出现在菜单输出中\n%s", out)
+	}
+}
+
+// TestHandleConnClosesStalledPreAuthConn 预认证阶段必须有时限：未认证
+// 连接连上后一字节不发，goroutine 与 fd 会被无限期钉死（循环拨号
+// :2222 即可耗尽进程级 fd/内存——跳板机与 web 服务同进程）。与
+// agentconn.Handle 在 Decode 前设 30s deadline 同纪律；本测试把
+// preAuthDeadline 覆写到 100ms 加速。
+func TestHandleConnClosesStalledPreAuthConn(t *testing.T) {
+	old := preAuthDeadline
+	preAuthDeadline = 100 * time.Millisecond
+	defer func() { preAuthDeadline = old }()
+
+	srv := New(nil, nil, nil, nil)
+	keyPath := filepath.Join(t.TempDir(), "hostkey")
+	if err := srv.Start("127.0.0.1:0", keyPath); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer srv.Stop()
+
+	conn, err := net.DialTimeout("tcp", srv.Addr(), 2*time.Second)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.Close()
+
+	// 服务端握手先发版本行：读到即证明 handleConn 已接起本连接
+	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatalf("SetReadDeadline: %v", err)
+	}
+	buf := make([]byte, 64)
+	n, err := conn.Read(buf)
+	if err != nil || n == 0 {
+		t.Fatalf("读取服务端版本行失败: n=%d err=%v", n, err)
+	}
+	if !strings.HasPrefix(string(buf[:n]), "SSH-2.0-") {
+		t.Fatalf("版本行异常: %q", buf[:n])
+	}
+	// 清除客户端读时限：停滞阶段只由服务端关闭或 3s 兜底判负
+	if err := conn.SetReadDeadline(time.Time{}); err != nil {
+		t.Fatalf("SetReadDeadline: %v", err)
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		one := make([]byte, 16)
+		_, rerr := conn.Read(one)
+		errCh <- rerr
+	}()
+	select {
+	case rerr := <-errCh:
+		if rerr == nil {
+			t.Fatal("预期服务端关闭停滞连接，实际仍在读")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("服务端未在时限内关闭停滞的预认证连接（goroutine/fd 被无限钉死）")
 	}
 }
