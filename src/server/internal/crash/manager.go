@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,8 +45,15 @@ func (m *Manager) load() error {
 	}
 	var ps persistShape
 	if err := json.Unmarshal(data, &ps); err != nil {
-		_ = os.Rename(m.path, m.path+".corrupt")
-		return m.save()
+		// 损坏降级：先挪 .corrupt 留最近一代供人工抢救（重命名覆盖
+		// 式），降级空库继续跑；备份自身失败则原样上抛根因、不动原
+		// 文件——与 auth/history/perms/rules/tasks 同纪律。此前吞掉
+		// 备份错误，save() 会直接覆盖损坏原件，抢救现场一并销毁。
+		if rerr := os.Rename(m.path, m.path+".corrupt"); rerr == nil {
+			log.Printf("[crash] 知识库文件损坏，已备份为 %s.corrupt，将重建默认知识库: %v", m.path, err)
+			return m.save()
+		}
+		return err
 	}
 	m.custom = ps.Custom
 	m.disabled = map[string]bool{}
