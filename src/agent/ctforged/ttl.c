@@ -404,7 +404,6 @@ int ttl_list(json_object **result)
 	json_object *res = json_object_new_object();
 	json_object *arr = json_object_new_array();
 	time_t now = time(NULL);
-	int count;
 	int i;
 
 	*result = NULL;
@@ -417,7 +416,6 @@ int ttl_list(json_object **result)
 	}
 
 	pthread_mutex_lock(&ttl_lock);
-	count = ttl_entry_count;
 	for (i = 0; i < ttl_entry_count; i++) {
 		json_object *ent = json_object_new_object();
 		char module[NAME_MAX];
@@ -448,7 +446,12 @@ int ttl_list(json_object **result)
 
 	json_object_object_add(res, "code", json_object_new_int(0));
 	json_object_object_add(res, "rules", arr);
-	json_object_object_add(res, "rules_num", json_object_new_int(count));
+	/* rules_num must always equal the array length: the per-entry
+	 * allocation can fail under memory pressure (break), so derive
+	 * it from the array instead of the pre-scan table count.
+	 */
+	json_object_object_add(res, "rules_num", json_object_new_int(
+		(int)json_object_array_length(arr)));
 	*result = res;
 	return 0;
 }
