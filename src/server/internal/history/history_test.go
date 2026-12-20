@@ -227,3 +227,60 @@ func TestCloseOfflineEventSubSecondDuration(t *testing.T) {
 		t.Fatalf("Flush: %v", err)
 	}
 }
+
+// TestListLimitClamp 锁定 List/ListVisible 的 limit 钳制：/api/history 的
+// handler 把 limit 查询参数经 strconv.Atoi 后原样透传（handler 层不钳），
+// 这两处钳制就是 viewer 角色公共端点输入的唯一边界——钳制一旦被去掉，
+// 单次请求即可拉走全量事件并按任意值预分配切片。超界与非法值回退默认
+// 窗口 200，与 task records / audit / logs 的 cap-to-default 约定一致。
+func TestListLimitClamp(t *testing.T) {
+	m, err := NewManager(filepath.Join(t.TempDir(), "history.json"))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	m.mu.Lock()
+	for i := 0; i < 1500; i++ {
+		kind, agent := "online", "h-a"
+		if i%2 == 1 {
+			kind, agent = "offline", "h-b"
+		}
+		m.events = append(m.events, &Event{AgentID: agent, Kind: kind, At: int64(i)})
+	}
+	m.mu.Unlock()
+
+	// 窗口内足额返回
+	got := m.ListVisible("", nil, 3)
+	if len(got) != 3 {
+		t.Fatalf("limit=3 应返回 3 条，实际 %d", len(got))
+	}
+	// 最新在前：1499=offline、1498=online、1497=offline
+	if got[0].Kind != "offline" || got[1].Kind != "online" || got[2].Kind != "offline" {
+		t.Fatalf("应按最新在前排序（offline/online/offline），实际 %s/%s/%s",
+			got[0].Kind, got[1].Kind, got[2].Kind)
+	}
+	// 上界 1000 足额兑现（List 与 ListVisible 同钳制）
+	if n := len(m.ListVisible("", nil, 1000)); n != 1000 {
+		t.Fatalf("ListVisible limit=1000 应返回 1000 条，实际 %d", n)
+	}
+	if n := len(m.List("", 1000)); n != 1000 {
+		t.Fatalf("List limit=1000 应返回 1000 条，实际 %d", n)
+	}
+	// 超界与非法值回退默认窗口 200（cap-to-default 约定）
+	for _, v := range []int{1001, 5000, 0, -1} {
+		if n := len(m.ListVisible("", nil, v)); n != 200 {
+			t.Fatalf("ListVisible limit=%d 应回退默认 200 条，实际 %d", v, n)
+		}
+		if n := len(m.List("", v)); n != 200 {
+			t.Fatalf("List limit=%d 应回退默认 200 条，实际 %d", v, n)
+		}
+	}
+	// agentID 过滤在钳制窗口内并存：配额只花在目标主机
+	got = m.ListVisible("h-a", nil, 100)
+	if len(got) != 100 {
+		t.Fatalf("agentID=h-a 窗口 100 应返回 100 条，实际 %d", len(got))
+	}
+	if got[0].Kind != "online" || got[99].Kind != "online" {
+		t.Fatalf("h-a 过滤应只含 online 事件（偶数序），首=%s 末=%s",
+			got[0].Kind, got[99].Kind)
+	}
+}
