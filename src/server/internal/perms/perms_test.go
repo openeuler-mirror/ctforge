@@ -264,3 +264,226 @@ func TestHasAnyGrantIgnoresExpiredGrants(t *testing.T) {
 		t.Fatal("有效组授权应计入成员的 HasAnyGrant")
 	}
 }
+
+// TestCheckUnionOfUserGroupGrants 钉 RBAC 并集主链路：成员经用户组授权通过
+// 权限+机器范围判定，范围外/权限外/非成员拒绝；直接授权与组授权并存；
+// 组授权过期即失效；DeleteUserGroup 级联清掉组授权而不动直接授权。
+func TestCheckUnionOfUserGroupGrants(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/perms.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := m.UpsertGroup(&Group{ID: "g1", Agents: []string{"a1"}}); err != nil {
+		t.Fatalf("UpsertGroup: %v", err)
+	}
+	if err := m.UpsertUserGroup(&UserGroup{ID: "ug1", Members: []string{"alice"}}); err != nil {
+		t.Fatalf("UpsertUserGroup: %v", err)
+	}
+	if err := m.UpsertGroupGrant(&Grant{
+		Username:    "ug1",
+		Permissions: []string{PermCmdExec},
+		Scope:       MachineScope{Groups: []string{"g1"}},
+	}); err != nil {
+		t.Fatalf("UpsertGroupGrant: %v", err)
+	}
+	// 成员经组授权：权限点 + 范围组内主机通过
+	if !m.Check("alice", PermCmdExec, "a1") {
+		t.Fatal("组成员应经组授权通过权限+范围判定")
+	}
+	// 全局权限判定（agentID 为空）不查机器范围
+	if !m.Check("alice", PermCmdExec, "") {
+		t.Fatal("agentID 为空时应只判权限点与有效期")
+	}
+	// 范围外主机 / 未授予权限点 / 非成员 全部拒绝
+	if m.Check("alice", PermCmdExec, "a2") {
+		t.Fatal("范围组外主机不应通过")
+	}
+	if m.Check("alice", PermFileEdit, "a1") {
+		t.Fatal("未授予的权限点不应通过")
+	}
+	if m.Check("bob", PermCmdExec, "a1") {
+		t.Fatal("非组成员不应吃到组授权")
+	}
+	// 直接授权与组授权并存：两条路径都可用
+	if err := m.UpsertGrant(&Grant{
+		Username:    "alice",
+		Permissions: []string{PermFileEdit},
+		Scope:       MachineScope{Agents: []string{"a2"}},
+	}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	if !m.Check("alice", PermFileEdit, "a2") || !m.Check("alice", PermCmdExec, "a1") {
+		t.Fatal("直接授权与组授权应并存生效")
+	}
+	// 组授权过期：成员立即失去组路径，直接授权不受影响
+	if err := m.UpsertGroupGrant(&Grant{
+		Username:    "ug1",
+		Permissions: []string{PermCmdExec},
+		ExpiresAt:   time.Now().Add(-time.Hour).UnixMilli(),
+		Scope:       MachineScope{All: true},
+	}); err != nil {
+		t.Fatalf("UpsertGroupGrant(过期): %v", err)
+	}
+	if m.Check("alice", PermCmdExec, "a1") {
+		t.Fatal("过期组授权不应继续放行成员")
+	}
+	if !m.Check("alice", PermFileEdit, "a2") {
+		t.Fatal("组授权过期不应影响直接授权")
+	}
+	// 级联：删除用户组即清掉组授权，成员只剩直接授权路径
+	if err := m.UpsertGroupGrant(&Grant{
+		Username:    "ug1",
+		Permissions: []string{PermCmdExec},
+		Scope:       MachineScope{Groups: []string{"g1"}},
+	}); err != nil {
+		t.Fatalf("UpsertGroupGrant(恢复): %v", err)
+	}
+	if err := m.DeleteUserGroup("ug1"); err != nil {
+		t.Fatalf("DeleteUserGroup: %v", err)
+	}
+	if m.GetGroupGrant("ug1") != nil {
+		t.Fatal("删除用户组应级联删除其组授权")
+	}
+	if m.Check("alice", PermCmdExec, "a1") {
+		t.Fatal("删除用户组后组授权应失效")
+	}
+	if !m.Check("alice", PermFileEdit, "a2") {
+		t.Fatal("删除用户组不应影响直接授权")
+	}
+}
+
+// TestDeleteGroupFiltersScopeReferences 钉 DeleteGroup 双表联动：删除主机
+// 分组时，用户授权与用户组授权里的 Scope.Groups 引用都要就地剔除，其余
+// 分组与直接指定主机保留，范围判定随之收缩。
+func TestDeleteGroupFiltersScopeReferences(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/perms.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := m.UpsertGroup(&Group{ID: "g1", Agents: []string{"a1"}}); err != nil {
+		t.Fatalf("UpsertGroup(g1): %v", err)
+	}
+	if err := m.UpsertGroup(&Group{ID: "g2", Agents: []string{"a2"}}); err != nil {
+		t.Fatalf("UpsertGroup(g2): %v", err)
+	}
+	if err := m.UpsertUserGroup(&UserGroup{ID: "ug1", Members: []string{"alice"}}); err != nil {
+		t.Fatalf("UpsertUserGroup: %v", err)
+	}
+	if err := m.UpsertGrant(&Grant{
+		Username:    "u1",
+		Permissions: []string{PermCmdExec},
+		Scope:       MachineScope{Groups: []string{"g1", "g2"}, Agents: []string{"a9"}},
+	}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	if err := m.UpsertGroupGrant(&Grant{
+		Username:    "ug1",
+		Permissions: []string{PermCmdExec},
+		Scope:       MachineScope{Groups: []string{"g1", "g2"}},
+	}); err != nil {
+		t.Fatalf("UpsertGroupGrant: %v", err)
+	}
+	// 删前：g1/g2 范围内主机都通过
+	if !m.Check("u1", PermCmdExec, "a1") || !m.Check("u1", PermCmdExec, "a2") {
+		t.Fatal("删组前 g1/g2 范围内主机都应通过")
+	}
+	if err := m.DeleteGroup("g1"); err != nil {
+		t.Fatalf("DeleteGroup: %v", err)
+	}
+	// 删后：双表 Scope.Groups 都剔除 g1、保留 g2；直接指定主机不受影响
+	re := m.GetGrant("u1")
+	if re == nil || len(re.Scope.Groups) != 1 || re.Scope.Groups[0] != "g2" {
+		t.Fatalf("用户授权 Scope.Groups 应剔除 g1 保留 g2: %+v", re)
+	}
+	if len(re.Scope.Agents) != 1 || re.Scope.Agents[0] != "a9" {
+		t.Fatalf("删除分组不应动 Scope.Agents: %+v", re)
+	}
+	gg := m.GetGroupGrant("ug1")
+	if gg == nil || len(gg.Scope.Groups) != 1 || gg.Scope.Groups[0] != "g2" {
+		t.Fatalf("组授权 Scope.Groups 应剔除 g1 保留 g2: %+v", gg)
+	}
+	if m.Check("u1", PermCmdExec, "a1") {
+		t.Fatal("g1 已删，a1 不应再通过")
+	}
+	if !m.Check("u1", PermCmdExec, "a2") || !m.Check("u1", PermCmdExec, "a9") {
+		t.Fatal("g2 与直接指定主机应继续通过")
+	}
+}
+
+// TestUpsertGroupGrantRequiresExistingGroup 钉组授权的目标校验与语义标记：
+// 用户组不存在时拒绝（ErrGroupNotFound），成功写入的组授权 SubjectType
+// 强制为 group（导出面据此区分授权对象）。
+func TestUpsertGroupGrantRequiresExistingGroup(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/perms.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := m.UpsertGroupGrant(&Grant{Username: "ug-nope", Permissions: []string{PermCmdExec}}); err != ErrGroupNotFound {
+		t.Fatalf("不存在的用户组应返回 ErrGroupNotFound，得到 %v", err)
+	}
+	if err := m.UpsertUserGroup(&UserGroup{ID: "ug1", Members: []string{"alice"}}); err != nil {
+		t.Fatalf("UpsertUserGroup: %v", err)
+	}
+	if err := m.UpsertGroupGrant(&Grant{
+		Username:    "ug1",
+		Permissions: []string{PermCmdExec},
+		Scope:       MachineScope{All: true},
+	}); err != nil {
+		t.Fatalf("UpsertGroupGrant: %v", err)
+	}
+	gg := m.GetGroupGrant("ug1")
+	if gg == nil {
+		t.Fatal("GetGroupGrant(ug1) 不应为空")
+	}
+	if gg.SubjectType != "group" {
+		t.Fatalf("组授权 SubjectType 应强制为 group，得到 %q", gg.SubjectType)
+	}
+}
+
+// TestOrgLifecycleAndVisibility 钉部门树生命周期与可见集：未知父部门拒绝、
+// 自身/后代为父拒绝（防环）、删除部门把子部门上提到其上级、可见集 =
+// 所在部门 ∪ 其全部下级，删除中层部门后同步收缩。
+func TestOrgLifecycleAndVisibility(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/perms.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := m.UpsertOrg(&OrgUnit{ID: "org-root", Name: "root", Members: []string{"alice"}}); err != nil {
+		t.Fatalf("UpsertOrg(root): %v", err)
+	}
+	if err := m.UpsertOrg(&OrgUnit{ID: "org-mid", Name: "mid", ParentID: "org-root"}); err != nil {
+		t.Fatalf("UpsertOrg(mid): %v", err)
+	}
+	if err := m.UpsertOrg(&OrgUnit{ID: "org-leaf", Name: "leaf", ParentID: "org-mid"}); err != nil {
+		t.Fatalf("UpsertOrg(leaf): %v", err)
+	}
+	// 未知父部门 / 自身为父 / 后代为父
+	if err := m.UpsertOrg(&OrgUnit{ID: "org-x", Name: "x", ParentID: "ghost"}); err != ErrOrgNotFound {
+		t.Fatalf("未知父部门应返回 ErrOrgNotFound，得到 %v", err)
+	}
+	if err := m.UpsertOrg(&OrgUnit{ID: "org-root", Name: "root", ParentID: "org-root"}); err != ErrOrgCycle {
+		t.Fatalf("自身为父应返回 ErrOrgCycle，得到 %v", err)
+	}
+	if err := m.UpsertOrg(&OrgUnit{ID: "org-root", Name: "root", ParentID: "org-leaf"}); err != ErrOrgCycle {
+		t.Fatalf("后代为父应返回 ErrOrgCycle，得到 %v", err)
+	}
+	// 可见集：alice 在 root → root ∪ mid ∪ leaf；非成员为空
+	vis := m.OrgVisibleSet("alice")
+	if !vis["org-root"] || !vis["org-mid"] || !vis["org-leaf"] {
+		t.Fatalf("root 成员应可见 root 及全部下级: %v", vis)
+	}
+	if len(m.OrgVisibleSet("bob")) != 0 {
+		t.Fatal("非成员可见集应为空")
+	}
+	// 删除 mid：leaf 上提到 root，可见集同步收缩
+	if err := m.DeleteOrg("org-mid"); err != nil {
+		t.Fatalf("DeleteOrg: %v", err)
+	}
+	if o := m.GetOrg("org-leaf"); o == nil || o.ParentID != "org-root" {
+		t.Fatalf("删除 mid 后 leaf 应上提到 root，得到 %+v", o)
+	}
+	vis = m.OrgVisibleSet("alice")
+	if !vis["org-root"] || !vis["org-leaf"] || vis["org-mid"] {
+		t.Fatalf("删除 mid 后可见集应为 root+leaf: %v", vis)
+	}
+}
