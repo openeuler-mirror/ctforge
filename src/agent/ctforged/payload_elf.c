@@ -420,6 +420,7 @@ static void *elf_reader_thread(void *arg)
 	};
 	struct elf_line_buf out_lb = { 0 }, err_lb = { 0 };
 	char chunk[4096];
+	int stderr_open = 1;
 
 	for (;;) {
 		struct pollfd fds[2];
@@ -428,10 +429,12 @@ static void *elf_reader_thread(void *arg)
 		fds[0].fd = r.ctx->stdout_fd;
 		fds[0].events = POLLIN;
 		fds[0].revents = 0;
-		fds[1].fd = r.ctx->stderr_fd;
-		fds[1].events = POLLIN;
-		fds[1].revents = 0;
-		ret = poll(fds, 2, 500);
+		if (stderr_open) {
+			fds[1].fd = r.ctx->stderr_fd;
+			fds[1].events = POLLIN;
+			fds[1].revents = 0;
+		}
+		ret = poll(fds, stderr_open ? 2 : 1, 500);
 		if (ret < 0) {
 			if (errno == EINTR)
 				continue;
@@ -453,7 +456,8 @@ static void *elf_reader_thread(void *arg)
 			else
 				continue;
 		}
-		if (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+		if (stderr_open &&
+		    (fds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
 			ssize_t n = read(r.ctx->stderr_fd, chunk, sizeof(chunk));
 
 			if (n > 0) {
@@ -462,6 +466,17 @@ static void *elf_reader_thread(void *arg)
 					elf_line_buf_flush(
 						&err_lb, elf_handle_stderr_line,
 						&r);
+			} else if (n == 0 || errno != EINTR) {
+				/* the child closed its error stream (or the
+				 * pipe is gone): POLLHUP re-arms on every poll
+				 * pass, which would spin this loop at full CPU
+				 * until stdout EOF, so the fd leaves the poll
+				 * set instead; stdout EOF stays the exit
+				 * condition
+				 */
+				stderr_open = 0;
+				pr_info("elf[%s]: child closed its stderr",
+					r.mi->module_name);
 			}
 		}
 	}
