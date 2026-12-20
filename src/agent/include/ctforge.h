@@ -337,8 +337,6 @@ struct ctforge_conn_ctx {
 	char *recv_buffer;
 	size_t recv_buffer_len;
 
-	char *client_msg;
-
 	/* Reference count: the stream handle owns one reference
 	 * (dropped in the close callback) and every async op queued
 	 * to the workpool owns another (dropped when its completion
