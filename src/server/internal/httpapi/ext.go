@@ -469,11 +469,24 @@ func (s *Server) handleAIConfig(w http.ResponseWriter, r *http.Request) {
 		if cfg.APIKey == "configured" {
 			cfg.APIKey = s.ai.Config().APIKey
 		}
-		s.ai.UpdateCfg(cfg)
-		// 落盘
-		if data, err := json.MarshalIndent(&cfg, "", "  "); err == nil {
-			_ = os.WriteFile(s.aiCfgPath, data, 0600)
+		// 落盘：tmp+rename 原子写（与 auth/perms/rules/tasks 的保存纪律
+		// 一致——原地 WriteFile 崩溃时会留下截断的 JSON）。写失败必须当场
+		// 500：此前错误被整体丢弃，管理员拿到 ok:true 而配置从未落盘，
+		// 「已保存」的假象要维持到重启才穿帮；内存态与审计只在成功后更新。
+		data, err := json.MarshalIndent(&cfg, "", "  ")
+		if err == nil {
+			tmp := s.aiCfgPath + ".tmp"
+			err = os.WriteFile(tmp, data, 0600)
+			if err == nil {
+				err = os.Rename(tmp, s.aiCfgPath)
+			}
 		}
+		if err != nil {
+			s.auth.AddAudit(sess.Username, "ai_config", "", clientIP(r), false, "落盘失败: "+err.Error())
+			fail(w, http.StatusInternalServerError, 50020, "AI 配置落盘失败: "+err.Error())
+			return
+		}
+		s.ai.UpdateCfg(cfg)
 		s.auth.AddAudit(sess.Username, "ai_config", "", clientIP(r), true, "")
 		ok(w, map[string]any{"ok": true})
 	default:
