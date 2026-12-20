@@ -1246,7 +1246,7 @@ func (s *Server) handleRemoteUninstall(w http.ResponseWriter, r *http.Request, i
 	// 服务端主动卸载：标记批准、从主机列表彻底移除（含指标/日志/告警）
 	s.st.DecideUninstall(id, true, sess.Username)
 	go func(agentID string) {
-		// 给客户端 2s 执行自删后再清理服务端记录
+		// 给客户端 2s 执行自删（服务端等 2.5s，留 0.5s 余量）再清理服务端记录
 		time.Sleep(2500 * time.Millisecond)
 		s.st.RemoveAgent(agentID)
 	}(id)
