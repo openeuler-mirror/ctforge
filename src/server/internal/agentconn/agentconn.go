@@ -412,7 +412,9 @@ func (s *Server) handleUninstallReq(conn net.Conn, hello *proto.Message) {
 		// 清理主机记录
 		go func(id string) {
 			time.Sleep(2 * time.Second)
-			s.st.RemoveAgent(id)
+			if err := s.st.RemoveAgent(id); err != nil {
+				log.Printf("[agentconn] tombstone persist failed for %s: %v", id, err)
+			}
 		}(req.AgentID)
 		return
 	}

@@ -187,10 +187,12 @@ func (s *Store) loadTombstones() {
 	}
 }
 
-// saveTombstones 持久化黑名单到磁盘
-func (s *Store) saveTombstones() {
+// saveTombstones 持久化黑名单到磁盘（tmp+rename 原子写，与 saveCrashCache
+// 同纪律——原地 WriteFile 崩溃会留下截断 JSON，loadTombstones 解析失败
+// 会静默丢弃全部墓碑，被删主机重启后整体复活）。
+func (s *Store) saveTombstones() error {
 	if s.tombFile == "" {
-		return
+		return nil
 	}
 	s.tombMu.RLock()
 	ids := make([]string, 0, len(s.tombstones))
@@ -198,8 +200,15 @@ func (s *Store) saveTombstones() {
 		ids = append(ids, id)
 	}
 	s.tombMu.RUnlock()
-	data, _ := json.Marshal(ids)
-	_ = os.WriteFile(s.tombFile, data, 0o600)
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	tmp := s.tombFile + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.tombFile)
 }
 
 // machineTombKey 机器维度墓碑键（与 agent_id 命名空间隔离）
@@ -1245,8 +1254,11 @@ func (s *Store) ListUninstallRequests() []*UninstallRequest {
 	return out
 }
 
-// RemoveAgent 移除主机（卸载批准后清理 / 管理员删除离线主机）
-func (s *Store) RemoveAgent(agentID string) {
+// RemoveAgent 移除主机（卸载批准后清理 / 管理员删除离线主机）。
+// 删除在内存中总是完成（本会话内黑名单立即生效）；返回的错误是黑名单
+// 落盘失败——调用方不报告的话，重启后已删主机重新注册即可复活，而管理
+// 员以为删除早已生效。
+func (s *Store) RemoveAgent(agentID string) error {
 	s.agentsMu.Lock()
 	// 机器维度黑名单需要 machineid：先取出再删记录
 	mid := ""
@@ -1289,7 +1301,7 @@ func (s *Store) RemoveAgent(agentID string) {
 		s.tombstones[machineTombKey(mid)] = true
 	}
 	s.tombMu.Unlock()
-	s.saveTombstones()
+	return s.saveTombstones()
 }
 
 // SetAgentRemark 设置/清除主机备注名，返回是否存在该 agent
