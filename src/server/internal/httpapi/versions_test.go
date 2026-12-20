@@ -133,3 +133,45 @@ func TestReleasePublishConcurrentSameVersionConsistent(t *testing.T) {
 			f.SHA256, hex.EncodeToString(sum[:]))
 	}
 }
+
+// TestReleasePublishBodyCap 锁定发布端点在 multipart 解析前的请求体总上限。
+// /api/agent-releases 是 limitBody 8MB 全局上限的唯一豁免路径，此前唯一的
+// 尺寸控制是 per-file 128MB——但 ParseMultipartForm 会先把超过 32MB 内存
+// 阈值的部分整段溢写临时文件，per-file 检查在解析完成后才执行，解析阶段
+// 等于无界落盘。修复后解析前先包 MaxBytesReader；本测试把上限压到 1MB，
+// 证明超额体的拒绝点在解析阶段（40020），而非事后的 per-file 校验。
+func TestReleasePublishBodyCap(t *testing.T) {
+	// 关系锁定：总上限必须容纳两个 arch 同时满额 128MB＋封套，否则合法的
+	// 满额双架构发布会在解析阶段被拒
+	if maxReleaseBody < 2*maxReleaseSize {
+		t.Fatalf("maxReleaseBody=%d 必须不小于 2*maxReleaseSize=%d", maxReleaseBody, 2*maxReleaseSize)
+	}
+	s, sess := newReleaseTestServer(t)
+
+	// 压缩上限：2MB 载荷超过 1MB 总上限，必须在解析阶段被拒
+	old := maxReleaseBody
+	maxReleaseBody = 1 << 20
+	rec := httptest.NewRecorder()
+	s.releasePublish(rec, publishRequest(t, "9.9.9", map[string][]byte{
+		"file_amd64": elfBody("big", 2<<20),
+	}), sess)
+	maxReleaseBody = old
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("超额请求体应 400，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte("40020")) {
+		t.Fatalf("拒绝点应在 multipart 解析阶段（40020），body=%s", rec.Body.String())
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte("too large")) {
+		t.Fatalf("应透出请求体超限错误（too large），body=%s", rec.Body.String())
+	}
+
+	// 恢复真实上限后，合法发布照常成功
+	rec = httptest.NewRecorder()
+	s.releasePublish(rec, publishRequest(t, "0.9.9", map[string][]byte{
+		"file_amd64": elfBody("ok", 4096),
+	}), sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("真实上限下合法发布应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+}
