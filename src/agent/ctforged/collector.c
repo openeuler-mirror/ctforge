@@ -410,6 +410,14 @@ int collector_register(const char *module_name, int logmap_fd)
 			continue;
 		}
 		if (strcmp(entries[i].name, module_name) == 0) {
+			/* Duplicate registration: keep the existing entry
+			 * and its fd. The caller hands over a dup it can
+			 * no longer close (it cannot tell this rc=0 from
+			 * a fresh registration), so the collector
+			 * releases the new fd here -- otherwise every
+			 * re-registration would leak one descriptor.
+			 */
+			close(logmap_fd);
 			pthread_mutex_unlock(&collector_lock);
 			return 0;
 		}
