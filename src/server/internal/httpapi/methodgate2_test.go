@@ -83,7 +83,7 @@ func TestLogoutRejectsNonPost(t *testing.T) {
 		rec := httptest.NewRecorder()
 		s.handleLogout(rec, req)
 		var resp struct {
-			Code int    `json:"code"`
+			Code int `json:"code"`
 			Data struct {
 				OK bool `json:"ok"`
 			} `json:"data"`
