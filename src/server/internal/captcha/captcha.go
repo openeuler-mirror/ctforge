@@ -151,13 +151,11 @@ func randID() string {
 	return hex.EncodeToString(b)
 }
 
-// renderPNG 把校验码画成 PNG：浅底 + 噪点 + 逐字符深色抖动 + 游走噪线。
-func renderPNG(code string) ([]byte, error) {
-	img := image.NewRGBA(image.Rect(0, 0, imgW, imgH))
-	fill(img, color.RGBA{R: 243, G: 246, B: 251, A: 255})
-	for range 100 { // 噪点
-		img.Set(rand.IntN(imgW), rand.IntN(imgH), grayish())
-	}
+// drawCode 把校验码的字符画到画布上：逐字符取字模、三倍放大、随机
+// 深色与 y 抖动（renderPNG 在噪点与游走噪线之前调用它）。独立成函数
+// 便于测试对字模落墨做确定性断言——噪线/噪点会随机覆盖少量笔画像素，
+// 整图计数不确定；单测直接画到空白画布上可得到精确笔画数。
+func drawCode(img *image.RGBA, code string) {
 	for i := 0; i < len(code) && i < codeLen; i++ { // 字符
 		g, ok := glyphs[code[i]]
 		if !ok {
@@ -179,6 +177,16 @@ func renderPNG(code string) ([]byte, error) {
 			}
 		}
 	}
+}
+
+// renderPNG 把校验码画成 PNG：浅底 + 噪点 + 逐字符深色抖动 + 游走噪线。
+func renderPNG(code string) ([]byte, error) {
+	img := image.NewRGBA(image.Rect(0, 0, imgW, imgH))
+	fill(img, color.RGBA{R: 243, G: 246, B: 251, A: 255})
+	for range 100 { // 噪点
+		img.Set(rand.IntN(imgW), rand.IntN(imgH), grayish())
+	}
+	drawCode(img, code)
 	for range 3 { // 游走噪线：随机起笔，逐像素上下抖动横穿
 		y := 3 + rand.IntN(imgH-6)
 		c := grayish()
