@@ -319,6 +319,12 @@ int keygen_main(int argc, char **argv)
 		usage();
 		return -1;
 	}
+	if (optind < argc) {
+		pr_err("unexpected argument '%s' (keygen takes only options)",
+		       argv[optind]);
+		usage();
+		return -1;
+	}
 	if (!out_dir)
 		out_dir = ".";
 
