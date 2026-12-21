@@ -47,9 +47,10 @@
 #include "ctforge.h"
 
 /*
- * OpenSSL error-dump helpers, copied verbatim from the kernel's
- * scripts/ssl-common.h (LGPL-2.1+), so this tool stays self-contained
- * within ctforge and carries no dependency on scripts/ headers.
+ * OpenSSL error-dump helpers, from the kernel's scripts/ssl-common.h
+ * (LGPL-2.1+), so this tool stays self-contained within ctforge and
+ * carries no dependency on scripts/ headers. One local change: the
+ * error banner names this file instead of the kernel's "main.c".
  */
 static void drain_openssl_errors(int l, int silent)
 {
@@ -60,7 +61,7 @@ static void drain_openssl_errors(int l, int silent)
 	if (ERR_peek_error() == 0)
 		return;
 	if (!silent)
-		fprintf(stderr, "At main.c:%d:\n", l);
+		fprintf(stderr, "At gen_sig.c:%d:\n", l);
 
 	while ((e = ERR_peek_error_line(&file, &line))) {
 		ERR_error_string(e, buf);
