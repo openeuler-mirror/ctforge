@@ -22,8 +22,11 @@ static so_func_t module_find_symbol(struct module_info *mi,
 	pr_info("try find [%s]", symbol_full_name);
 	sym_func = dlsym(mi->dl_handle, symbol_full_name);
 	if (sym_func == NULL) {
-		pr_err("dlsym module_init failed: %s\n", dlerror());
-
+		/* stay silent and let the caller log with the real
+		 * dlerror text: this helper is also used for optional
+		 * symbols (the "log" lookup) whose absence is an
+		 * expected, silently-skipped condition
+		 */
 		return NULL;
 	}
 	return sym_func;
