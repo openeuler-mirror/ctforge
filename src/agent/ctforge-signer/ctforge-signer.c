@@ -443,7 +443,7 @@ int do_remove_sign(char *input_file)
 	return ret;
 }
 
-void usage(const char *exec_name)
+static void usage(const char *exec_name)
 {
 	printf("Usage:\n");
 	printf("  %s -s [-k /PATH/TO/PRIVATE.KEY] [-t ebpf|kmod|elf] -i /PATH/TO/FILENAME\n",
