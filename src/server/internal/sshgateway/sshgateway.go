@@ -86,8 +86,10 @@ func (s *Server) Start(listenAddr, hostKeyPath string) error {
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", listenAddr, err)
 	}
+	s.mu.Lock()
 	s.listener = ln
 	s.started = true
+	s.mu.Unlock()
 	go s.acceptLoop()
 	log.Printf("[sshgateway] listening on %s", listenAddr)
 	return nil
@@ -147,7 +149,13 @@ func (s *Server) acceptLoop() {
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil {
-			if s.started {
+			// s.started 的读写在 s.mu 下（Start 持锁写 true，Stop 持锁
+			// 写 false）：此处持锁取快照——Accept 因 listener 被关闭而报错
+			// 时，Stop 可能正在写该标志。
+			s.mu.Lock()
+			started := s.started
+			s.mu.Unlock()
+			if started {
 				log.Printf("[sshgateway] accept error: %v", err)
 			}
 			return
