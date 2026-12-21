@@ -2,7 +2,9 @@
 
 extern struct ctforge_config ctforged_config;
 
-pthread_mutex_t ctforged_output_lock = PTHREAD_MUTEX_INITIALIZER;
+/* guards printu's stderr output (and slog_err): file-private,
+ * the header declares no extern for it */
+static pthread_mutex_t ctforged_output_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* ctforged kernel log: -1 means "not opened yet" (0 would be a
  * valid fd -- stdin -- before ctforged_log_init runs)
@@ -14,7 +16,7 @@ static time_t ctforged_klog_last_fsync;
 /* ctforged service log: -1 means "not opened yet" */
 static int ctforged_slog_fd = -1;
 static pthread_mutex_t ctforged_slog_lock;
-sig_atomic_t ctforged_slog_enabled;
+static sig_atomic_t ctforged_slog_enabled;
 static time_t ctforged_slog_last_fsync;
 
 /* ctforged log level */
