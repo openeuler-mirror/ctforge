@@ -92,7 +92,6 @@ static void ctx_put(struct ctforge_conn_ctx *ctx)
 		return;
 
 	free(ctx->recv_buffer);
-	free(ctx->client_msg);
 	free(ctx);
 	pr_info("Client connection closed and context freed.");
 }
@@ -909,7 +908,6 @@ void on_new_connection(uv_stream_t *server, int status)
 
 	ctx->recv_buffer = NULL;
 	ctx->recv_buffer_len = 0;
-	ctx->client_msg = NULL;
 	ctx->refs = 1; /* the stream handle's own reference */
 
 	int ret;
