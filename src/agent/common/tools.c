@@ -24,12 +24,6 @@ int update_rlimit(void)
 	return err;
 }
 
-void print_arg(int argc, char *argv[])
-{
-	for (int i = 0; i < argc; ++i)
-		pr_debug("param %d: %s", i, argv[i]);
-}
-
 bool is_ebpf_file(const char *filename)
 {
 	FILE *file = fopen(filename, "rb");
@@ -127,36 +121,6 @@ int write2file(char *filename, const void *data, int datalen, size_t start)
 
 	fclose(file);
 	return 0;
-}
-
-size_t get_file_size(char *input_file)
-{
-	FILE *file;
-	long file_size;
-
-	/* Size probing only: open read-only so verification also
-	 * works on read-only artifacts (a previous "r+b" open failed
-	 * with EACCES on mode 0444 files when not run as root).
-	 */
-	file = fopen(input_file, "rb");
-	if (file == NULL) {
-		pr_err("Unable to open file %s", input_file);
-		return -1;
-	}
-
-	if (fseek(file, 0, SEEK_END) != 0) {
-		pr_err("Unable to seed file %s", input_file);
-		fclose(file);
-		return -1;
-	}
-
-	file_size = ftell(file);
-	fclose(file);
-	if (file_size == -1) {
-		pr_err("Unable to get file size %s", input_file);
-		return -1;
-	}
-	return file_size;
 }
 
 int file_tail_truncate(char *input_file, size_t size)
