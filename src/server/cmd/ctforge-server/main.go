@@ -236,9 +236,9 @@ func main() {
 
 	// AI 分析配置
 	aiCfgPath := *dataDir + "/ai.json"
-	aiCfg := ai.Config{}
-	if data, err := os.ReadFile(aiCfgPath); err == nil {
-		_ = json.Unmarshal(data, &aiCfg)
+	aiCfg, err := loadAICfg(aiCfgPath)
+	if err != nil {
+		log.Fatalf("ai config: %v", err)
 	}
 	aiAnalyzer := ai.NewAnalyzer(&aiCfg)
 
@@ -434,6 +434,31 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// loadAICfg 加载 AI 分析配置（ai.json，用户维护的 provider/api key/model）。
+// 首次启动无文件＝零值默认。内容损坏不可静默按默认继续——下一次保存会把
+// 用户唯一副本覆盖成默认：先挪 .corrupt 留最近一代供人工抢救（重命名覆盖
+// 式，与 auth/rules/history 等加载点同一 corrupt-recovery 形态），降级零值
+// 继续跑；备份自身失败则原样上抛根因、不动原文件（main 对加载失败是
+// log.Fatalf）。
+func loadAICfg(path string) (ai.Config, error) {
+	var cfg ai.Config
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return cfg, nil // 首次启动：尚无配置文件
+		}
+		return cfg, err
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		if rerr := os.Rename(path, path+".corrupt"); rerr == nil {
+			log.Printf("[ctforge-server] ai 配置损坏，已备份为 %s.corrupt，用默认零值继续: %v", path, err)
+			return ai.Config{}, nil
+		}
+		return ai.Config{}, err
+	}
+	return cfg, nil
 }
 
 // sockPort 从 ":9000" 形式的监听地址取端口号
