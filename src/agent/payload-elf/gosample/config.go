@@ -74,19 +74,35 @@ func (c *appConfig) snapshot() map[string]interface{} {
 
 // methodConfig: bare "config" reports the effective values;
 // "config key=value ..." applies them and reports the result.
+// The batch is atomic: a rejected request changes nothing, so the
+// code 1 answer means "nothing was applied", not "the tokens
+// before the bad one were".
 func methodConfig(args string) (int, interface{}) {
 	args = strings.TrimSpace(args)
 	if args == "" {
 		return 0, cfg.snapshot()
 	}
-	for _, tok := range strings.Fields(args) {
+	// dry-run the batch on a scratch config first: set() is the
+	// single grammar authority, and applying to a throwaway
+	// instance validates every token before the real config is
+	// touched
+	toks := strings.Fields(args)
+	scratch := &appConfig{}
+	for _, tok := range toks {
 		k, v, ok := strings.Cut(tok, "=")
 		if !ok {
 			return 1, map[string]interface{}{
 				"error": fmt.Sprintf("want key=value, got %q", tok),
 			}
 		}
+		if err := scratch.set(k, v); err != nil {
+			return 1, map[string]interface{}{"error": err.Error()}
+		}
+	}
+	for _, tok := range toks {
+		k, v, _ := strings.Cut(tok, "=")
 		if err := cfg.set(k, v); err != nil {
+			// unreachable: the same batch validated above
 			return 1, map[string]interface{}{"error": err.Error()}
 		}
 	}

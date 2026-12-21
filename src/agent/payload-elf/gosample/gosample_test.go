@@ -129,3 +129,21 @@ func TestStatsCounters(t *testing.T) {
 		t.Fatalf("last line drifted: %q %q", remote, text)
 	}
 }
+
+// A rejected multi-token batch must not leave the earlier tokens
+// applied: code 1 means nothing changed. Both mid-loop failure
+// sites (unknown key, not key=value) are covered.
+func TestMethodConfigRejectedBatchIsAtomic(t *testing.T) {
+	for _, bad := range []string{"max-line=7777 nope=1", "max-line=7777 junk"} {
+		before := cfg.snapshot()
+		code, data := methodConfig(bad)
+		if code != 1 {
+			t.Fatalf("batch %q must answer code 1, got %d (%v)", bad, code, data)
+		}
+		after := cfg.snapshot()
+		if after["max-line"] != before["max-line"] {
+			t.Fatalf("rejected batch %q left max-line applied: %v -> %v",
+				bad, before["max-line"], after["max-line"])
+		}
+	}
+}
