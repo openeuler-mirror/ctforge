@@ -721,8 +721,20 @@ static int elf_rpc(struct module_info *mi, const char *method,
 		json_object_put(ctx->wait_reply);
 		ctx->wait_reply = NULL;
 	}
+	pthread_mutex_unlock(&ctx->rpc_lock);
 
+	/* the request write runs WITHOUT the lock: a child that
+	 * stops reading stdin would block the write on a full pipe
+	 * while holding rpc_lock, and the reader needs that same
+	 * lock to deliver replies (unload's shutdown call needs it
+	 * too) -- a full pipe must stall this one caller, not
+	 * freeze the whole daemon. No reply can arrive before the
+	 * full line has been written, and a stale reply from an
+	 * earlier call carries an older taskid, so the published
+	 * slot is stable across the unlock.
+	 */
 	if (elf_write_all(ctx->stdin_fd, line, strlen(line)) < 0) {
+		pthread_mutex_lock(&ctx->rpc_lock);
 		ctx->wait_taskid = -1;
 		pthread_mutex_unlock(&ctx->rpc_lock);
 		*err_out = "write to child failed";
@@ -731,6 +743,7 @@ static int elf_rpc(struct module_info *mi, const char *method,
 
 	clock_gettime(CLOCK_REALTIME, &deadline);
 	deadline.tv_sec += ELF_RPC_TIMEOUT_SEC;
+	pthread_mutex_lock(&ctx->rpc_lock);
 	while (ctx->wait_taskid != -1 && !ctx->exited) {
 		int rc = pthread_cond_timedwait(&ctx->rpc_done,
 						&ctx->rpc_lock, &deadline);
