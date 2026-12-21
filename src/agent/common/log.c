@@ -167,6 +167,23 @@ void ctforged_klog_to_file(char *info)
 	pthread_mutex_unlock(&ctforged_klog_lock);
 }
 
+/* The service log's own failure paths must not go through
+ * printu(): printu mirrors every line into the service log,
+ * so a persistent write failure (disk full, I/O error) would
+ * recurse printu -> slog_to_file -> printu -> ... until the
+ * stack overflows. Report straight to stderr instead.
+ */
+static void slog_err(const char *fmt, ...)
+{
+	va_list args;
+
+	pthread_mutex_lock(&ctforged_output_lock);
+	va_start(args, fmt);
+	vfprintf(stderr, fmt, args);
+	va_end(args);
+	pthread_mutex_unlock(&ctforged_output_lock);
+}
+
 void ctforged_slog_to_file(char *info)
 {
 	int len;
@@ -174,7 +191,7 @@ void ctforged_slog_to_file(char *info)
 	time_t now;
 
 	if (!info) {
-		pr_err("slog: null message pointer\n");
+		slog_err("slog: null message pointer\n");
 		return;
 	}
 
@@ -186,7 +203,7 @@ void ctforged_slog_to_file(char *info)
 
 	if (ctforged_slog_fd < 0) {
 		pthread_mutex_unlock(&ctforged_slog_lock);
-		pr_err("slog: log file descriptor closed\n");
+		slog_err("slog: log file descriptor closed\n");
 		return;
 	}
 
@@ -196,7 +213,7 @@ void ctforged_slog_to_file(char *info)
 			if (errno == EINTR)
 				continue;
 			pthread_mutex_unlock(&ctforged_slog_lock);
-			pr_err("slog: write failed: %s\n", strerror(errno));
+			slog_err("slog: write failed: %s\n", strerror(errno));
 			return;
 		}
 		info += rc;
@@ -207,8 +224,8 @@ void ctforged_slog_to_file(char *info)
 	if (rc < 0) {
 		if (errno != EINTR) {
 			pthread_mutex_unlock(&ctforged_slog_lock);
-			pr_err("slog: failed to write newline: %s\n",
-			       strerror(errno));
+			slog_err("slog: failed to write newline: %s\n",
+			        strerror(errno));
 			return;
 		}
 	}
