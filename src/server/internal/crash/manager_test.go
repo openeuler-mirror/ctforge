@@ -168,3 +168,26 @@ func TestManagerUpdateCustom(t *testing.T) {
 		t.Fatal("更新不存在的条目应报错")
 	}
 }
+
+func TestNewManagerKeepsCorruptFileWhenBackupFails(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "crash_patterns.json")
+	bad := []byte("not-json")
+	if err := os.WriteFile(path, bad, 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	// 同名目录占住 .corrupt 目标位，使备份 rename 失败。
+	if err := os.Mkdir(path+".corrupt", 0o755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	if _, err := NewManager(path); err == nil {
+		t.Fatal("备份失败必须原样上抛根因，不得静默覆盖损坏的知识库文件")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(got) != string(bad) {
+		t.Fatalf("损坏原件必须原样保留，实际 %q", got)
+	}
+}
