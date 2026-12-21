@@ -31,6 +31,10 @@ import (
 	"ctforge/server/internal/store"
 )
 
+// preAuthDeadline 预认证握手时限：未认证连接只要连上而不完成握手，
+// goroutine 与 fd 就被无限期钉死（pre-auth 资源耗尽）。测试可覆写加速。
+var preAuthDeadline = 30 * time.Second
+
 // Server SSH 跳板服务
 type Server struct {
 	st       *store.Store
@@ -208,11 +212,17 @@ func (s *Server) handleConn(conn net.Conn) {
 	}
 	cfg.AddHostKey(s.hostKey)
 
+	// 预认证时限：未认证连接连上后不发/不发完握手数据，goroutine 与
+	// fd 会被无限期钉死（循环拨号即可耗尽进程级资源——跳板机与 web
+	// 服务同进程）。与 agentconn.Handle 在 Decode 前设 30s deadline 同纪律。
+	_ = conn.SetDeadline(time.Now().Add(preAuthDeadline))
 	sshConn, chans, reqs, err := ssh.NewServerConn(conn, cfg)
 	if err != nil {
 		log.Printf("[sshgateway] handshake failed: %v", err)
 		return
 	}
+	// 握手完成：清除时限，交互会话由 ssh 层自身的读写节奏管理
+	_ = conn.SetDeadline(time.Time{})
 	defer sshConn.Close()
 
 	user := sshConn.Permissions.Extensions["user"]
