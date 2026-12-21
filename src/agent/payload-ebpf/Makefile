@@ -44,12 +44,12 @@ clean:
 
 install:
 	@for mod in $(MODULES); do \
-		$(MAKE) -C $$mod install; \
+		$(MAKE) -C $$mod install || exit $$?; \
 	done
 	@echo "-> All install done!"
 
 uninstall:
 	@for mod in $(MODULES); do \
-		$(MAKE) -C $$mod uninstall; \
+		$(MAKE) -C $$mod uninstall || exit $$?; \
 	done
 	@echo "-> All uninstall done!"

@@ -24,13 +24,13 @@ $(MODULES):
 
 install:
 	@for mod in $(MODULES); do \
-		$(MAKE) -C $$mod install DESTDIR=$(DESTDIR); \
+		$(MAKE) -C $$mod install DESTDIR=$(DESTDIR) || exit $$?; \
 	done
 	@echo "-> All kmod payloads installed"
 
 uninstall:
 	@for mod in $(MODULES); do \
-		$(MAKE) -C $$mod uninstall DESTDIR=$(DESTDIR); \
+		$(MAKE) -C $$mod uninstall DESTDIR=$(DESTDIR) || exit $$?; \
 	done
 	@echo "-> All kmod payloads uninstalled"
 
