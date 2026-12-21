@@ -894,18 +894,6 @@ int do_verify_tail_sign(const char *key_path, char *input_file)
 }
 
 /*
- * Verify the tail signature of @input_file against the built-in
- * public key compiled into the daemon (sm2_verify_builtinkey).
- *
- * The load-time gate (payload.c) uses this variant so that every
- * verification layer -- tail sign, loader blob, per-program -- shares
- * the single compiled-in trust anchor. A .so payload is a native ELF
- * object; a raw eBPF object (e_machine 0xf7) is not dlopen-able and
- * is rejected here outright.
- *
- * Returns 0 on success, 1 on failure.
- */
-/*
  * do_verify_tail_sign_typed - daemon load gate for every payload
  * kind.
  *
