@@ -2,6 +2,7 @@ package portfwd
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"sync"
@@ -204,5 +205,95 @@ func TestCreateAbortsOnContextCancel(t *testing.T) {
 	}
 	if elapsed > 2*time.Second {
 		t.Fatalf("ctx 取消后 Create 应立即返回，实际耗时 %v", elapsed)
+	}
+}
+
+// TestOnDataClosesDeadConn OnData 写失败必须双向收口：本地连接已死
+// （对端关闭）或写超时后数据无处可去。旧实现 `_, _ = conn.Write(data)`
+// 静默吞错——死连接滞留 conns 表最长 10 分钟（读侧等空闲超时才醒），
+// agent 侧还继续对死连接回传数据，全部无声丢弃。写失败必须关闭移除
+// 连接并向 agent 发 pf_data Closed:true（与 handleConn 读循环收口同
+// 形态）；健康连接则必须照常投递且不移除。
+func TestOnDataClosesDeadConn(t *testing.T) {
+	m, client := pfTestEnv(t)
+	// 捕获服务端发往 agent 的帧（Closed 通知应作为 pf_data 到达）
+	frames := make(chan *proto.Message, 8)
+	go func() {
+		for {
+			fr, err := proto.Decode(client)
+			if err != nil {
+				return
+			}
+			frames <- fr
+		}
+	}()
+	ac, online := m.agentSrv.Get("pf-agent")
+	if !online {
+		t.Fatalf("假 agent 未在线")
+	}
+	// 健康连接：管道对端读者收数据；死连接：对端已关，Write 必然失败
+	liveW, liveR := net.Pipe()
+	got := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 64)
+		if n, err := liveR.Read(buf); err == nil {
+			got <- string(buf[:n])
+		}
+	}()
+	deadW, deadR := net.Pipe()
+	deadR.Close()
+	af := &activeForward{
+		fwd:   &Forward{ID: "pf-ond", AgentID: "pf-agent"},
+		conns: map[string]net.Conn{"c-live": liveW, "c-dead": deadW},
+		agent: ac,
+	}
+	m.mu.Lock()
+	m.forwards["pf-ond"] = af
+	m.mu.Unlock()
+
+	// 健康路径：数据照常投递，连接保留
+	m.OnData(&proto.PortForwardDataPayload{ForwardID: "pf-ond", ConnID: "c-live", DataBase64: base64.StdEncoding.EncodeToString([]byte("ping"))})
+	select {
+	case s := <-got:
+		if s != "ping" {
+			t.Fatalf("健康连接收到的数据 %q，期望 %q", s, "ping")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("健康连接的数据未送达")
+	}
+	af.mu.Lock()
+	_, liveKept := af.conns["c-live"]
+	af.mu.Unlock()
+	if !liveKept {
+		t.Fatalf("健康连接不应被移除")
+	}
+
+	// 死连接路径：写失败必须移除连接并通知 agent 收口
+	m.OnData(&proto.PortForwardDataPayload{ForwardID: "pf-ond", ConnID: "c-dead", DataBase64: base64.StdEncoding.EncodeToString([]byte("lost"))})
+	af.mu.Lock()
+	_, deadKept := af.conns["c-dead"]
+	af.mu.Unlock()
+	if deadKept {
+		t.Fatalf("写失败的死连接必须从 conns 移除（旧实现静默滞留最长 10 分钟）")
+	}
+	found := false
+	deadline := time.After(2 * time.Second)
+	for !found {
+		select {
+		case fr := <-frames:
+			if fr.Type != proto.MsgPortForwardData {
+				continue // 忽略心跳等其它帧
+			}
+			var dp proto.PortForwardDataPayload
+			if err := proto.DecodePayload(fr, &dp); err != nil {
+				t.Fatalf("解码 pf_data payload: %v", err)
+			}
+			if !dp.Closed || dp.ConnID != "c-dead" {
+				t.Fatalf("期望 c-dead 的 Closed:true，实际 %+v", dp)
+			}
+			found = true
+		case <-deadline:
+			t.Fatalf("agent 未在 2s 内收到死连接的 Closed 通知（写失败未收口）")
+		}
 	}
 }

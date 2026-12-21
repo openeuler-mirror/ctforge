@@ -235,7 +235,17 @@ func (m *Manager) OnData(payload *proto.PortForwardDataPayload) {
 		return
 	}
 	conn.SetWriteDeadline(time.Now().Add(30 * time.Second))
-	_, _ = conn.Write(data)
+	if _, err := conn.Write(data); err != nil {
+		// 本地连接已死/写超时：数据无处可去。旧实现静默吞错——死连接
+		// 滞留 conns 表最长 10 分钟（读侧等空闲超时才醒），agent 侧还继续
+		// 对死连接回传数据。写失败必须双向收口：关闭移除连接，向 agent
+		// 发 Closed:true（与 handleConn 读循环收口同形态）。
+		m.closeConn(af, payload.ConnID)
+		_ = af.agent.SendNoWait(proto.MsgPortForwardData, "", proto.PortForwardDataPayload{
+			ForwardID: payload.ForwardID, ConnID: payload.ConnID, Closed: true,
+		})
+		return
+	}
 }
 
 // Close 关闭转发
