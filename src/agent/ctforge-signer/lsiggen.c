@@ -284,6 +284,13 @@ int lsiggen_main(int argc, char **argv)
 		}
 	}
 
+	if (optind < argc) {
+		pr_err("unexpected argument '%s' (lskel takes only options)",
+		       argv[optind]);
+		usage();
+		return -1;
+	}
+
 	/* fall back to the compiled-in default pair */
 	if (!priv_path)
 		priv_path = ctforge_default_privkey_path();
