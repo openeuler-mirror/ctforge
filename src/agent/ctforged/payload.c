@@ -744,7 +744,7 @@ int payload_module_dispatch(const char *params, json_object **result)
 
 	if (!params || strlen(params) == 0) {
 		*result = payload_err_json("Invalid parameter");
-		return -1;
+		goto out;
 	}
 
 	params_copy = strdup(params);
