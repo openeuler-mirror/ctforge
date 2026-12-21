@@ -292,27 +292,6 @@ func (r *termRegistry) Session(id string) *TermSession {
 	return r.get(id)
 }
 
-// IsAlive 检测会话是否存活（agent 在线 + 会话未关闭）
-func (r *termRegistry) IsAlive(id string, agentSrv interface {
-	Get(string) (interface {
-		CloseTerm(string)
-		SendNoWait(string, string, any) error
-	}, bool)
-}) bool {
-	r.mu.RLock()
-	s, ok := r.sessions[id]
-	r.mu.RUnlock()
-	if !ok || s.closed {
-		return false
-	}
-	// agent 在线即存活
-	conn, online := agentSrv.Get(s.AgentID)
-	if !online || conn == nil {
-		return false
-	}
-	return true
-}
-
 // GetTermRegistry 供 main.go 挂 agent 掉线回调
 func GetTermRegistry() *termRegistry { return termReg }
 
