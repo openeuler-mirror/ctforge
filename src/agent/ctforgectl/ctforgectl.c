@@ -215,7 +215,7 @@ static void print_json_flat(const char *prefix, json_object *obj, int depth)
 	pr_info("%s = %s", prefix, val_str);
 }
 
-void safe_print_resmsg(json_object *resmsg_obj)
+static void safe_print_resmsg(json_object *resmsg_obj)
 {
 	enum json_type t;
 
@@ -234,7 +234,7 @@ void safe_print_resmsg(json_object *resmsg_obj)
 	}
 }
 
-char *build_json_request(const char *method, const char *params)
+static char *build_json_request(const char *method, const char *params)
 {
 	json_object *root;
 	const char *json_str;
@@ -353,29 +353,6 @@ static void handle_server_response(json_object *root)
 		pr_err("resmsg has unsupported type: %d", (int)type);
 		break;
 	}
-}
-
-json_object *parse_json_string(const char *json_str)
-{
-	if (!json_str) {
-		fprintf(stderr, "Input string is NULL\n");
-		return NULL;
-	}
-
-	struct json_tokener *tok = json_tokener_new();
-	enum json_tokener_error jerr = json_tokener_success;
-	json_object *obj = json_tokener_parse_ex(tok, json_str, -1);
-
-	jerr = json_tokener_get_error(tok);
-	if (jerr != json_tokener_success) {
-		fprintf(stderr, "JSON parse error at offset %ld: %s\n",
-			(long)json_tokener_get_parse_end(tok),
-			json_tokener_error_desc(jerr));
-		obj = NULL;
-	}
-
-	json_tokener_free(tok);
-	return obj;
 }
 
 static void on_read(uv_stream_t *stream, ssize_t nread, const uv_buf_t *buf)
