@@ -494,7 +494,6 @@ bool is_ebpf_file(const char *filename);
 bool is_elf_file(const char *filename);
 void hexdump(const void *data, size_t size);
 int write2file(char *filename, const void *data, int datalen, size_t start);
-size_t get_file_size(char *input_file);
 int file_tail_truncate(char *input_file, size_t size);
 bool starts_with(const char *str, const char *substr);
 int list_empty_careful(const struct list_head *head);
