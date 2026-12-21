@@ -562,7 +562,10 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 	uv_tcp_init(loop, &ctforged_tcp_client);
-	uv_ip4_addr(host, port, &dest);
+	if (uv_ip4_addr(host, port, &dest)) {
+		pr_err("Invalid IPv4 address [%s]\n", host);
+		return 1;
+	}
 	uv_tcp_connect(&connect_req, &ctforged_tcp_client,
 		       (const struct sockaddr *)&dest, on_connect);
 	uv_run(loop, UV_RUN_DEFAULT);
