@@ -1,8 +1,10 @@
 #include "ctforge.h"
 #include <unistd.h>
 
-struct cleanup_task tasks[MAX_CLEANUP_TASKS];
-int task_count;
+/* 清理任务注册表（register_cleanup 填充，shutdown_cleanup 逆序执行）；
+ * 仅本文件使用，static 避免与其它编译单元的同名全局冲突。 */
+static struct cleanup_task tasks[MAX_CLEANUP_TASKS];
+static int task_count;
 
 /* 生成一个 UUID v4 字符串（36 字符）。
  * 优先读内核 /proc/sys/kernel/random/uuid；不可用时回退 /dev/urandom
