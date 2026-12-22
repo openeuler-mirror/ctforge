@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"strings"
 	"testing"
 )
 
@@ -99,4 +100,79 @@ func TestListenerEndToEnd(t *testing.T) {
 	// teardown closes the listener cleanly
 	listenerStopping.Store(true)
 	ln.Close()
+}
+
+// A byte cap landing mid-rune must drop the straddling rune whole:
+// cutting at the raw cap would ship an orphan tail that JSON
+// marshaling turns into U+FFFD in the event stream.
+func TestListenerTruncationKeepsRunesWhole(t *testing.T) {
+	if err := cfg.set("max-line", "6"); err != nil {
+		t.Fatalf("set max-line: %v", err)
+	}
+	defer func() {
+		if err := cfg.set("max-line", "4096"); err != nil {
+			t.Fatalf("restore max-line: %v", err)
+		}
+	}()
+
+	pr, pw := io.Pipe()
+	stdoutMu.Lock()
+	old := stdoutW
+	stdoutW = pw
+	stdoutMu.Unlock()
+	defer func() {
+		stdoutMu.Lock()
+		stdoutW = old
+		stdoutMu.Unlock()
+		pr.Close()
+	}()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	setListener(ln)
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go handleConn(conn)
+		}
+	}()
+
+	// "aaaa" plus two 3-byte runes: a 6-byte cap lands inside the
+	// first one, so the cut must back up to byte 4
+	c, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	if _, err := io.WriteString(c, "aaaa你好\n"); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	c.Close()
+
+	sc := bufio.NewScanner(pr)
+	for sc.Scan() {
+		var n notification
+		if err := json.Unmarshal(sc.Bytes(), &n); err != nil {
+			t.Fatalf("bad notification line %q: %v", sc.Text(), err)
+		}
+		params, ok := n.Params.(map[string]interface{})
+		if !ok || params["kind"] != "data" {
+			continue
+		}
+		line, _ := params["line"].(string)
+		if strings.ContainsRune(line, 0xFFFD) {
+			t.Fatalf("truncation shipped a replacement rune: %q", line)
+		}
+		if line != "aaaa" {
+			t.Fatalf("truncated line = %q, want %q", line, "aaaa")
+		}
+		listenerStopping.Store(true)
+		ln.Close()
+		return
+	}
+	t.Fatal("data event never arrived")
 }

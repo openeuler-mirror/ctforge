@@ -20,6 +20,7 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 )
 
 var listenerRunning atomic.Bool
@@ -93,7 +94,15 @@ func handleConn(conn net.Conn) {
 			return cfg.MaxLine
 		}()
 		if len(text) > maxLine {
-			text = text[:maxLine]
+			// a byte cap can land mid-rune: cutting there
+			// would ship an orphan tail that JSON marshaling
+			// turns into U+FFFD, so back up to the rune
+			// boundary and drop the straddling rune whole
+			cut := maxLine
+			for cut > 0 && !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+			text = text[:cut]
 		}
 		stats.noteLine(remote, text)
 		notifyEvent("data", map[string]interface{}{
