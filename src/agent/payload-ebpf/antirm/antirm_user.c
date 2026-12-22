@@ -234,6 +234,12 @@ json_object *ctforge_antirm_dump(int argc, char **argv)
 			json_object_object_add(entry, "action",
 					       json_object_new_uint64(*value));
 			json_object_array_add(rules, entry);
+			/* Count entries actually added, so rules_num
+			 * always matches the rules array; a protected
+			 * file deleted between the walk and the lookup
+			 * would otherwise be counted.
+			 */
+			num_elems++;
 
 		} else {
 			fprintf(stderr,
@@ -241,7 +247,6 @@ json_object *ctforge_antirm_dump(int argc, char **argv)
 				key->dev, key->ino);
 		}
 		prev_key = key;
-		num_elems++;
 	}
 
 	json_object_object_add(result, "rules_num",
