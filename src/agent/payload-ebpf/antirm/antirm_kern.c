@@ -66,11 +66,19 @@ send_log_msg(enum stat_type type, const char *filename, __u64 dev, __u64 ino)
 	__u64 args[5] = { (__u64)pid, (__u64)filename, dev, ino,
 			  (__u64)action };
 
-	bpf_snprintf(data->msg, sizeof(data->msg),
+	long len = bpf_snprintf(data->msg, sizeof(data->msg),
 		     "pid:%u filename:%s dev:%llu ino:%llu action:%s",
 		     args, sizeof(args));
 
-	bpf_ringbuf_submit(data, 0);
+	if (len < 0) {
+		/* A reserved record that failed to format
+		 * would surface stale ringbuf bytes;
+		 * discard it instead of submitting.
+		 */
+		bpf_ringbuf_discard(data, 0);
+	} else {
+		bpf_ringbuf_submit(data, 0);
+	}
 }
 
 /**
