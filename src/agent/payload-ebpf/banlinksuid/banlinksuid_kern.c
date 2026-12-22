@@ -39,8 +39,11 @@ struct {
  * fmod_ret/lsm_inode_link hook:
  *   int inode_link(struct dentry *old_dentry, struct inode *dir, struct dentry *new_dentry)
  *
- * Prevent unprivileged users from creating hard links to SUID/SGID binaries.
- * This mitigates TOCTOU attacks where an attacker hard-links a SUID binary
+ * Block hard links to SUID/SGID binaries while the global switch
+ * is on -- deliberately for every caller, root included: the
+ * operator flips the switch off for maintenance windows instead
+ * of the policy growing a per-uid exemption. This mitigates
+ * TOCTOU attacks where an attacker hard-links a SUID binary
  * into a writable directory and races the path resolution.
  */
 SEC("fmod_ret/security_inode_link")
