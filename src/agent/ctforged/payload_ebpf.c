@@ -222,6 +222,23 @@ static json_object *ebpf_dispatch(struct module_info *mi, int argc,
 				  char **argv)
 {
 	const char *sym_name = (argc == 1) ? "help" : argv[1];
+
+	/* "init"/"exit" are lifecycle entry points driven by
+	 * insmod/rmmod, which pair them with the module list and
+	 * collector bookkeeping. Letting "mod <name> init|exit"
+	 * reach them would desync that bookkeeping -- a dispatched
+	 * exit leaves the module registered with a destroyed
+	 * skeleton, and the next dispatched subcommand
+	 * dereferences it -- so they are refused here.
+	 */
+	if (strcmp(sym_name, "init") == 0 || strcmp(sym_name, "exit") == 0) {
+		char msg[128];
+
+		snprintf(msg, sizeof(msg),
+			 "mod '%s' subcommand '%s' is reserved (use insmod/rmmod)",
+			 mi->module_name, sym_name);
+		return payload_err_json(msg);
+	}
 	so_func_t so_func = module_find_symbol(mi, mi->module_name,
 					       sym_name);
 	if (!so_func) {
