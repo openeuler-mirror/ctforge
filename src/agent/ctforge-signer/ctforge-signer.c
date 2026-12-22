@@ -568,6 +568,12 @@ int main(int argc, char *argv[])
 		}
 	}
 
+	if (optind < argc) {
+		pr_err("unexpected argument '%s' (the input file is given with -i)",
+		       argv[optind]);
+		usage(argv[0]);
+	}
+
 	if (opt_verify) {
 		if (!input_file)
 			goto show_usage;
