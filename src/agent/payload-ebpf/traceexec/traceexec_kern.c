@@ -63,11 +63,19 @@ int tracepoint__syscalls__sys_enter_execve(struct trace_event_raw_sys_enter *ctx
 	__u64 args[5] = { (__u64)pid, (__u64)comm, (__u64)pcomm, (__u64)ppid,
 			  (__u64)uid };
 
-	bpf_snprintf(msg->msg, sizeof(msg->msg),
+	long len = bpf_snprintf(msg->msg, sizeof(msg->msg),
 		     "pid:%u comm:%s pcomm:%s ppid:%u uid:%u", args,
 		     sizeof(args));
 
-	bpf_ringbuf_submit(msg, 0);
+	if (len < 0) {
+		/* A reserved record that failed to format
+		 * would surface stale ringbuf bytes;
+		 * discard it instead of submitting.
+		 */
+		bpf_ringbuf_discard(msg, 0);
+	} else {
+		bpf_ringbuf_submit(msg, 0);
+	}
 
 	return 0;
 }
