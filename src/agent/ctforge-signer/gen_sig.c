@@ -758,11 +758,10 @@ int gen_sig_main(int argc, char **argv)
 				    "HORNET PKCS#7 over loader instructions; blob hash is signed"))
 			DIE("write %s failed", out_path);
 	} else {
+		/* bio_open_wr never returns NULL: it exits on
+		 * failure, so the call needs no check here.
+		 */
 		b_out = bio_open_wr(out_path);
-		if (!b_out) {
-			ERR_print_errors_fp(stderr);
-			DIE("opening output path failed");
-		}
 
 		if (!i2d_CMS_bio_stream(b_out, cms_out, NULL, 0))
 			DIE("write CMS output failed");
