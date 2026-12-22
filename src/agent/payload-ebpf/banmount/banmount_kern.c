@@ -107,9 +107,18 @@ block:
 		const char *action = "BLOCK";
 		__u64 args[3] = { (__u64)pid, dev, (__u64)action };
 
-		bpf_snprintf(log_data->msg, sizeof(log_data->msg),
+		long len = bpf_snprintf(log_data->msg, sizeof(log_data->msg),
 			     "pid:%u dev:%llu action:%s", args, sizeof(args));
-		bpf_ringbuf_submit(log_data, 0);
+
+		if (len < 0) {
+			/* A reserved record that failed to format
+			 * would surface stale ringbuf bytes;
+			 * discard it instead of submitting.
+			 */
+			bpf_ringbuf_discard(log_data, 0);
+		} else {
+			bpf_ringbuf_submit(log_data, 0);
+		}
 	}
 
 	stats_key = BLOCK;
