@@ -533,7 +533,7 @@ int main(int argc, char *argv[])
 	 * "-k path" and "-kpath" forms), so an option-looking
 	 * argument can no longer be stolen as the key path
 	 */
-	while ((opt = getopt(argc, argv, "k:i:svrzt:")) != -1) {
+	while ((opt = getopt(argc, argv, "k:i:svrt:")) != -1) {
 		switch (opt) {
 		case 'k':
 			key_path = optarg;
