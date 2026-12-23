@@ -102,6 +102,7 @@ json_object *ctforge_antiptrace_update(int argc, char **argv)
 {
 	const char *target;
 	int action;
+	char *endptr;
 	int err;
 	int protected_map_fd;
 	struct ptrace_target_key key;
@@ -116,11 +117,19 @@ json_object *ctforge_antiptrace_update(int argc, char **argv)
 		goto usage;
 
 	target = argv[2];
-	action = atoi(argv[3]);
 
-	if (action < 0 || action > 1) {
+	/* strtol with full-string validation, matching the
+	 * lockdown form: atoi("abc") silently yields 0 -- the
+	 * disable action -- and atoi("1x") yields 1, so a
+	 * typo'd action string would silently disable the
+	 * ptrace protection and still report success.
+	 */
+	errno = 0;
+	action = (int)strtol(argv[3], &endptr, 10);
+	if (errno || endptr == argv[3] || *endptr != '\0' ||
+	    (action < 0 || action > 1)) {
 		snprintf(jmsg, sizeof(jmsg),
-			 "Invalid action %d, should be 0 or 1", action);
+			 "Invalid action %s, should be 0 or 1", argv[3]);
 		json_object_object_add(result, "code", json_object_new_int(-1));
 		json_object_object_add(result, "msg",
 				       json_object_new_string(jmsg));
@@ -166,9 +175,17 @@ json_object *ctforge_antiptrace_update(int argc, char **argv)
 	}
 
 	/* Handle PID-based protection */
-	int pid = atoi(target);
+	int pid;
 
-	if (pid <= 0) {
+	/* Same validation for the PID: the previous bare parse
+	 * accepted trailing garbage ("12abc" parsed as 12) and
+	 * overflow wraps were undefined; reject anything that
+	 * is not a full positive integer string.
+	 */
+	errno = 0;
+	pid = (int)strtol(target, &endptr, 10);
+	if (errno || endptr == target || *endptr != '\0' ||
+	    pid <= 0) {
 		snprintf(jmsg, sizeof(jmsg), "Invalid PID: %s\n", target);
 		json_object_object_add(result, "code", json_object_new_int(-1));
 		json_object_object_add(result, "msg",
