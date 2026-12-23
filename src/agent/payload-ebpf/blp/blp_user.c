@@ -220,9 +220,14 @@ json_object *ctforge_blp_dump(int argc, char **argv)
 				entry, "level",
 				json_object_new_uint64(*(int *)value));
 			json_object_array_add(rules, entry);
+			/* Count entries actually added, so the
+			 * rules_num always matches the rules array;
+			 * a file rule deleted between the walk and
+			 * the lookup would otherwise be counted.
+			 */
+			num_elems++;
 		}
 		prev_key = key;
-		num_elems++;
 	}
 	json_object_object_add(result, "rules", rules);
 	json_object_object_add(result, "rules_num",
@@ -246,9 +251,14 @@ json_object *ctforge_blp_dump(int argc, char **argv)
 				entry, "level",
 				json_object_new_uint64(*(int *)value));
 			json_object_array_add(users, entry);
+			/* Count entries actually added, so the
+			 * user_num always matches the users array;
+			 * a user rule deleted between the walk and
+			 * the lookup would otherwise be counted.
+			 */
+			num_elems++;
 		}
 		prev_key = key;
-		num_elems++;
 	}
 	json_object_object_add(result, "users", users);
 	json_object_object_add(result, "user_num",
