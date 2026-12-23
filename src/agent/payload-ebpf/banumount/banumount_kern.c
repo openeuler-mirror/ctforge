@@ -93,10 +93,19 @@ int BPF_PROG(security_sb_umount, struct vfsmount *mnt, int flags, int ret)
 			__u32 pid = bpf_get_current_pid_tgid() >> 32;
 			__u64 args[3] = { (__u64)pid, dev, (__u64)action };
 
-			bpf_snprintf(data->msg, sizeof(data->msg),
+			long len = bpf_snprintf(data->msg, sizeof(data->msg),
 				     "pid:%u dev:%llu action:%s", args,
 				     sizeof(args));
-			bpf_ringbuf_submit(data, 0);
+
+			if (len < 0) {
+				/* A reserved record that failed to format
+				 * would surface stale ringbuf bytes;
+				 * discard it instead of submitting.
+				 */
+				bpf_ringbuf_discard(data, 0);
+			} else {
+				bpf_ringbuf_submit(data, 0);
+			}
 		}
 
 		/* Update block counter */
@@ -125,10 +134,19 @@ int BPF_PROG(security_sb_umount, struct vfsmount *mnt, int flags, int ret)
 			__u32 pid = bpf_get_current_pid_tgid() >> 32;
 			__u64 args[3] = { (__u64)pid, dev, (__u64)action };
 
-			bpf_snprintf(data->msg, sizeof(data->msg),
+			long len = bpf_snprintf(data->msg, sizeof(data->msg),
 				     "pid:%u dev:%llu action:%s", args,
 				     sizeof(args));
-			bpf_ringbuf_submit(data, 0);
+
+			if (len < 0) {
+				/* A reserved record that failed to format
+				 * would surface stale ringbuf bytes;
+				 * discard it instead of submitting.
+				 */
+				bpf_ringbuf_discard(data, 0);
+			} else {
+				bpf_ringbuf_submit(data, 0);
+			}
 		}
 
 		/* Update block counter */
