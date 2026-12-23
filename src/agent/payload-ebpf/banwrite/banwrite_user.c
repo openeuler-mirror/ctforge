@@ -62,12 +62,22 @@ json_object *ctforge_banwrite_update(int argc, char **argv)
 		goto usage;
 
 	const char *path = argv[2];
-	int action = atoi(argv[3]);
+	char *endptr;
+	int action;
 
-	if (action < 0 || action > 1) {
+	/* strtol with full-string validation, matching the
+	 * lockdown form: atoi("abc") silently yields 0 -- the
+	 * unprotect action -- and atoi("1x") yields 1, so a
+	 * typo'd action string would silently unprotect the file
+	 * and still report success.
+	 */
+	errno = 0;
+	action = (int)strtol(argv[3], &endptr, 10);
+	if (errno || endptr == argv[3] || *endptr != '\0' ||
+	    (action < 0 || action > 1)) {
 		json_object_object_add(result, "code", json_object_new_int(-1));
-		snprintf(msg, sizeof(msg), "Invalid action %d (must be 0 or 1)",
-			 action);
+		snprintf(msg, sizeof(msg), "Invalid action %s (must be 0 or 1)",
+			 argv[3]);
 		json_object_object_add(result, "msg",
 				       json_object_new_string(msg));
 		return result;
