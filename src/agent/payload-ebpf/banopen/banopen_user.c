@@ -74,6 +74,7 @@ json_object *ctforge_banopen_update(int argc, char **argv)
 	int action;
 	int map_fd;
 	int err;
+	char *endptr;
 	json_object *result = json_object_new_object();
 	char msg[128];
 
@@ -87,7 +88,26 @@ json_object *ctforge_banopen_update(int argc, char **argv)
 		if (argc != 5)
 			goto usage;
 		path = argv[3];
-		action = atoi(argv[4]);
+		/* strtol with full-string validation, matching the
+		 * lockdown form: atoi("abc") silently yields 0 -- the
+		 * unprotected action -- and atoi("1x") yields 1, so a
+		 * typo'd action string would silently unprotect the
+		 * file and still report success. Reject out-of-domain
+		 * values too: the help text promises ACTION is 0 or 1.
+		 */
+		errno = 0;
+		action = (int)strtol(argv[4], &endptr, 10);
+		if (errno || endptr == argv[4] || *endptr != '\0' ||
+		    (action != 0 && action != 1)) {
+			json_object_object_add(result, "code",
+					       json_object_new_int(-1));
+			snprintf(msg, sizeof(msg),
+				 "Invalid action %s, should be 0 or 1",
+				 argv[4]);
+			json_object_object_add(result, "msg",
+					       json_object_new_string(msg));
+			return result;
+		}
 
 		struct file_open_target_key key;
 
@@ -140,7 +160,25 @@ json_object *ctforge_banopen_update(int argc, char **argv)
 		const char *username = argv[4];
 		uid_t uid = get_uid_by_name(username);
 
-		action = atoi(argv[5]);
+		/* Full-string strtol validation with a 0/1 domain
+		 * check, as in the --global branch: atoi("abc")
+		 * silently yields 0, the unprotected action, so a
+		 * typo'd action string would silently unprotect the
+		 * file for the user and still report success.
+		 */
+		errno = 0;
+		action = (int)strtol(argv[5], &endptr, 10);
+		if (errno || endptr == argv[5] || *endptr != '\0' ||
+		    (action != 0 && action != 1)) {
+			json_object_object_add(result, "code",
+					       json_object_new_int(-1));
+			snprintf(msg, sizeof(msg),
+				 "Invalid action %s, should be 0 or 1",
+				 argv[5]);
+			json_object_object_add(result, "msg",
+					       json_object_new_string(msg));
+			return result;
+		}
 
 		if (uid == (uid_t)-1) {
 			json_object_object_add(result, "code",
