@@ -130,6 +130,7 @@ json_object *ctforge_auditfile_update(int argc, char **argv)
 	__u32 value;
 	int map_fd;
 	int action;
+	char *endptr;
 	int err;
 
 	if (!result)
@@ -138,12 +139,22 @@ json_object *ctforge_auditfile_update(int argc, char **argv)
 		goto usage;
 
 	path = argv[2];
-	action = atoi(argv[3]);
-	if (action != 0 && action != 1) {
+
+	/* strtol with full-string validation, matching the
+	 * lockdown form: atoi("abc") silently yields 0 -- the
+	 * unwatch action -- and atoi("1x") yields 1, so a typo'd
+	 * action string would silently stop auditing the file
+	 * and still report success.
+	 */
+	errno = 0;
+	action = (int)strtol(argv[3], &endptr, 10);
+	if (errno || endptr == argv[3] || *endptr != '\0' ||
+	    (action != 0 && action != 1)) {
 		json_object_object_add(result, "code",
 				       json_object_new_int(-1));
 		snprintf(msg, sizeof(msg),
-			 "Invalid action %d, should be 0 or 1", action);
+			 "Invalid action %s, should be 0 or 1",
+			 argv[3]);
 		json_object_object_add(result, "msg",
 				       json_object_new_string(msg));
 		return result;
