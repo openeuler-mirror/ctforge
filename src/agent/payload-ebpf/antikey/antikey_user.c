@@ -40,6 +40,7 @@ json_object *ctforge_antikey_update(int argc, char **argv)
 {
 	unsigned int uid;
 	int action;
+	char *endptr;
 	int err;
 	json_object *result = json_object_new_object();
 	char jmsg[256];
@@ -61,10 +62,18 @@ json_object *ctforge_antikey_update(int argc, char **argv)
 		return result;
 	}
 
-	action = atoi(argv[3]);
-	if (action != 0 && action != 1) {
+	/* strtol with full-string validation, matching the
+	 * lockdown form: atoi("abc") silently yields 0 -- the
+	 * unblock action -- and atoi("1x") yields 1, so a
+	 * typo'd action string would silently unblock the user
+	 * and still report success.
+	 */
+	errno = 0;
+	action = (int)strtol(argv[3], &endptr, 10);
+	if (errno || endptr == argv[3] || *endptr != '\0' ||
+	    (action != 0 && action != 1)) {
 		snprintf(jmsg, sizeof(jmsg),
-			 "Invalid action %d, should be 0 or 1", action);
+			 "Invalid action %s, should be 0 or 1", argv[3]);
 		json_object_object_add(result, "code", json_object_new_int(-1));
 		json_object_object_add(result, "msg",
 				       json_object_new_string(jmsg));
