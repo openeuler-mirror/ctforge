@@ -438,7 +438,7 @@ json_object *ctforge_banmount_exit(int argc, char **argv)
 
 /* ==== META-BEGIN ==== */
 static const char banmount_meta_json[] =
-	"{\"desc\":\"挂载点封禁（阻止指定路径 mount）\",\"cmds\":[{\"name\":\"update\",\"desc\":\"增删挂载封禁\",\"forms\":[{\"title\":\"挂载封禁\",\"tokens\":[\"$path\",\"$act\"],\"vars\":[{\"k\":\"path\",\"label\":\"挂载路径\",\"type\":\"path\",\"req\":true,\"ph\":\"/mnt/data\"},{\"k\":\"act\",\"label\":\"动作\",\"type\":\"enum\",\"req\":true,\"enum\":[{\"v\":\"1\",\"l\":\"封禁\"},{\"v\":\"0\",\"l\":\"解除\"}]}]}]},{\"name\":\"dump\",\"desc\":\"查看封禁规则与统计\",\"report\":true},{\"name\":\"log\",\"desc\":\"实时封禁日志\"}]}";
+	"{\"desc\":\"挂载封禁（阻止指定块设备 mount）\",\"cmds\":[{\"name\":\"update\",\"desc\":\"增删挂载封禁\",\"forms\":[{\"title\":\"挂载封禁\",\"tokens\":[\"$path\",\"$act\"],\"vars\":[{\"k\":\"path\",\"label\":\"块设备路径\",\"type\":\"path\",\"req\":true,\"ph\":\"/dev/nvme0n1\"},{\"k\":\"act\",\"label\":\"动作\",\"type\":\"enum\",\"req\":true,\"enum\":[{\"v\":\"1\",\"l\":\"封禁\"},{\"v\":\"0\",\"l\":\"解除\"}]}]}]},{\"name\":\"dump\",\"desc\":\"查看封禁规则与统计\",\"report\":true},{\"name\":\"log\",\"desc\":\"实时封禁日志\"}]}";
 
 /* ==== META-BEGIN: web 可视化配置元数据（gen-module-meta.py 生成，勿手改） ==== */
 json_object *ctforge_banmount_meta(int argc, char **argv)
