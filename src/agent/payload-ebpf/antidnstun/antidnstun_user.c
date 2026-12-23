@@ -446,6 +446,32 @@ json_object *ctforge_antidnstun_dump(int argc, char **argv)
 		}
 	}
 
+	/* The tracking list the update attach/detach paths maintain
+	 * is the module's own record of the attach state the help
+	 * text and the meta desc promise ("查看挂载与统计"): walk it
+	 * under the list lock and serve one entry per attach so the
+	 * UI can see it. The walk only reads fields that never
+	 * change after insertion, and each json entry owns its own
+	 * allocations, so no entry can vanish mid-walk.
+	 */
+	pthread_mutex_lock(&g_tc_list_lock);
+	{
+		const struct tc_entry *curr;
+
+		for (curr = g_tc_list_head; curr; curr = curr->next) {
+			json_object *entry = json_object_new_object();
+
+			if (!entry)
+				continue;
+			json_object_object_add(entry, "ifname",
+					       json_object_new_string(curr->ifname));
+			json_object_object_add(entry, "ifindex",
+					       json_object_new_int((int)curr->ifindex));
+			json_object_array_add(rules, entry);
+		}
+	}
+	pthread_mutex_unlock(&g_tc_list_lock);
+
 	json_object_object_add(result, "rules", rules);
 	json_object_object_add(result, "stats", stats);
 	return result;
