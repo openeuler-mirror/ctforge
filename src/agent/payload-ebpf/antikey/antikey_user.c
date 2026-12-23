@@ -178,9 +178,14 @@ json_object *ctforge_antikey_dump(int argc, char **argv)
 				entry, "policy",
 				json_object_new_string(policy_str));
 			json_object_array_add(rules, entry);
+			/* Count entries actually added, so rules_num
+			 * always matches the rules array; a uid rule
+			 * deleted between the walk and the lookup
+			 * would otherwise be counted.
+			 */
+			num_elems++;
 		}
 		prev_key = &key;
-		num_elems++;
 	}
 
 	json_object_object_add(result, "rules_num",
