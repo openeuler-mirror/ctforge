@@ -61,6 +61,7 @@ json_object *ctforge_antirm_update(int argc, char **argv)
 {
 	const char *target;
 	int action;
+	char *endptr;
 	int err;
 	int map_fd;
 	json_object *result = json_object_new_object();
@@ -75,7 +76,23 @@ json_object *ctforge_antirm_update(int argc, char **argv)
 		goto usage;
 
 	target = argv[2];
-	action = atoi(argv[3]);
+	/* strtol with full-string validation, matching the
+	 * lockdown form: atoi("abc") silently yields 0 -- the
+	 * unprotect action -- and atoi("1x") yields 1, so a
+	 * typo'd action string would silently unprotect the
+	 * file and still report success. The 0/1 domain check
+	 * below now only sees well-formed integers.
+	 */
+	errno = 0;
+	action = (int)strtol(argv[3], &endptr, 10);
+	if (errno || endptr == argv[3] || *endptr != '\0') {
+		json_object_object_add(result, "code", json_object_new_int(-1));
+		snprintf(msg, sizeof(msg),
+			 "Invalid action %s, should be 0 or 1", argv[3]);
+		json_object_object_add(result, "msg",
+				       json_object_new_string(msg));
+		return result;
+	}
 
 	if (strlen(target) == 0) {
 		json_object_object_add(result, "code", json_object_new_int(-1));
