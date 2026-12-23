@@ -33,17 +33,26 @@ json_object *ctforge_bancapset_update(int argc, char **argv)
 	char msg[128];
 	int ret;
 	int action;
+	char *endptr;
 
 	if (!result)
 		return NULL;
 	if (argc != 3)
 		goto usage;
 
-	action = atoi(argv[2]);
-	if (action != 0 && action != 1) {
+	/* strtol with full-string validation, matching the
+	 * lockdown form: atoi("abc") silently yields 0 -- the
+	 * disable action -- and atoi("1x") yields 1, so a
+	 * typo'd action string would silently disable the
+	 * protection and still report success.
+	 */
+	errno = 0;
+	action = (int)strtol(argv[2], &endptr, 10);
+	if (errno || endptr == argv[2] || *endptr != '\0' ||
+	    (action != 0 && action != 1)) {
 		json_object_object_add(result, "code", json_object_new_int(-1));
-		snprintf(msg, sizeof(msg), "Invalid value %d, should be 0 or 1",
-			 action);
+		snprintf(msg, sizeof(msg), "Invalid value %s, should be 0 or 1",
+			 argv[2]);
 		json_object_object_add(result, "msg",
 				       json_object_new_string(msg));
 		return result;
