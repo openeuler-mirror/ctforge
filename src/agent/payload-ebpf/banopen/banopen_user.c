@@ -384,11 +384,17 @@ json_object *ctforge_banopen_log(int argc, char **argv)
 	int map_fd = skel->maps.banopen_log.map_fd;
 
 	if (map_fd >= 0) {
+		json_object_object_add(result, "code", json_object_new_int(0));
 		json_object_object_add(result, "logmap",
 				       json_object_new_int(map_fd));
+		json_object_object_add(result, "msg",
+				       json_object_new_string("show log"));
+		return result;
 	}
+	json_object_object_add(result, "code", json_object_new_int(-1));
+	json_object_object_add(result, "logmap", json_object_new_int(map_fd));
 	json_object_object_add(result, "msg",
-			       json_object_new_string("show log"));
+			       json_object_new_string("map fd is not valid"));
 	return result;
 }
 
