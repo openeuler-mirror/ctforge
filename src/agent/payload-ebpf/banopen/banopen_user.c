@@ -268,9 +268,15 @@ json_object *ctforge_banopen_dump(int argc, char **argv)
 					       json_object_new_uint64(key.ino));
 
 			json_object_array_add(global_blocked, entry);
+			/* Count entries actually added, so
+			 * global_blocked_num always matches the
+			 * global_blocked array; a blocked file deleted
+			 * between the walk and the lookup would
+			 * otherwise be counted.
+			 */
+			num_elems++;
 		}
 		prev = &key;
-		num_elems++;
 	}
 
 	json_object_object_add(result, "global_blocked", global_blocked);
@@ -307,9 +313,15 @@ json_object *ctforge_banopen_dump(int argc, char **argv)
 					json_object_new_uint64(ukey.uid));
 
 				json_object_array_add(user_blocked, entry);
+				/* Count entries actually added, so
+				 * user_blocked_num always matches the
+				 * user_blocked array; a user rule deleted
+				 * between the walk and the lookup would
+				 * otherwise be counted.
+				 */
+				num_elems++;
 			}
 			uprev = &ukey;
-			num_elems++;
 		}
 	}
 	json_object_object_add(result, "user_blocked", user_blocked);
