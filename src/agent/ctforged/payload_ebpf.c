@@ -95,7 +95,7 @@ static int ebpf_load(struct ctforged_params *s, const char *params)
 		else
 			code = -1;
 	}
-	if (json_object_object_get_ex(result, "message", &msg_obj)) {
+	if (json_object_object_get_ex(result, "msg", &msg_obj)) {
 		if (json_object_is_type(msg_obj, json_type_string))
 			message = json_object_get_string(msg_obj);
 	}
