@@ -340,6 +340,41 @@ json_object *ctforge_firewalld_dump(int argc, char **argv)
 	json_object_object_add(result, "rules_num",
 			       json_object_new_uint64(num_elems));
 
+	/* The xdp tracking list the attach/detach paths maintain
+	 * is the module's own record of the attach half of the
+	 * dump promise ("查看挂载与名单"): walk it under the list
+	 * lock and serve one entry per attach so the UI can see
+	 * it. The walk only reads fields that never change after
+	 * insertion, and each json entry owns its own allocations,
+	 * so no entry can vanish mid-walk. OOM of the array or an
+	 * entry skips just that piece; the rule list and the
+	 * stats below are unaffected.
+	 */
+	json_object *attaches = json_object_new_array();
+
+	if (attaches) {
+		const struct xdp_entry *curr;
+		unsigned int num_attaches = 0;
+
+		pthread_mutex_lock(&g_xdp_list_lock);
+		for (curr = g_xdp_list_head; curr; curr = curr->next) {
+			json_object *entry = json_object_new_object();
+
+			if (!entry)
+				continue;
+			json_object_object_add(entry, "ifname",
+				       json_object_new_string(curr->ifname));
+			json_object_object_add(entry, "ifindex",
+				       json_object_new_int((int)curr->ifindex));
+			json_object_array_add(attaches, entry);
+			num_attaches++;
+		}
+		pthread_mutex_unlock(&g_xdp_list_lock);
+		json_object_object_add(result, "attaches", attaches);
+		json_object_object_add(result, "attaches_num",
+			       json_object_new_uint64(num_attaches));
+	}
+
 	stats_mapfd = skel->maps.stats.map_fd;
 	if (stats_mapfd >= 0) {
 		__u64 count;
