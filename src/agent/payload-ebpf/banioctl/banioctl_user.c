@@ -86,7 +86,28 @@ json_object *ctforge_banioctl_update(int argc, char **argv)
 		if (argc != 5)
 			goto usage;
 		const char *path = argv[3];
-		int action = atoi(argv[4]);
+		int action;
+		char *endptr;
+
+		/* strtol with full-string validation, matching the
+		 * lockdown form: atoi("abc") silently yields 0 -- the
+		 * unprotected action -- and atoi("1x") yields 1, so a
+		 * typo'd action string would silently unprotect the
+		 * file and still report success. The domain check
+		 * below now only sees well-formed integers.
+		 */
+		errno = 0;
+		action = (int)strtol(argv[4], &endptr, 10);
+		if (errno || endptr == argv[4] || *endptr != '\0') {
+			json_object_object_add(result, "code",
+					       json_object_new_int(-1));
+			snprintf(msg, sizeof(msg),
+				 "Invalid action %s, should be 0 or 1",
+				 argv[4]);
+			json_object_object_add(result, "msg",
+					       json_object_new_string(msg));
+			return result;
+		}
 
 		if (action < 0 || action > 1)
 			goto usage;
@@ -137,7 +158,28 @@ json_object *ctforge_banioctl_update(int argc, char **argv)
 			goto usage;
 		const char *path = argv[3];
 		const char *user = argv[4];
-		int action = atoi(argv[5]);
+		int action;
+		char *endptr;
+
+		/* Full-string strtol validation as in the --global
+		 * branch: atoi("abc") silently yields 0, the unblock
+		 * action, so a typo'd action string would silently
+		 * unblock the file for the user and still report
+		 * success. The domain check below now only sees
+		 * well-formed integers.
+		 */
+		errno = 0;
+		action = (int)strtol(argv[5], &endptr, 10);
+		if (errno || endptr == argv[5] || *endptr != '\0') {
+			json_object_object_add(result, "code",
+					       json_object_new_int(-1));
+			snprintf(msg, sizeof(msg),
+				 "Invalid action %s, should be 0 or 1",
+				 argv[5]);
+			json_object_object_add(result, "msg",
+					       json_object_new_string(msg));
+			return result;
+		}
 
 		if (action != 0 && action != 1) {
 			json_object_object_add(result, "code",
@@ -229,7 +271,27 @@ json_object *ctforge_banioctl_global(int argc, char **argv)
 	if (argc != 3)
 		goto usage;
 
-	int action = atoi(argv[2]);
+	int action;
+	char *endptr;
+
+	/* strtol with full-string validation, matching the
+	 * lockdown form: atoi("abc") silently yields 0 -- which
+	 * disables the global ioctl protection -- and atoi("1x")
+	 * yields 1, so a typo'd action string would silently
+	 * disable the protection and still report success. The
+	 * domain check below now only sees well-formed integers.
+	 */
+	errno = 0;
+	action = (int)strtol(argv[2], &endptr, 10);
+	if (errno || endptr == argv[2] || *endptr != '\0') {
+		json_object_object_add(result, "code", json_object_new_int(-1));
+		snprintf(msg, sizeof(msg),
+			 "Invalid action %s, should be 0 or 1",
+			 argv[2]);
+		json_object_object_add(result, "msg",
+				       json_object_new_string(msg));
+		return result;
+	}
 
 	if (action != 0 && action != 1) {
 		json_object_object_add(result, "code", json_object_new_int(-1));
