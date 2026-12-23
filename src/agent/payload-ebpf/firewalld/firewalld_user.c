@@ -327,9 +327,14 @@ json_object *ctforge_firewalld_dump(int argc, char **argv)
 								      "ALLOW"));
 
 			json_object_array_add(rules, entry);
+			/* Count entries actually added, so rules_num
+			 * always matches the rules array; a firewall
+			 * rule deleted between the walk and the lookup
+			 * would otherwise be counted.
+			 */
+			num_elems++;
 		}
 		prev_key = key;
-		num_elems++;
 	}
 	json_object_object_add(result, "rules", rules);
 	json_object_object_add(result, "rules_num",
