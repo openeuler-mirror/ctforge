@@ -141,12 +141,14 @@ json_object *ctforge_banwrite_dump(int argc, char **argv)
 {
 	json_object *result = json_object_new_object();
 	json_object *rules = json_object_new_array();
+	json_object *stats = json_object_new_object();
 	char jmsg[128];
 	int map_fd;
+	int stats_fd;
 	(void)argc;
 	(void)argv;
 
-	if (!result || !rules)
+	if (!result || !rules || !stats)
 		goto err;
 
 	map_fd = skel->maps.protected_files.map_fd;
@@ -156,6 +158,7 @@ json_object *ctforge_banwrite_dump(int argc, char **argv)
 		json_object_object_add(result, "msg",
 				       json_object_new_string(jmsg));
 		json_object_put(rules);
+		json_object_put(stats);
 		return result;
 	}
 
@@ -191,11 +194,42 @@ json_object *ctforge_banwrite_dump(int argc, char **argv)
 	json_object_object_add(result, "rules_num",
 			       json_object_new_uint64(num_elems));
 
+	/* The dump desc in the module meta promises the counters
+	 * along with the rules list, and the kern already keeps
+	 * them as stats keys 0/1/2 (ATTEMPTED/BLOCK/ALLOW).
+	 * Surface them under the family-standard names.
+	 */
+	stats_fd = skel->maps.stats.map_fd;
+	if (stats_fd >= 0) {
+		__u64 count;
+		__u32 stat_key;
+
+		stat_key = 0; /* ATTEMPTED */
+		if (!bpf_map_lookup_elem(stats_fd, &stat_key, &count))
+			json_object_object_add(stats, "attempts",
+					       json_object_new_uint64(count));
+
+		stat_key = 1; /* BLOCK */
+		if (!bpf_map_lookup_elem(stats_fd, &stat_key, &count))
+			json_object_object_add(stats, "blocked",
+					       json_object_new_uint64(count));
+
+		stat_key = 2; /* ALLOW */
+		if (!bpf_map_lookup_elem(stats_fd, &stat_key, &count))
+			json_object_object_add(stats, "allowed",
+					       json_object_new_uint64(count));
+	}
+	json_object_object_add(result, "stats", stats);
+
 	return result;
 err:
 	if (rules) {
 		json_object_put(rules);
 		rules = NULL;
+	}
+	if (stats) {
+		json_object_put(stats);
+		stats = NULL;
 	}
 	if (result) {
 		json_object_put(result);
