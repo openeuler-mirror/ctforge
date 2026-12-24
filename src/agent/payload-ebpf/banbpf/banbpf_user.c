@@ -61,7 +61,13 @@ json_object *ctforge_banbpf_update(int argc, char **argv)
 			char *endptr;
 			unsigned long type = strtoul(type_str, &endptr, 0);
 
-			if (*endptr != '\0' || type > UINT32_MAX) {
+			/* endptr == type_str rejects the empty string: it
+			 * would fold to 0 and, on ban, silently install a
+			 * dead rule for program type 0 while still
+			 * reporting success.
+			 */
+			if (endptr == type_str || *endptr != '\0' ||
+			    type > UINT32_MAX) {
 				json_object_object_add(result, "code",
 						       json_object_new_int(-1));
 				snprintf(msg, sizeof(msg),
@@ -110,7 +116,13 @@ json_object *ctforge_banbpf_update(int argc, char **argv)
 			char *endptr;
 			unsigned long type = strtoul(type_str, &endptr, 0);
 
-			if (*endptr != '\0' || type > UINT32_MAX) {
+			/* endptr == type_str rejects the empty string: it
+			 * would fold to 0 and, on ban, silently install a
+			 * dead rule for program type 0 while still
+			 * reporting success.
+			 */
+			if (endptr == type_str || *endptr != '\0' ||
+			    type > UINT32_MAX) {
 				json_object_object_add(result, "code",
 						       json_object_new_int(-1));
 				snprintf(msg, sizeof(msg),
