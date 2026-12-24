@@ -65,6 +65,7 @@ json_object *ctforge_bannetconnect_update(int argc, char **argv)
 	int action;
 	int err;
 	int map_fd;
+	char *endptr;
 	json_object *result = json_object_new_object();
 	char msg[128];
 	struct {
@@ -81,9 +82,39 @@ json_object *ctforge_bannetconnect_update(int argc, char **argv)
 		goto usage;
 
 	ip_str = argv[2];
-	port = atoi(argv[3]);
+	/* strtol with full-string validation, matching the
+	 * parse_protocol form: atoi("12x") silently yields 12
+	 * and creates the rule for the wrong port, and atoi
+	 * overflow is undefined. The 1-65535 range check
+	 * below now only sees well-formed integers.
+	 */
+	errno = 0;
+	port = (int)strtol(argv[3], &endptr, 10);
+	if (errno || endptr == argv[3] || *endptr != '\0') {
+		json_object_object_add(result, "code", json_object_new_int(-1));
+		snprintf(msg, sizeof(msg), "Invalid port number: %s", argv[3]);
+		json_object_object_add(result, "msg",
+				       json_object_new_string(msg));
+		return result;
+	}
 	protocol = parse_protocol(argv[4]);
-	action = atoi(argv[5]);
+	/* strtol with full-string validation, matching the
+	 * parse_protocol form: atoi("abc") silently yields 0 --
+	 * the unblock action -- and atoi("1x") yields 1, so a
+	 * typo'd action string would silently unblock the
+	 * connection and still report success. The 0/1 domain
+	 * check below now only sees well-formed integers.
+	 */
+	errno = 0;
+	action = (int)strtol(argv[5], &endptr, 10);
+	if (errno || endptr == argv[5] || *endptr != '\0') {
+		json_object_object_add(result, "code", json_object_new_int(-1));
+		snprintf(msg, sizeof(msg),
+			 "Invalid action %s, should be 0 or 1", argv[5]);
+		json_object_object_add(result, "msg",
+				       json_object_new_string(msg));
+		return result;
+	}
 
 	if (port <= 0 || port > 65535) {
 		json_object_object_add(result, "code", json_object_new_int(-1));
