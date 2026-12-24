@@ -46,7 +46,10 @@ static int parse_pid(const char *arg, __u32 *pid)
 	char *end;
 	unsigned long val = strtoul(arg, &end, 10);
 
-	if (*end != '\0' || val > 0xFFFFFFFFUL) {
+	/* end == arg rejects the empty string: it would fold
+	 * to 0 and silently install a rule for pid 0.
+	 */
+	if (end == arg || *end != '\0' || val > 0xFFFFFFFFUL) {
 		fprintf(stderr, "Invalid PID: '%s' (use number or 'all')\n",
 			arg);
 		return -1;
@@ -65,7 +68,12 @@ static int parse_map_id(const char *arg, __u32 *map_id)
 	char *end;
 	unsigned long val = strtoul(arg, &end, 0);
 
-	if (*end != '\0' || val > 0xFFFFFFFFUL) {
+	/* end == arg rejects the empty string: it would fold
+	 * to 0 -- MAP_ID_ANY, the any-wildcard -- and
+	 * silently install a rule covering every map for
+	 * the pid.
+	 */
+	if (end == arg || *end != '\0' || val > 0xFFFFFFFFUL) {
 		fprintf(stderr,
 			"Invalid MAP_ID: '%s' (use number or 'any')\n", arg);
 		return -1;
