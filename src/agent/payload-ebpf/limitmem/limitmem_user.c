@@ -87,9 +87,9 @@ json_object *ctforge_limitmem_update(int argc, char **argv)
 	errno = 0;
 	quota = strtoll(quota_str, &endp, 10);
 	if (*quota_str == '\0' || *endp != '\0' || errno == ERANGE ||
-	    quota <= 0) {
+	    quota < 0) {
 		snprintf(msg, sizeof(msg),
-			 "Invalid quota %s, must be a positive page count",
+			 "Invalid quota %s, must be 0 or a positive page count",
 			 quota_str);
 		json_object_object_add(result, "code", json_object_new_int(-1));
 		json_object_object_add(result, "msg",
@@ -98,9 +98,6 @@ json_object *ctforge_limitmem_update(int argc, char **argv)
 	}
 
 	key.uid = (unsigned int)uid_val;
-	value.last_update = 0; // Will be set by kernel
-	value.allocated_pages = 0; // Will be tracked by kernel
-	value.quota_pages = (unsigned long long)quota;
 
 	map_fd = skel->maps.user_memory_limits.map_fd;
 	if (map_fd < 0) {
@@ -110,6 +107,46 @@ json_object *ctforge_limitmem_update(int argc, char **argv)
 				       json_object_new_string(msg));
 		return result;
 	}
+
+	/* Quota 0 removes the custom rule: the meta form placeholder
+	 * promises "0 removes the limit" and the policy fix action
+	 * sends pages=0, but the update only ever wrote entries --
+	 * the remove path did not exist. The kernel falls back to
+	 * its default quota for UIDs it first sees allocating.
+	 */
+	if (quota == 0) {
+		err = bpf_map_delete_elem(map_fd, &key);
+		if (err && errno == ENOENT) {
+			json_object_object_add(result, "code",
+					       json_object_new_int(0));
+			snprintf(msg, sizeof(msg),
+				 "no custom quota for UID %u", key.uid);
+			json_object_object_add(result, "msg",
+					       json_object_new_string(msg));
+			return result;
+		}
+		if (err) {
+			json_object_object_add(result, "code",
+					       json_object_new_int(-1));
+			snprintf(msg, sizeof(msg), "fail to remove ret=%d",
+				 err);
+			json_object_object_add(result, "msg",
+					       json_object_new_string(msg));
+			return result;
+		}
+		json_object_object_add(result, "code", json_object_new_int(0));
+		snprintf(msg, sizeof(msg),
+			 "removed custom quota for UID %u,"
+			 " default quota applies",
+			 key.uid);
+		json_object_object_add(result, "msg",
+				       json_object_new_string(msg));
+		return result;
+	}
+
+	value.last_update = 0; // Will be set by kernel
+	value.allocated_pages = 0; // Will be tracked by kernel
+	value.quota_pages = (unsigned long long)quota;
 
 	printf("Setting memory quota for UID %u to %llu pages, map fd=%d\n",
 	       key.uid, value.quota_pages, map_fd);
