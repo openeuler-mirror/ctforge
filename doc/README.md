@@ -81,7 +81,7 @@ ctforge/
     │   │   ├── identity/    # server_id 身份绑定
     │   │   ├── monitor/     # 指标聚合
     │   │   ├── notify/      # 邮件/Webhook 通知
-    │   │   ├── perms/       # 26 个权限点管理
+    │   │   ├── perms/       # 29 个权限点管理
     │   │   ├── portfwd/     # 端口转发
     │   │   ├── proto/       # 协议定义
     │   │   ├── rules/       # 告警规则引擎
@@ -98,12 +98,12 @@ ctforge/
     │   │   ├── ctforged.c   # daemon 主程序（启动 agent 线程 + 逆序清理）
     │   │   ├── server.c     # JSON-RPC 服务（workpool 异步）
     │   │   ├── payload*.c   # payload 加载/管理（eBPF + kmod 双后端）
-    │   │   ├── agent/       # 原 clients 的 18 个 agent 模块（已合体，无独立产物）
+    │   │   ├── agent/       # 原 clients 的 22 个 agent 模块（已合体，无独立产物）
     │   │   │   ├── agent.c  # 主循环 + 消息分发（线程化：ctc_agent_main）
     │   │   │   ├── ctforge.c# CTForge eBPF 桥接（unix socket 自连同进程）
     │   │   │   ├── net.c    # TCP/TLS 连接
     │   │   │   ├── config.c # 配置管理（agent 线程配置，合一进 ctforge.cfg 的 agent 段）
-    │   │   │   └── …        # metrics/terminal/files/sysadmin/… 共 18 模块
+    │   │   │   └── …        # metrics/terminal/files/sysadmin/… 共 22 模块
     │   │   ├── ctforge.cfg  # 合一配置样例（daemon 字段 + machineid + agent 段）
     │   │   └── ctforged.service
     │   ├── ctforgectl/      # 本地管理 CLI
@@ -111,7 +111,7 @@ ctforge/
     │   ├── include/         # daemon 头文件
     │   ├── libbpf/          # patched libbpf（per-program 签名验证）
     │   ├── ctforge-signer/  # 签名/密钥工具链（构建宿主用）
-    │   ├── payload-ebpf/    # 38 个 eBPF payload 模块
+    │   ├── payload-ebpf/    # 37 个 eBPF payload 模块
     │   ├── payload-kmod/    # 内核模块 payload
     │   └── Makefile         # C 侧子树构建入口
     │
@@ -355,7 +355,7 @@ sudo make install && sudo systemctl enable --now ctforged
 ### 6.2 C 侧测试（合体 agent）
 
 ```bash
-# 语法检查（含 ctforged/agent/ 18 个模块）
+# 语法检查（含 ctforged/agent/ 22 个模块）
 make test  # 包含 gcc -fsyntax-only 检查
 
 # 完整编译（daemon + 内嵌 agent）

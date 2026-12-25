@@ -400,12 +400,12 @@ Agent 握手后处于 **pending** 状态。路径：**安全与管理 → 批准
 ```
 账户角色 (admin/operator/viewer)
         │
-功能权限点 (26 个，agent.terminal / system.alert ...)
+功能权限点 (29 个，agent.terminal / system.alert ...)
         │
 机器范围 (全部 / 分组 / 指定主机)
 ```
 
-**26 个权限点（节选）：**
+**29 个权限点（节选）：**
 
 | 分组 | 权限点 |
 |------|--------|
@@ -686,7 +686,7 @@ A：确认内核 ≥ 4.19 且开启 `CONFIG_BPF`/`CONFIG_BPF_SYSCALL`；查 `jou
 A：① 强 `CTF_TOKEN`；② admin 强密码；③ 用 HTTPS 9443；④ agent 配 `server_fingerprint`；⑤ 防火墙只放必需端口；⑥ 定期备份 `ctforge-data` 卷。
 
 **Q11：agent 为什么没有独立构建目标了？**
-A：合体形态：agent 18 模块在 `src/agent/ctforged/agent/` 下，随 `make ctforged` 一起构建链接（无独立二进制）。`/download/agent` 端点分发的是同一合体 ctforged。
+A：合体形态：agent 22 模块在 `src/agent/ctforged/agent/` 下，随 `make ctforged` 一起构建链接（无独立二进制）。`/download/agent` 端点分发的是同一合体 ctforged。
 
 **Q12：`make ctforged` 报 `sm2_signature.h: No such file or directory`？**
 A：新版已移除编译期 key 依赖（随 `src/key` 目录一并删除）：`make ctforged` 不再需要 `sm2_signature.h`。签名密钥改为运行时 PEM，daemon 启动时从 `/etc/ctforge/private.pem`、`/etc/ctforge/public.pem` 加载，按 §3.3 生成即可。
