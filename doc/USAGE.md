@@ -201,7 +201,7 @@ ExecStart=/usr/local/bin/ctforge-server \
   -accounts /var/lib/ctforge/accounts.json \
   -tls-cert /etc/ctforge/server.crt \
   -tls-key /etc/ctforge/server.key \
-  -agent-bin /usr/local/bin/ctforge-agent
+  -agent-bin /usr/sbin/ctforged
 Restart=always
 RestartSec=10
 LimitNOFILE=65536

@@ -195,7 +195,7 @@ make all && sudo make install
 sudo tee /etc/systemd/system/ctforge-server.service << 'EOF'
 [Unit]
 Description=CTForge Server
-Documentation=https://github.com/ctforge/ctforge
+Documentation=https://atomgit.com/openeuler/ctforge
 Wants=network-online.target
 After=network-online.target
 
@@ -211,7 +211,8 @@ ExecStart=/usr/local/bin/ctforge-server \
   -data /var/lib/ctforge \
   -accounts /var/lib/ctforge/accounts.json \
   -tls-cert /etc/ctforge/server.crt \
-  -tls-key /etc/ctforge/server.key
+  -tls-key /etc/ctforge/server.key \
+  -agent-bin /usr/sbin/ctforged
 
 Restart=always
 RestartSec=10
