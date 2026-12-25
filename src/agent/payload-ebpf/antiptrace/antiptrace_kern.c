@@ -173,7 +173,10 @@ int BPF_PROG(ptrace_access_check_hook, struct task_struct *child,
 		if (count)
 			__sync_fetch_and_add(count, 1);
 
-		targetpid = BPF_CORE_READ(child, pid);
+		/* ->tgid is the process id the operator correlates;
+		 * ->pid is only the thread id of the target task.
+		 */
+		targetpid = BPF_CORE_READ(child, tgid);
 		send_log_msg("BLOCK", targetpid);
 
 		/* Return permission denied error */
