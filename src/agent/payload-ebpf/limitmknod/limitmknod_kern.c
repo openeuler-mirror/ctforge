@@ -51,16 +51,14 @@ int BPF_PROG(inode_mknod, struct inode *dir, struct dentry *dentry,
 	if (ret != 0)
 		return ret;
 
-	/* Only care about character/block device creation */
-	if (!S_ISCHR(mode) && !S_ISBLK(mode)) {
-		/* Non-device: implicitly allowed */
-		__u32 stats_key = ALLOW;
-		__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);
-
-		if (count)
-			__sync_fetch_and_add(count, 1);
+	/*
+	 * Only device-node creations are judged. A non-device mknod
+	 * (fifo, regular file) is out of scope and touches no counter,
+	 * so every counted attempt decomposes into blocked + allowed
+	 * exactly like the other out-of-scope skips in this payload.
+	 */
+	if (!S_ISCHR(mode) && !S_ISBLK(mode))
 		return 0;
-	}
 
 	/* Increment attempt counter */
 	__u32 stats_key = ATTEMPT;
