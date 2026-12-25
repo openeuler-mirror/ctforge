@@ -107,7 +107,10 @@ int BPF_PROG(security_task_kill, struct task_struct *p,
 
 	if (data) {
 		__u32 sender_pid = bpf_get_current_pid_tgid() >> 32;
-		__u32 target_pid = BPF_CORE_READ(p, pid);
+		/* ->tgid is the process id the operator correlates;
+		 * ->pid is only the thread id of the target task.
+		 */
+		__u32 target_pid = BPF_CORE_READ(p, tgid);
 		const char *action = "BLOCK";
 		__u64 args[5] = { (__u64)sender_pid, (__u64)target_pid, devid,
 				  inode_no, (__u64)action };
