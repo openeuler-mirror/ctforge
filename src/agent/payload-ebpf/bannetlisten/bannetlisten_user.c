@@ -90,7 +90,6 @@ json_object *ctforge_bannetlisten_update(int argc, char **argv)
 	}
 
 	__u16 key = (__u16)port;
-	__u32 value = (__u32)action;
 
 	map_fd = skel->maps.protected_ports.map_fd;
 	if (map_fd < 0) {
@@ -101,16 +100,27 @@ json_object *ctforge_bannetlisten_update(int argc, char **argv)
 		return result;
 	}
 
-	err = bpf_map_update_elem(map_fd, &key, &value, BPF_ANY);
-	if (err) {
-		json_object_object_add(result, "code", json_object_new_int(-1));
-		snprintf(msg, sizeof(msg), "Failed to update map! [%s]",
-			 strerror(errno));
-		json_object_object_add(result, "msg",
-				       json_object_new_string(msg));
-		return result;
-	}
+	/* Action 1 installs the rule. Action 0 REMOVES it: the
+	 * policy fix action sends act=0, but the update only ever
+	 * wrote value 0 -- dump still listed the entry, so the
+	 * delete button left a zombie protected=0 row forever and
+	 * the map only ever grew. The hook blocks only on value 1,
+	 * so deleting the entry is the exact remove semantics.
+	 */
 	if (action == 1) {
+		__u32 value = 1;
+
+		err = bpf_map_update_elem(map_fd, &key, &value, BPF_ANY);
+		if (err) {
+			json_object_object_add(result, "code",
+					       json_object_new_int(-1));
+			snprintf(msg, sizeof(msg),
+				 "Failed to update map! [%s]",
+				 strerror(errno));
+			json_object_object_add(result, "msg",
+					       json_object_new_string(msg));
+			return result;
+		}
 		json_object_object_add(result, "code", json_object_new_int(0));
 		snprintf(msg, sizeof(msg),
 			 "Successfully protected TCP port: %d", key);
@@ -119,6 +129,23 @@ json_object *ctforge_bannetlisten_update(int argc, char **argv)
 		return result;
 	}
 
+	err = bpf_map_delete_elem(map_fd, &key);
+	if (err && errno == ENOENT) {
+		json_object_object_add(result, "code", json_object_new_int(0));
+		snprintf(msg, sizeof(msg), "port %d was not protected", key);
+		json_object_object_add(result, "msg",
+				       json_object_new_string(msg));
+		return result;
+	}
+	if (err) {
+		json_object_object_add(result, "code", json_object_new_int(-1));
+		snprintf(msg, sizeof(msg),
+			 "Failed to remove protection! [%s]",
+			 strerror(errno));
+		json_object_object_add(result, "msg",
+				       json_object_new_string(msg));
+		return result;
+	}
 	json_object_object_add(result, "code", json_object_new_int(0));
 	snprintf(msg, sizeof(msg), "Successfully unprotected TCP port: %d",
 		 key);
