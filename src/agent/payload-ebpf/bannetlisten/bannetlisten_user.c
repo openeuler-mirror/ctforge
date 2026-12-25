@@ -30,6 +30,7 @@ json_object *ctforge_bannetlisten_update(int argc, char **argv)
 	int action;
 	int err;
 	int map_fd;
+	char *endptr;
 	json_object *result = json_object_new_object();
 	char msg[128];
 
@@ -39,8 +40,37 @@ json_object *ctforge_bannetlisten_update(int argc, char **argv)
 	if (argc != 4)
 		goto usage;
 
-	port = atoi(argv[2]);
-	action = atoi(argv[3]);
+	/* strtol with full-string validation: atoi("12x")
+	 * would silently yield 12 and protect the wrong port,
+	 * and atoi overflow is undefined. The 1-65535 range
+	 * check below now only sees well-formed integers.
+	 */
+	errno = 0;
+	port = (int)strtol(argv[2], &endptr, 10);
+	if (errno || endptr == argv[2] || *endptr != '\0') {
+		json_object_object_add(result, "code", json_object_new_int(-1));
+		snprintf(msg, sizeof(msg), "Invalid port number: %s", argv[2]);
+		json_object_object_add(result, "msg",
+				       json_object_new_string(msg));
+		return result;
+	}
+	/* strtol with full-string validation: atoi("abc")
+	 * would silently yield 0 -- the unprotected action --
+	 * and atoi("1x") yields 1, so a typod action string
+	 * would silently unprotect the port and still report
+	 * success. The 0/1 domain check below now only sees
+	 * well-formed integers.
+	 */
+	errno = 0;
+	action = (int)strtol(argv[3], &endptr, 10);
+	if (errno || endptr == argv[3] || *endptr != '\0') {
+		json_object_object_add(result, "code", json_object_new_int(-1));
+		snprintf(msg, sizeof(msg),
+			 "Invalid action %s, should be 0 or 1", argv[3]);
+		json_object_object_add(result, "msg",
+				       json_object_new_string(msg));
+		return result;
+	}
 
 	if (port <= 0 || port > 65535) {
 		json_object_object_add(result, "code", json_object_new_int(-1));
