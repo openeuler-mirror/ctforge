@@ -87,14 +87,20 @@ int BPF_PROG(security_inode_permission, struct inode *inode, int mask, int ret)
 	dev = (__u64)BPF_CORE_READ(sb, s_dev);
 	ino = (__u64)BPF_CORE_READ(inode, i_ino);
 
+	/*
+	 * An exempt user is outside the enforcement scope: check
+	 * before the counter so a future real exemption can never
+	 * orphan an attempt, and every counted attempt keeps
+	 * decomposing into blocked + allowed.
+	 */
+	if (is_current_user_exempt())
+		return 0;
+
 	/* Update attempted count */
 	stats_key = ATTEMPTED;
 	count = bpf_map_lookup_elem(&stats, &stats_key);
 	if (count)
 		__sync_fetch_and_add(count, 1);
-
-	if (is_current_user_exempt())
-		return 0;
 
 	if (is_file_protected(dev, ino)) {
 		/* Log and block specific file */
