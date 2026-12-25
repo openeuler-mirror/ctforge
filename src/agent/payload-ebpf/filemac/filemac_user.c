@@ -85,6 +85,23 @@ json_object *ctforge_filemac_update(int argc, char **argv)
 			policy |= 1; /* MAY_EXEC */
 			break;
 		case '0':
+			/* '0' means remove and is only meaningful alone;
+			 * mixed with r/w/x it silently folded the whole
+			 * string to the opposite of the user's intent:
+			 * "r0" removed the protection instead of setting
+			 * it, and "0r" silently installed read
+			 * protection.
+			 */
+			if (strlen(perm_str) != 1) {
+				json_object_object_add(result, "code",
+						       json_object_new_int(-1));
+				snprintf(msg, sizeof(msg),
+				 "Invalid perm '%s': '0' must be alone",
+				 perm_str);
+				json_object_object_add(result, "msg",
+						       json_object_new_string(msg));
+				return result;
+			}
 			policy = 0;
 			break;
 		default:
