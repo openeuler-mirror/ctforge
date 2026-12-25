@@ -159,8 +159,8 @@ sudo CTF_HTTP=:8080 CTF_HTTPS=:9443 CTF_SOCK=:9000 \
 
 注意：
 - 默认会读取 `.env` 吗？**不会**，`.env` 只被 `docker-compose.yml` 读取。裸机跑要么传 flag，要么 `export CTF_*=...`。
-- agent 二进制路径：默认服务端在 `CTF_AGENT_BIN_DIR`（默认 `bin/`）下找 `ctforge-agent-amd64/arm64`。`make all` 后已拷到 `src/server/bin/`，请把当前目录设为这个路径，或用 `-agent-bin` 直接指定绝对路径。
-- ctforged / ctforgectl 路径：默认服务端通过 `CTF_CTFD_BIN_DIR`（默认 `/app/bin`）查找 `ctforged-amd64`。裸机部署时请设置 `CTF_CTFD_BIN_DIR=src/server/bin` 或软链到对应位置。
+- agent 二进制路径：默认服务端在 `CTF_AGENT_BIN_DIR`（未设时为启动目录 `bin/`）下找 `ctforge-agent-amd64/arm64`。`make all` 后已拷到 `src/server/bin/`：请置 `CTF_AGENT_BIN_DIR=src/server/bin`（或把工作目录设为 `src/server/`，使 `bin/` 解析到产物目录），或用 `-agent-bin` 直接指定绝对路径（仅覆盖未带 arch 参数的下载）。
+- ctforged / ctforgectl 路径：默认服务端通过 `CTF_CTFD_BIN_DIR`（未设时为启动目录 `bin/`，容器内即 `/app/bin`）查找 `ctforged-amd64`。裸机部署时请设置 `CTF_CTFD_BIN_DIR=src/server/bin` 或软链到对应位置。
 
 ### 3.3 systemd 服务（生产服务器）
 
