@@ -179,16 +179,30 @@ json_object *ctforge_antidnstun_update(int argc, char **argv)
 	const char *target = argv[2];
 
 	if (strcmp(target, "maxdns") == 0) {
-		size = (unsigned int)strtoul(argv[3], NULL, 10);
-		if (size > 65535) {
+		char *endptr;
+		unsigned long val;
+
+		/* strtoul with a NULL endptr has no failure mode:
+		 * "abc" folds to 0 -- which DISABLES the payload
+		 * limit (0 = disable) -- and values past 32 bits
+		 * truncate through the cast so the post-cast range
+		 * check misses them. Validate the full string and
+		 * the long value before the cast.
+		 */
+		errno = 0;
+		val = strtoul(argv[3], &endptr, 10);
+		if (errno || endptr == argv[3] || *endptr != '\0' ||
+		    val > 65535) {
 			json_object_object_add(result, "code",
 					       json_object_new_int(-1));
 			snprintf(msg, sizeof(msg),
-				 "Invalid size: %u (must be <= 65535)", size);
+				 "Invalid size: %s (must be <= 65535)",
+				 argv[3]);
 			json_object_object_add(result, "msg",
 					       json_object_new_string(msg));
 			return result;
 		}
+		size = (unsigned int)val;
 
 		map_fd = skel->maps.max_dns_size.map_fd;
 		if (map_fd < 0) {
