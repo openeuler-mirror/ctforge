@@ -1,6 +1,6 @@
 # CTForge 研发文档
 
-e 面向研发与贡献者的架构与实现文档。e **运维用户请看使用手册：[doc/USAGE.md](USAGE.md)**
+> 面向研发与贡献者的架构与实现文档。**运维用户请看使用手册：[doc/USAGE.md](USAGE.md)**，**payload 模块贡献者请看 [PAYLOAD.md](PAYLOAD.md)**
 
 ## 1. 项目概述
 
