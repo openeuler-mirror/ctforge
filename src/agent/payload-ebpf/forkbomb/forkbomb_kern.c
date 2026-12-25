@@ -80,9 +80,17 @@ static __always_inline void inc_stat(__u32 which)
 }
 
 SEC("fmod_ret/security_task_alloc")
-int BPF_PROG(task_alloc, struct task_struct *task, unsigned long clone_flags)
+int BPF_PROG(task_alloc, struct task_struct *task, unsigned long clone_flags, int ret)
 {
 	(void)ctx;
+	/* Prior hooks may already have denied this task_alloc:
+	 * the fmod_ret chain does not short-circuit, so a plain
+	 * return 0 on the allow paths would OVERRIDE the denial
+	 * and let the fork through. Pass non-zero returns
+	 * through untouched, before any map traffic.
+	 */
+	if (ret != 0)
+		return ret;
 	(void)task;
 	(void)clone_flags;
 	__u64 now = bpf_ktime_get_ns();
