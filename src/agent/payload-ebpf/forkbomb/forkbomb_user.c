@@ -33,10 +33,16 @@ json_object *ctforge_forkbomb_update(int argc, char **argv)
 	if (argc != 3)
 		goto usage;
 
+	/* Empty strings are not a rate: strtol("") returns 0,
+	 * which is the documented DISARM value -- a crafted empty
+	 * argument would silently disarm the fork rate limiter
+	 * and still report success. Reject the empty parse first.
+	 */
 	char *endptr;
 	long rate = strtol(argv[2], &endptr, 10);
 
-	if (*endptr != '\0' || rate < 0 || rate > 1000000) {
+	if (endptr == argv[2] || *endptr != '\0' ||
+	    rate < 0 || rate > 1000000) {
 		json_object_object_add(result, "code", json_object_new_int(-1));
 		snprintf(msg, sizeof(msg),
 			 "Invalid rate limit: must be an integer in [0, 1000000]");
