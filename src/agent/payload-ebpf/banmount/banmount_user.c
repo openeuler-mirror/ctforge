@@ -76,16 +76,30 @@ json_object *ctforge_banmount_update(int argc, char **argv)
 		goto usage;
 
 	const char *path = argv[2];
-	u32 action = (u32)atoi(argv[3]);
+	char *endptr;
+	long val;
 
-	if (action != 0 && action != 1) {
+	/* strtol with full-string validation: atoi("abc")
+	 * would silently yield 0 -- the allow action -- and
+	 * atoi("1x") yields 1, so a typo'd action string
+	 * would silently allow mounts from the blocked device
+	 * again and still report success. Validate the long
+	 * BEFORE the u32 cast: negative values would wrap in
+	 * the cast, so the domain check rejects them as raw
+	 * strings instead.
+	 */
+	errno = 0;
+	val = strtol(argv[3], &endptr, 10);
+	if (errno || endptr == argv[3] || *endptr != '\0' ||
+	    val < 0 || val > 1) {
 		json_object_object_add(result, "code", json_object_new_int(-1));
 		snprintf(msg, sizeof(msg),
-			 "Invalid action %u, should be 0 or 1", action);
+			 "Invalid action %s, should be 0 or 1", argv[3]);
 		json_object_object_add(result, "msg",
 				       json_object_new_string(msg));
 		return result;
 	}
+	u32 action = (u32)val;
 
 	map_fd = skel->maps.mount_protection_map.map_fd;
 	if (map_fd < 0) {
