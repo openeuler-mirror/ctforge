@@ -51,6 +51,14 @@ int BPF_PROG(security_task_prctl, int option, unsigned long arg2,
 	(void)arg3;
 	(void)arg4;
 	(void)arg5;
+	/* Only enforce policy if previous hooks allowed the operation.
+	 * A call another hook already denied is not an attempt of
+	 * this module: the guard path touches no counter, so every
+	 * counted attempt decomposes into blocked + allowed.
+	 */
+	if (ret != 0)
+		return ret;
+
 	/* Update attempt counter */
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);
@@ -62,12 +70,16 @@ int BPF_PROG(security_task_prctl, int option, unsigned long arg2,
 	u32 key = 0;
 	u32 *enabled = bpf_map_lookup_elem(&config_map, &key);
 
-	if (!enabled || *enabled == 0)
+	if (!enabled || *enabled == 0) {
+		/* Feature off: allow through and count the decision --
+		 * the attempt was already counted above.
+		 */
+		stats_key = ALLOW;
+		count = bpf_map_lookup_elem(&stats, &stats_key);
+		if (count)
+			__sync_fetch_and_add(count, 1);
 		return 0;
-
-	/* Only intervene if previous hooks allowed the operation */
-	if (ret != 0)
-		return ret;
+	}
 
 	bool should_block = false;
 	const char *action = "UNKNOWN";

@@ -41,6 +41,14 @@ SEC("fmod_ret/security_bpf_prog")
 int BPF_PROG(security_bpf_prog, struct bpf_prog *prog, int ret)
 {
 	(void)ctx;
+	/* Only enforce policy if previous hooks allowed the operation.
+	 * A call another hook already denied is not an attempt of
+	 * this module: the guard path touches no counter, so every
+	 * counted attempt decomposes into blocked + allowed.
+	 */
+	if (ret != 0)
+		return ret;
+
 	/* Always count attempt */
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);
@@ -48,9 +56,6 @@ int BPF_PROG(security_bpf_prog, struct bpf_prog *prog, int ret)
 
 	if (count)
 		__sync_fetch_and_add(count, 1);
-
-	if (ret != 0)
-		return ret;
 
 	if (!prog) {
 		stats_key = ALLOW;
