@@ -243,6 +243,18 @@ func (m *Manager) SetCfg(cfg *Config) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.cfg = cfg
+	// 整表替换是规则集变更的唯一生产入口（PUT /api/notify/config）：
+	// 新配置里没有的规则，其冷却键从此永不再命中，一并清掉
+	if cfg != nil {
+		m.pruneCooldown(func(k string) bool {
+			for _, r := range cfg.Rules {
+				if strings.HasSuffix(k, "|"+r.ID) {
+					return true
+				}
+			}
+			return false
+		})
+	}
 	return m.save()
 }
 
@@ -312,7 +324,24 @@ func (m *Manager) DeleteRule(id string) error {
 		}
 	}
 	m.cfg.Rules = out
+	// 被删规则的静默时钟键一并清理（pruneCooldown 注释）
+	m.pruneCooldown(func(k string) bool { return !strings.HasSuffix(k, "|"+id) })
 	return m.save()
+}
+
+// pruneCooldown 清理永不再命中的静默时钟键（调用方须持 m.mu）。键形如
+// agent|kind|ruleID：规则离开配置后，它的键就成了纯占内存的孤儿——
+// 每个曾命中的 agent×kind 组合各留一条，服务常驻无界累积；同 ID 规则
+// 删后重建还会继承前世时钟，被早已过期的旧静默期错误压制（新规则应
+// 从零起算）。keep=false 的键被删。判断用 "|"+ruleID 后缀匹配而非按
+// 最后一段切割：键由 agent+"|"+kind+"|"+ruleID 拼接，含 "|" 的 ruleID
+// 会让切割解析错位，后缀匹配对拼接构造式精确成立。
+func (m *Manager) pruneCooldown(keep func(key string) bool) {
+	for k := range m.lastSent {
+		if !keep(k) {
+			delete(m.lastSent, k)
+		}
+	}
 }
 
 // Match 判断某事件应发往哪些渠道；返回 nil 表示不发送。
