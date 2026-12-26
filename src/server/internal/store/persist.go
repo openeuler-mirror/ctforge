@@ -273,6 +273,10 @@ func (p *Persister) SaveUninstall() error {
 	}
 	path := p.path + ".uninstall"
 	tmp := path + ".tmp"
+	// 写盘段与 Save 共享 p.mu：并发卸载审批回调各自触发 SaveUninstall
+	// 时，无串行化会在同名 .tmp 上互踩撕裂写（O_TRUNC 截断先到者）。
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if err := os.WriteFile(tmp, data, 0600); err != nil {
 		return err
 	}

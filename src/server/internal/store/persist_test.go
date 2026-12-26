@@ -450,3 +450,29 @@ func TestSetAgentRemarkTriggersPersist(t *testing.T) {
 		t.Errorf("备注重启丢失: remark=%q", a.Remark)
 	}
 }
+
+// TestSaveUninstallSerializesWithSave SaveUninstall 的写盘段必须与 Save
+// 共享 Persister 互斥锁：两者各自并发触发时（卸载审批回调与状态落盘
+// 回调都从 HTTP 处理 goroutine 发起），同名 .uninstall.tmp 上两个
+// O_TRUNC+write 互踩——先到者写到一半被截断，rename 把撕裂 JSON 落
+// 盘。Save 持 p.mu 正是此纪律；SaveUninstall 此前漏了同款串行化。
+// 缺陷实现下本测试跑红：持锁期间写盘照常完成；修复后必须阻塞到释放。
+func TestSaveUninstallSerializesWithSave(t *testing.T) {
+	st := New()
+	p := NewPersister(t.TempDir()+"/agents.json", st)
+
+	p.mu.Lock() // 模拟并发 Save 正处写盘段
+	done := make(chan error, 1)
+	go func() { done <- p.SaveUninstall() }()
+	select {
+	case err := <-done:
+		p.mu.Unlock()
+		t.Fatalf("SaveUninstall 在 Persister 锁持有期间完成落盘（写盘段未串行化）: %v", err)
+	case <-time.After(200 * time.Millisecond):
+		// 预期阻塞：写盘段在等 p.mu
+	}
+	p.mu.Unlock()
+	if err := <-done; err != nil {
+		t.Fatalf("SaveUninstall: %v", err)
+	}
+}

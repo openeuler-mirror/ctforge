@@ -154,6 +154,15 @@ type Store struct {
 	// 每次落盘的写入量；本文件只在采集成功时写一次。
 	crashPath string
 
+	// saveMu 串行化 store 侧 tmp+rename 落盘写（tombstones/crash 缓存）：
+	// 同名写手并发触发时在共享 .tmp 上互踩——后来者的 O_TRUNC 截断先到
+	// 者写到一半的数据，rename 把撕裂 JSON 落盘。快照锁（tombMu/
+	// agentsMu）只管内存读取，写盘段必须另有串行化锁（Persister.Save
+	// 持 p.mu 即同款纪律）。锁序：saveMu → tombMu/agentsMu——两个写手
+	// 的调用方（RemoveAgent/CacheCrashLog）都在释放快照锁后才进落盘段，
+	// 无反向持锁路径。
+	saveMu sync.Mutex
+
 	// OnPersist 持久化回调：资产/备注等用户维护数据变更后触发落盘
 	// （main.go 里绑到 Persister.SaveAsync；nil 时无操作）
 	OnPersist func()
@@ -201,6 +210,8 @@ func (s *Store) saveTombstones() error {
 	if s.tombFile == "" {
 		return nil
 	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
 	s.tombMu.RLock()
 	ids := make([]string, 0, len(s.tombstones))
 	for id := range s.tombstones {
@@ -733,6 +744,8 @@ func (s *Store) saveCrashCache() {
 	if s.crashPath == "" {
 		return
 	}
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
 	s.agentsMu.RLock()
 	list := make([]crashCacheEntry, 0, 8)
 	for id, a := range s.agents {

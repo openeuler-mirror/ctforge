@@ -673,3 +673,54 @@ func TestCrashCachePersistUnknownAgent(t *testing.T) {
 		t.Fatal("不应为未知主机建立记录")
 	}
 }
+
+// TestSaveTombstonesSerializes 落盘写手段必须经 saveMu 串行化（与
+// saveCrashCache/Persister.Save 同纪律）：并发 RemoveAgent 会在共享
+// tombstones.json.tmp 上互踩撕裂写。持 saveMu 期间写手必须阻塞。
+func TestSaveTombstonesSerializes(t *testing.T) {
+	st := New(t.TempDir())
+
+	st.saveMu.Lock()
+	done := make(chan error, 1)
+	go func() { done <- st.saveTombstones() }()
+	select {
+	case err := <-done:
+		st.saveMu.Unlock()
+		t.Fatalf("saveTombstones 在 saveMu 持有期间完成写盘（未串行化）: %v", err)
+	case <-time.After(200 * time.Millisecond):
+		// 预期阻塞
+	}
+	st.saveMu.Unlock()
+	if err := <-done; err != nil {
+		t.Fatalf("saveTombstones: %v", err)
+	}
+}
+
+// TestSaveCrashCacheSerializes 同款纪律的行为钉：宕机采集落盘必须经
+// saveMu 串行化，持锁期间阻塞，释放后完成且文件真正落盘。
+func TestSaveCrashCacheSerializes(t *testing.T) {
+	dir := t.TempDir()
+	st := New()
+	if err := st.EnableCrashPersist(dir + "/crash_cache.json"); err != nil {
+		t.Fatalf("EnableCrashPersist: %v", err)
+	}
+	st.agentsMu.Lock()
+	st.agents["crash-1"] = &Agent{AgentID: "crash-1", CrashLog: json.RawMessage(`{"k":1}`), CrashLogAt: 1}
+	st.agentsMu.Unlock()
+
+	st.saveMu.Lock()
+	done := make(chan struct{})
+	go func() { st.saveCrashCache(); close(done) }()
+	select {
+	case <-done:
+		st.saveMu.Unlock()
+		t.Fatal("saveCrashCache 在 saveMu 持有期间完成写盘（未串行化）")
+	case <-time.After(200 * time.Millisecond):
+		// 预期阻塞
+	}
+	st.saveMu.Unlock()
+	<-done
+	if _, err := os.Stat(dir + "/crash_cache.json"); err != nil {
+		t.Fatalf("crash cache 未落盘: %v", err)
+	}
+}
