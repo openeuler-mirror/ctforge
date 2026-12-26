@@ -144,16 +144,17 @@ sudo ./src/server/bin/ctforge-server \
   -tls-key  /etc/ctforge/server.key \
   -agent-bin src/server/bin/ctforge-agent-amd64
 
-# 5. 或使用环境变量（等效）
+# 4. 或使用环境变量（等效）
 sudo CTF_HTTP=:8080 \
      CTF_SOCK=:9000 \
      CTF_STATIC=src/frontend/dist \
      CTF_DATA=/var/lib/ctforge \
      ./src/server/bin/ctforge-server
 
-# 注意：裸机跑时服务端会在启动目录的 bin/ 下找 agent/ctforged 二进制。
-# make all 已把产物拷到 src/server/bin/，请把当前目录设为项目根目录，
-# 或显式 -agent-bin <绝对路径> / -ctfd-bin <绝对路径>。
+# 注意：裸机跑时服务端默认在启动目录的 bin/ 下找 ctforge-agent / ctforged
+# 二进制，而 make all 的产物在 src/server/bin/、项目根目录下没有 bin/：
+# 请置 CTF_AGENT_BIN_DIR=src/server/bin 与 CTF_CTFD_BIN_DIR=src/server/bin；
+# -agent-bin 只覆盖未带 arch 参数的 /download/agent 下载。
 ```
 
 **服务端启动参数说明：**
@@ -174,6 +175,9 @@ sudo CTF_HTTP=:8080 \
 | `-discover` | `CTF_DISCOVER` | `9001` | UDP 发现端口（0=关闭） |
 | `-agent-bin` | `CTF_AGENT_BIN` | 空 | Agent 二进制路径（用于 `/download/agent`） |
 | `-no-tls` | `CTF_NO_TLS=1` | 关闭 | 禁用 Agent 通道 TLS（仅调试用） |
+| `-name` | `CTF_NAME` | 主机名 | 服务端显示名称 |
+| `-tsdb-url` | `CTF_TSD_URL` | 空 | VictoriaMetrics 时序库地址（空=不存时序） |
+| `-grafana-url` | `CTF_GRAFANA_URL` | 空 | Grafana 反代地址（空=关闭 /grafana） |
 
 ---
 
