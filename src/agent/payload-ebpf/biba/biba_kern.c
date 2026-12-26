@@ -64,13 +64,6 @@ int BPF_PROG(security_file_open, struct file *file, int ret)
 	if (ret != 0)
 		return ret;
 
-	/* Update attempt counter */
-	__u32 stats_key = ATTEMPT;
-	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);
-
-	if (count)
-		__sync_fetch_and_add(count, 1);
-
 	if (!file)
 		return 0;
 
@@ -90,6 +83,19 @@ int BPF_PROG(security_file_open, struct file *file, int ret)
 
 	if (!uid_label || !inode_label)
 		return 0;
+
+	/*
+	 * Count the attempt only now that both labels are
+	 * pinned: an open whose subject or object has no label
+	 * is outside the policy and touches no counter, so
+	 * every counted attempt keeps
+	 * decomposing into blocked + allowed.
+	 */
+	__u32 stats_key = ATTEMPT;
+	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);
+
+	if (count)
+		__sync_fetch_and_add(count, 1);
 
 	if (*inode_label == *uid_label) {
 		/* Allow: same label */
