@@ -260,7 +260,7 @@ sudo journalctl -u ctforged -f
 | 默认密码 | `admin123` |
 | 首次登录 | **强制跳改密页**（账户 `MustChange=true`） |
 
-**改密路径：** 右上角头像 → 个人中心 / 修改密码 → 输入旧密码 + 新密码 → 提交后 `MustChange` 自动清除。
+**改密路径：** 右上角头像 → 修改密码（弹出框）→ 输入旧密码 + 新密码 → 提交后 `MustChange` 自动清除。
 
 **新增账户：** 安全与管理 → 账户管理 → 新增账户。新账户同样默认 `MustChange=true`。
 
@@ -458,7 +458,7 @@ CPU / 内存 / Swap / 磁盘 / 离线的判定阈值内置在服务端代码中�
 
 ```bash
 ssh <控制台用户名>@<server-ip> -p 2222
-# 密码 = 控制台密码；或先在 个人中心 上传 SSH 公钥
+# 密码 = 控制台密码；或先在 系统管理 → 系统设置 → SSH 跳板 → 专属公钥 上传
 ```
 
 登录后会列出主机菜单，输入序号直达。
@@ -502,7 +502,7 @@ ssh <控制台用户名>@<server-ip> -p 2222
 
 ### 11.2 触发
 
-主机详情页 → **AI 分析**。返回：一句话结论 / 异常项列表 / 优化建议。结果缓存 5min。
+主机详情页 → **AI 分析**。返回：一句话结论 / 异常项列表 / 优化建议（无结果缓存，每次触发实时分析）。
 
 ---
 
@@ -518,7 +518,7 @@ ssh <控制台用户名>@<server-ip> -p 2222
 浏览器 ──HTTP──► ctforge-server ──MSG_CTF_*──► ctforged 内嵌 agent 线程 ──unix socket 自连──► 同进程 JSON-RPC
 ```
 
-agent 线程内置桥接模块，从 `/etc/ctforge/ctforge.cfg` 读 `listen`，把服务端指令翻译成 JSON-RPC 发给同进程的 `ctforged` 服务端。**方法白名单**：`lsmod/insmod/rmmod/mod/status`。
+agent 线程内置桥接模块，从 `/etc/ctforge/ctforge.cfg` 读 `listen`，把服务端指令翻译成 JSON-RPC 发给同进程的 `ctforged` 服务端。**方法白名单**：`lsmod/insmod/rmmod/mod/status/show/events/ttl`。
 
 ### 12.3 Web 操作
 
@@ -565,6 +565,8 @@ curl -X POST -H "$H" -H 'Content-Type: application/json' -d '{"module":"kprobe_e
 | `-ssh` | `CTF_SSH` | `:2222` | SSH 跳板（空=关闭） |
 | `-discover` | `CTF_DISCOVER` | `9001` | UDP 发现（0=关闭） |
 | `-agent-bin` | `CTF_AGENT_BIN` | 空 | `/download/agent` 路径 |
+| `-tsdb-url` | `CTF_TSD_URL` | 空 | VictoriaMetrics 时序库地址（空=不存时序） |
+| `-grafana-url` | `CTF_GRAFANA_URL` | 空 | Grafana 反代地址（空=关闭 /grafana） |
 
 ### 13.2 Agent 配置 `/etc/ctforge/agent.conf`
 
@@ -573,14 +575,18 @@ curl -X POST -H "$H" -H 'Content-Type: application/json' -d '{"module":"kprobe_e
 | `server_host` | `127.0.0.1` | 服务端地址 |
 | `server_port` | `9000` | 服务端 Agent 通道端口 |
 | `token` | 空 | 注册令牌 |
-| `agent_id` | 主机名 | 唯一标识 |
-| `name` | 主机名 | 显示名 |
-| `use_tls` | `1` | TLS（0=明文） |
+| `agent_id` | 主机名（通用名时取主 IPv4） | 唯一标识 |
+| `name` | 主机名（通用名时取主 IPv4） | 显示名 |
+| `use_tls` | `0` | TLS（0=明文）；未配置即 0，部署脚本与示例均显式写 1 |
 | `server_fingerprint` | 空 | 证书 SHA-256 指纹（pinning） |
 | `tls_skip_verify` | `0` | 完全不校验证书 |
-| `discover_enable` | `1` | UDP 发现 |
+| `discover_enable` | `0` | UDP 发现（未配置即 0=关） |
 | `discover_port` | `9001` | 发现端口 |
-| `metrics_interval` | `30` | 指标周期（秒） |
+| `metrics_interval` | `30` | 旧版全量周期（兼容保留，不再驱动上报） |
+| `fast_interval` | `1` | fast 级采样周期（秒）：cpu/mem/swap/net/disk_io/tcp |
+| `temp_interval` | `5` | 温度采样周期（秒） |
+| `disk_interval` | `30` | 磁盘容量采样周期（秒） |
+| `host_interval` | `60` | uptime/load/procs 采样周期（秒） |
 | `heartbeat_interval` | `10` | 心跳周期（秒） |
 | `log_level` | `1` | 0=debug 1=info 2=warn 3=error |
 
