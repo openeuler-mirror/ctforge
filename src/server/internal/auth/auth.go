@@ -236,6 +236,21 @@ func (m *Manager) FindAccountByPublicKey(pubKeyBlob string) (*Account, bool) {
 	return nil, false
 }
 
+// AccountStatus 返回账户当前是否可用（存在且未禁用）与其当前角色，
+// 供 SSH 网关等长生命周期会话在每次授权判定时复核：web 会话有踢线
+// 通道（禁用/删除/降级/重置密码时 kickSessionsLocked 即时生效），
+// SSH 跳板连接没有——不逐次复核的话，状态变更要等连接自然断开才
+// 生效。读锁内取值快照，无共享指针。
+func (m *Manager) AccountStatus(username string) (bool, Role) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	a, ok := m.accounts[username]
+	if !ok || a.Disabled {
+		return false, ""
+	}
+	return true, a.Role
+}
+
 // SetSSHPublicKeys 设置账户的 SSH 公钥列表（整体替换）
 func (m *Manager) SetSSHPublicKeys(username string, keys []string, ip string) error {
 	m.mu.Lock()

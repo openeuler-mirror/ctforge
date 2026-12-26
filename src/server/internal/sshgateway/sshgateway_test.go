@@ -311,6 +311,11 @@ func TestSSHGatewayCanTerminalMatrix(t *testing.T) {
 	if err := authMgr.CreateAccount("nogrants", "passwd123", auth.RoleOperator, "", ""); err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
+	// scoped-op 必须有真实账户：canTerminal 逐次复核账户状态（r634），
+	// 生产不变量是跳板机用户必为已认证的真实账户
+	if err := authMgr.CreateAccount("scoped-op", "passwd123", auth.RoleOperator, "", ""); err != nil {
+		t.Fatalf("CreateAccount(scoped-op): %v", err)
+	}
 	permsMgr, err := perms.NewManager(filepath.Join(t.TempDir(), "perms.json"))
 	if err != nil {
 		t.Fatalf("perms.NewManager: %v", err)
@@ -560,5 +565,64 @@ func TestHandleConnClosesStalledPreAuthConn(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("服务端未在时限内关闭停滞的预认证连接（goroutine/fd 被无限钉死）")
+	}
+}
+
+// TestCanTerminalRechecksAccountStatus 既有 SSH 会话的终端授权必须逐次
+// 复核账户状态与当前角色：SSH 会话的 role 是认证时刻的快照，而 auth 侧
+// 踢会话（禁用/删除/降级/重置密码 kickSessionsLocked）只作用于 web 会话
+// ——跳板机连接没有踢线通道。若 canTerminal 仍信快照，管理员在会话进行
+// 中禁用账户或降级角色后，该 SSH 连接能继续开终端到自然断开（网页侧
+// requirePerm 经 Verify 查踢是即时生效的，此处补齐同口径）。
+// 缺陷树：快照 role=admin → admin 分支直接放行 → 两处 RED。
+func TestCanTerminalRechecksAccountStatus(t *testing.T) {
+	authMgr, err := auth.NewManager(filepath.Join(t.TempDir(), "auth.json"))
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	if err := authMgr.CreateAccount("victim", "passwd123", auth.RoleAdmin, "", ""); err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	permsMgr, err := perms.NewManager(filepath.Join(t.TempDir(), "perms.json"))
+	if err != nil {
+		t.Fatalf("perms.NewManager: %v", err)
+	}
+	// 降级后的合法授权：viewer + hostA 终端授权（降级腿用）
+	if err := permsMgr.UpsertGrant(&perms.Grant{
+		Username:    "victim",
+		Permissions: []string{perms.PermTerminal},
+		Scope:       perms.MachineScope{Agents: []string{"hostA"}},
+	}); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	gw := New(nil, authMgr, nil, permsMgr)
+
+	// 基线：启用中的 admin 会话（认证快照=当前角色）→ 放行
+	if !gw.canTerminal("victim", auth.RoleAdmin, "hostA") {
+		t.Fatalf("启用 admin 的既有会话应可开终端")
+	}
+
+	// 会话进行中管理员禁用账户：web 会话被踢，SSH 侧无踢线通道——
+	// 授权判定必须即时拒绝
+	disabled := true
+	if err := authMgr.UpdateAccount("victim", nil, &disabled, "", "test"); err != nil {
+		t.Fatalf("禁用账户失败: %v", err)
+	}
+	if gw.canTerminal("victim", auth.RoleAdmin, "hostA") {
+		t.Fatalf("被禁用账户的既有 SSH 会话不得再开终端") // RED on HEAD
+	}
+
+	// 重新启用并降级为 viewer（会话快照仍是 admin）：admin 身份不再
+	// 成立，按授权判定——hostA 在授权范围内 → 放行；hostB 范围外 → 拒绝
+	enabled := false
+	viewer := auth.RoleViewer
+	if err := authMgr.UpdateAccount("victim", &viewer, &enabled, "", "test"); err != nil {
+		t.Fatalf("降级启用失败: %v", err)
+	}
+	if !gw.canTerminal("victim", auth.RoleAdmin, "hostA") {
+		t.Fatalf("降级后按 viewer 授权判定，hostA 在范围内应放行")
+	}
+	if gw.canTerminal("victim", auth.RoleAdmin, "hostB") {
+		t.Fatalf("降级后 hostB 在授权范围外，认证时的 admin 快照不得再放行") // RED on HEAD
 	}
 }

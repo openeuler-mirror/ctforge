@@ -329,7 +329,16 @@ func (s *Server) onlineAgents() []*store.Agent {
 // canTerminal 与网页终端入口 requirePerm(PermTerminal, agentID) 完全同口径：
 // perms 未接入时全放行；admin 全权；有显式授权的用户严格按机器级 scope 判定；
 // 无任何授权的用户走默认策略——PermTerminal 属 L2 运维档，直接拒绝。
+// 账户状态与角色逐次复核（禁用/删除/降级即时生效）：入参 role 是 SSH
+// 认证时刻的快照，而 auth 的踢会话只作用于 web 会话——跳板机连接没有
+// 踢线通道，不复核的话被禁用/降级账户的既有连接会以旧角色存活到自然
+// 断开（网页侧 requirePerm 经 Verify 查踢即时生效，此处补齐同口径）。
 func (s *Server) canTerminal(user string, role auth.Role, agentID string) bool {
+	active, cur := s.authMgr.AccountStatus(user)
+	if !active {
+		return false
+	}
+	role = cur // 以当前角色为准；认证快照仅是入参参考，判定不依赖
 	if s.permsMgr == nil {
 		return true
 	}
