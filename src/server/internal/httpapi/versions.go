@@ -118,6 +118,47 @@ func loadReleaseManifest(dir string) releaseManifest {
 		}
 		return releaseManifest{} // 半解析状态不可信：回到未发布
 	}
+	return canonicalManifest(man)
+}
+
+// canonicalManifest 把清单 identity 归一化到与存储名同一规范形（剥 v），
+// 并合并因此现身的重复行：历史上 identity 保留原样拼写，同一版本的
+// 0.2.1 与 v0.2.1 两行共享同一文件槽，先写行的 SHA256 早已对不上盘上
+// 字节，而 releaseFind 先命中先写行，生效版本跟着撒谎。合并以
+// PublishedAt 较新者为主（发布侧 rename 与清单落盘同一临界区，盘上
+// 字节属于最后写入的行），较旧者补上新行缺失的 arch（与发布合并同款
+// per-arch 语义）。仅内存归一：下一次 releasesSave 把规范形落盘。
+func canonicalManifest(man releaseManifest) releaseManifest {
+	out := make([]AgentRelease, 0, len(man.Versions))
+	for _, v := range man.Versions {
+		v.Version = versionKey(v.Version)
+		dup := -1
+		for i := range out {
+			if out[i].Version == v.Version {
+				dup = i
+				break
+			}
+		}
+		if dup < 0 {
+			out = append(out, v)
+			continue
+		}
+		base, fill := v, out[dup]
+		if out[dup].PublishedAt > v.PublishedAt {
+			base, fill = out[dup], v
+		}
+		if base.Files == nil {
+			base.Files = map[string]*ReleaseFile{}
+		}
+		for arch, f := range fill.Files {
+			if base.Files[arch] == nil {
+				base.Files[arch] = f
+			}
+		}
+		out[dup] = base
+	}
+	man.Versions = out
+	man.Latest = versionKey(man.Latest)
 	return man
 }
 
@@ -137,10 +178,21 @@ func (s *Server) releasesSave() error {
 	return os.Rename(tmp, filepath.Join(dir, "manifest.json"))
 }
 
-// releaseFind 按版本号查发布记录
+// versionKey 版本号的 identity 归一化（剥 v 前缀）。versionRe 同时接受
+// 0.2.1 与 v0.2.1 两种拼写，而存储文件名一直按剥 v 形拼写
+// （agent-<version>-<arch>）：identity 若保留原样，同一版本的两种写法
+// 会各建一条记录、共享同一文件槽——后发布覆盖磁盘内容，先发布条目的
+// SHA256 从此对不上盘上字节（activate 它 → 下发新字节＋旧 SHA 头，
+// agent 升级校验必炸）。所有 identity 比对必须同走本归一化。
+func versionKey(version string) string {
+	return strings.TrimPrefix(version, "v")
+}
+
+// releaseFind 按版本号查发布记录（identity 归一化比对，兼容带 v 前缀的旧清单行）
 func releaseFind(version string) *AgentRelease {
+	key := versionKey(version)
 	for i := range relMani.Versions {
-		if relMani.Versions[i].Version == version {
+		if versionKey(relMani.Versions[i].Version) == key {
 			return &relMani.Versions[i]
 		}
 	}
@@ -355,6 +407,9 @@ func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *au
 		fail(w, http.StatusBadRequest, 40021, "版本号格式无效（期望 0.2.1 / v0.1.1-20261127 形式）")
 		return
 	}
+	// identity 与存储名同源归一化（见 versionKey）：新记录以规范形入清单，
+	// 两种拼写重发布命中同一条记录，覆盖语义保持
+	version = versionKey(version)
 
 	dir := s.releasesDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -370,8 +425,7 @@ func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *au
 		Files:       map[string]*ReleaseFile{},
 	}
 
-	// 归一化版本号（去 v 前缀做存储名），同版本重发布覆盖旧文件
-	safe := strings.TrimPrefix(version, "v")
+	// version 已在入口归一化，存储名与清单 identity 同源；同版本重发布覆盖旧文件
 	// 各 arch 先落唯一临时名，全部校验通过后在锁内统一 rename：
 	// ① 任一 arch 校验失败（空文件/非 ELF/超限）时只清理本请求的临时文件，
 	//   不留无清单背书的孤儿成品（此前先处理完的 arch 已 rename，留在盘上）
@@ -404,7 +458,7 @@ func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *au
 			failClean(http.StatusBadRequest, 40022, "读取上传文件失败: "+err.Error())
 			return
 		}
-		name := fmt.Sprintf("agent-%s-%s", safe, arch)
+		name := fmt.Sprintf("agent-%s-%s", version, arch)
 		path := filepath.Join(dir, name)
 		tmp, err := os.CreateTemp(dir, name+".part-*")
 		if err != nil {
@@ -496,9 +550,10 @@ func (s *Server) releasePublish(w http.ResponseWriter, r *http.Request, sess *au
 }
 
 func filteredVersions(exclude string) []AgentRelease {
+	key := versionKey(exclude)
 	out := make([]AgentRelease, 0, len(relMani.Versions))
 	for _, v := range relMani.Versions {
-		if v.Version != exclude {
+		if versionKey(v.Version) != key {
 			out = append(out, v)
 		}
 	}
@@ -526,6 +581,7 @@ func fileFromForm(r *http.Request, field string) *multipart.FileHeader {
 }
 
 func (s *Server) releaseActivate(w http.ResponseWriter, r *http.Request, version string, sess *auth.Session) {
+	version = versionKey(version) // URL 路径携带的拼写不定，identity 比对前归一化
 	relMu.Lock()
 	if releaseFind(version) == nil {
 		relMu.Unlock()
@@ -544,6 +600,7 @@ func (s *Server) releaseActivate(w http.ResponseWriter, r *http.Request, version
 }
 
 func (s *Server) releaseDelete(w http.ResponseWriter, r *http.Request, version string, sess *auth.Session) {
+	version = versionKey(version) // URL 路径携带的拼写不定，identity 比对前归一化
 	relMu.Lock()
 	rel := releaseFind(version)
 	if rel == nil {
@@ -556,7 +613,7 @@ func (s *Server) releaseDelete(w http.ResponseWriter, r *http.Request, version s
 		_ = os.Remove(filepath.Join(s.releasesDir(), f.Name))
 	}
 	relMani.Versions = filteredVersions(version)
-	if relMani.Latest == version {
+	if versionKey(relMani.Latest) == version { // 旧清单 Latest 可能带 v 前缀
 		relMani.Latest = "" // 回退内置
 	}
 	err := s.releasesSave()
