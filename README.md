@@ -17,7 +17,7 @@ CTForge 是一个基于 eBPF 的 Linux 安全框架，提供非侵入式动态�
 | **SSH 跳板** | `ssh -p 2222` 直接登录纳管主机，密码/公钥认证 |
 | **定时任务** | cron 表达式批量执行命令，记录执行历史 |
 | **AI 分析** | OpenAI 兼容 API 自动诊断并给出优化建议 |
-| **权限管理** | RBAC 三级角色（admin/operator/viewer），26 个权限点 |
+| **权限管理** | RBAC 三级角色（admin/operator/viewer），29 个权限点 |
 | **CTForge 管理** | Web 界面直接管理 eBPF payload 模块（加载/卸载/状态查询） |
 
 ---
@@ -128,9 +128,9 @@ docker volume inspect ctforge_ctforge-certs
 make all
 
 # 2. 准备运行时目录与配置（本机 agent 线程读合一 ctforge.cfg——agent 字段顶层扁平，
-#    见下方方式 B 的样例；旧版 kv 样例 ctforge-agent.conf.example 仍兼容）
+#    见下方方式 B 的样例；配置缺失时 agent 线程以默认参数运行，
+#    旧版 kv 格式的 /etc/ctforge/agent.conf 仍兼容读取）
 sudo mkdir -p /var/lib/ctforge /etc/ctforge
-sudo cp src/agent/ctforged/agent/ctforge-agent.conf.example /etc/ctforge/agent.conf
 
 # 3. 启动服务端（前台，Ctrl+C 退出）
 sudo ./src/server/bin/ctforge-server \
@@ -389,17 +389,17 @@ ctforge/
 └── src/
     ├── server/          # Go 服务端
     │   ├── cmd/server/  # 入口
-    │   ├── internal/    # 20 个内部模块
+    │   ├── internal/    # 22 个内部模块
     │   └── Dockerfile   # 多阶段构建镜像
     ├── agent/           # C 侧统一组件目录（源码自 feature 树同步）
     │   ├── ctforged/    # eBPF 守护进程 + 内嵌 agent 线程
-    │   │   └── agent/   # 原 clients 的 18 个 agent 模块（已合体，无独立产物）
+    │   │   └── agent/   # 原 clients 的 22 个 agent 模块（已合体，无独立产物）
     │   ├── ctforgectl/  # 本地管理 CLI
     │   ├── common/      # daemon 公共库（config/log/tools/signature）
     │   ├── include/     # daemon 头文件
     │   ├── libbpf/      # patched libbpf（per-program 签名验证）
     │   ├── ctforge-signer/ # 签名/密钥工具链（构建宿主用）
-    │   ├── payload-ebpf/   # 38 个 eBPF payload 模块
+    │   ├── payload-ebpf/   # 37 个 eBPF payload 模块
     │   ├── payload-kmod/   # 内核模块 payload
     │   └── Makefile     # C 侧子树构建入口
     ├── frontend/        # Vue3 Web 控制台
