@@ -39,19 +39,21 @@ SEC("fmod_ret/security_locked_down")
 int BPF_PROG(security_locked_down, enum lockdown_reason what, int ret)
 {
 	(void)ctx;
+	if (ret != 0) {
+		/* Already denied by another LSM; count as block? No — let original handle it.
+		 * We only enforce our own policy. So treat as "not our decision".
+		 * Not an attempt of this module either: every counted attempt
+		 * decomposes into blocked + allowed.
+		 */
+		return ret;
+	}
+
 	/* Always count attempt */
 	__u32 stats_key = ATTEMPT;
 	__u64 *count = bpf_map_lookup_elem(&stats, &stats_key);
 
 	if (count)
 		__sync_fetch_and_add(count, 1);
-
-	if (ret != 0) {
-		/* Already denied by another LSM; count as block? No — let original handle it.
-		 * We only enforce our own policy. So treat as "not our decision".
-		 */
-		return ret;
-	}
 
 	u32 *enforced = bpf_map_lookup_elem(&enforced_reasons, &what);
 
