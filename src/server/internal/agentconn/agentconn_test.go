@@ -648,3 +648,91 @@ func TestRequestAbortsOnContextCancel(t *testing.T) {
 		t.Fatalf("期望 context.Canceled，实际 %v", err)
 	}
 }
+
+// TestGracefulOfflineCountsOnce 优雅下线（agent 停机尾部先发 offline 预告帧
+// 再 close 连接，见 agent.c）的离线记账必须恰好一次。离线记账入口只能有
+// 一个：连接关闭后 Handle 的 defer → OnOffline 回调（OfflineCount/历史
+// 事件/端口转发与终端清理全在此路径）。
+// 缺陷树：dispatch 收到 offline 预告帧先 AddOfflineEvent 一次，EOF 后
+// defer 的 OnOffline 回调（main.go）里再记一次——每次优雅下线
+// OfflineCount 双计，offline_count 指标与 offline_total 统计随之虚增。
+func TestGracefulOfflineCountsOnce(t *testing.T) {
+	st := store.New(t.TempDir())
+	srv := NewServer(st, "")
+	srv.SetIdentity("srv-grace", "test", "127.0.0.1", 9000)
+	srv.SetSettings(store.NewSettings(""))
+
+	offlineN := make(chan string, 4)
+	// 镜像 main.go 生产接线：OnOffline 回调内调 st.AddOfflineEvent
+	// （离线计数/时刻/历史事件源）。缺陷正是 dispatch 预告帧与该回调
+	// 各调一次——桩若不调 store 则双计无从复现。
+	srv.OnOffline = func(agentID string) {
+		if ev := st.AddOfflineEvent(agentID); ev != nil {
+			offlineN <- agentID
+		}
+	}
+	done := make(chan struct{})
+
+	// Register 路径要求预先批准（ResolveApproval 返回 approved）
+	st.Register(&store.Agent{
+		AgentID: "grace-1", MachineID: "mid-grace",
+		Approval: "approved", BoundServerID: "srv-grace",
+	})
+
+	client, server := net.Pipe()
+	go func() {
+		srv.Handle(server)
+		server.Close()
+		close(done)
+	}()
+	reg := &proto.Message{ID: "reg-1", Type: proto.MsgRegister,
+		Payload: proto.MustPayload(proto.RegisterPayload{AgentID: "grace-1", Hostname: "h1", IP: "10.0.0.1"})}
+	if err := proto.Encode(client, reg); err != nil {
+		t.Fatalf("encode register: %v", err)
+	}
+	if ack, err := proto.Decode(client); err != nil || ack.Type != proto.MsgAck {
+		t.Fatalf("register 未确认: %v %v", ack, err)
+	}
+	waitFor(t, 2*time.Second, func() bool {
+		a, ok := st.GetAgent("grace-1")
+		return ok && a.Online
+	})
+
+	// 优雅下线时序（agent.c 停机尾部）：offline 预告帧 → close(fd)
+	bye := &proto.Message{ID: "bye-1", Type: proto.MsgOffline,
+		Payload: proto.MustPayload(map[string]any{})}
+	if err := proto.Encode(client, bye); err != nil {
+		t.Fatalf("encode offline notice: %v", err)
+	}
+	client.Close()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("连接关闭后 Handle 未退出")
+	}
+
+	// OnOffline（离线告警/端口转发/终端清理入口）仍必须恰好触发一次
+	select {
+	case id := <-offlineN:
+		if id != "grace-1" {
+			t.Fatalf("OnOffline agentID 应为 grace-1，实际 %s", id)
+		}
+	default:
+		t.Fatal("优雅下线未触发 OnOffline（离线告警/清理丢失）")
+	}
+	select {
+	case id := <-offlineN:
+		t.Fatalf("OnOffline 不应重复触发: %s", id)
+	default:
+	}
+
+	// RED on HEAD：offline 预告帧与连接关闭各记一次 → OfflineCount=2
+	a, ok := st.GetAgent("grace-1")
+	if !ok || a.Online {
+		t.Fatalf("优雅下线后主机应为离线: %+v", a)
+	}
+	if a.OfflineCount != 1 {
+		t.Fatalf("一次优雅下线 OfflineCount 应为 1，实际 %d（offline 预告帧与连接关闭各计一次）", a.OfflineCount)
+	}
+}
