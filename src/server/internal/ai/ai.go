@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -39,10 +40,28 @@ type Issue struct {
 	Metric string `json:"metric"` // 相关指标
 }
 
+// aiBudgetPerMin 全局 AI 调用预算：滑动窗口内最多 6 次真实出站调用。
+// 四个 AI 端点（单机指标分析、崩溃日志研判、威胁研判、值班摘要）共用
+// 配置里的同一把 API Key——预算属于钥匙而非用户：按用户分桶时 N 个
+// 用户各打满 N 倍预算，账单还是同一张。此前全链零缓存零限流，任何
+// 持有 system.ai 的用户连点刷新或脚本循环即可把计费 API 打穿；6 次/分
+// 取「小团队并行使用不误伤」与「失控循环有界（最坏 360 次/小时）」
+// 之间的量级。
+const aiBudgetPerMin = 6
+
+// aiBudgetWindow 预算滑动窗口宽度。var 供测试收窄（tsdbQueryBudget
+// 同款纪律）。
+var aiBudgetWindow = time.Minute
+
+// ErrRateLimited 滑动窗口内的全局调用预算已耗尽。httpapi 据此回 429
+// 而非 502——限流是客户端「稍后再试」，不是上游故障。
+var ErrRateLimited = errors.New("ai rate limited")
+
 type Analyzer struct {
 	mu     sync.RWMutex
 	cfg    *Config
 	client *http.Client
+	called []time.Time // 窗口内出站调用时刻（charge 维护，mu 写锁保护）
 }
 
 func NewAnalyzer(cfg *Config) *Analyzer {
@@ -87,10 +106,35 @@ func (a *Analyzer) AnalyzeAs(ctx context.Context, sys, prompt string) (*Analysis
 	return a.analyze(ctx, sys, prompt)
 }
 
+// charge 记账一次全局调用预算，窗口内已满则拒绝。预算只计真实出站
+// 调用：未启用/未配置在记账之前就被拒，被限流的调用也不占窗口
+// （否则一次风暴后预算被拒绝本身锁死）。
+func (a *Analyzer) charge() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	kept := a.called[:0]
+	for _, t := range a.called {
+		if now.Sub(t) < aiBudgetWindow {
+			kept = append(kept, t)
+		}
+	}
+	a.called = kept
+	if len(a.called) >= aiBudgetPerMin {
+		return fmt.Errorf("%w: 全局预算每分钟 %d 次（四个 AI 端点共享）", ErrRateLimited, aiBudgetPerMin)
+	}
+	a.called = append(a.called, now)
+	return nil
+}
+
 func (a *Analyzer) analyze(ctx context.Context, sys, prompt string) (*Analysis, error) {
 	cfg := a.Config()
 	if !cfg.Enabled || cfg.APIKey == "" {
 		return nil, fmt.Errorf("AI 分析未启用（请先在配置里填 API Key）")
+	}
+	// 全局预算记账：计费钥匙唯一，预算先于出站（见 aiBudgetPerMin）
+	if err := a.charge(); err != nil {
+		return nil, err
 	}
 
 	payload := map[string]any{

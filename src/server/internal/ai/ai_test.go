@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -115,3 +116,75 @@ func TestAnalyzeWrapsTransportCause(t *testing.T) {
 type rtFunc func(*http.Request) (*http.Response, error)
 
 func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestAnalyzeGlobalRateLimit 四个 AI 端点共用配置里的同一把计费 Key：
+// 全局滑动窗口预算（默认 6 次/分）必须真实限住出站调用次数。缺陷实现
+// （无限流）下本测试跑红：第 7 次调用仍打向端点（hits>6）。
+func TestAnalyzeGlobalRateLimit(t *testing.T) {
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]string{"content": `{"summary":"s","issues":[],"suggests":[]}`}}},
+		})
+	}))
+	defer srv.Close()
+
+	a := NewAnalyzer(&Config{Enabled: true, APIKey: "k", BaseURL: srv.URL, Model: "m"})
+	var limited, ok200 int
+	for i := 0; i < 10; i++ {
+		if _, err := a.Analyze(context.Background(), "p"); err != nil {
+			if !errors.Is(err, ErrRateLimited) {
+				t.Fatalf("第 %d 次调用错误非限流哨兵: %v", i+1, err)
+			}
+			limited++
+		} else {
+			ok200++
+		}
+	}
+	if ok200 != aiBudgetPerMin {
+		t.Fatalf("成功调用数应为预算 %d，实际 %d", aiBudgetPerMin, ok200) // RED on HEAD
+	}
+	if limited != 10-aiBudgetPerMin {
+		t.Fatalf("被限流数应为 %d，实际 %d", 10-aiBudgetPerMin, limited)
+	}
+	if got := hits.Load(); got != aiBudgetPerMin {
+		t.Fatalf("出站调用必须被限到预算内，端点实际被打了 %d 次", got) // RED on HEAD
+	}
+}
+
+// TestAnalyzeRateLimitWindowSlides 窗口滑动：预算满后等窗口过期，调用
+// 应恢复（拒绝本身不占窗口——否则一次风暴后预算被拒绝锁死）。
+func TestAnalyzeRateLimitWindowSlides(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]string{"content": `{"summary":"s","issues":[],"suggests":[]}`}}},
+		})
+	}))
+	defer srv.Close()
+
+	a := NewAnalyzer(&Config{Enabled: true, APIKey: "k", BaseURL: srv.URL, Model: "m"})
+	for i := 0; i < aiBudgetPerMin; i++ {
+		if _, err := a.Analyze(context.Background(), "p"); err != nil {
+			t.Fatalf("预算内第 %d 次不应失败: %v", i+1, err)
+		}
+	}
+	if _, err := a.Analyze(context.Background(), "p"); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("预算耗尽后应被限流，实际: %v", err)
+	}
+	// 拒绝本身不占窗口：被拒调用不得记账（否则风暴后预算被拒绝锁死）
+	if n := len(a.called); n != aiBudgetPerMin {
+		t.Fatalf("被拒调用不得占预算，窗口内应仍为 %d，实际 %d", aiBudgetPerMin, n)
+	}
+	// 收窄窗口加速测试：预算时刻距今已 > 窗口，必须恢复。先 sleep 再
+	// 恢复调用——sleep 保证时钟前进越过窗口宽，不依赖前段耗时（快速
+	// 机器上 6 连发仅 ~1ms，不 sleep 的话最后记账距恢复调用 <1ms 窗口，
+	// 时间戳尚未滑出，恢复断言会 flake）
+	old := aiBudgetWindow
+	aiBudgetWindow = time.Millisecond
+	defer func() { aiBudgetWindow = old }()
+	time.Sleep(5 * time.Millisecond)
+	if _, err := a.Analyze(context.Background(), "p"); err != nil {
+		t.Fatalf("窗口滑过后调用应恢复: %v", err) // RED on HEAD
+	}
+}

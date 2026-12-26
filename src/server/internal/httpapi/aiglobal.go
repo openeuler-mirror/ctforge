@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 	"time"
@@ -229,6 +230,11 @@ func (s *Server) handleAIGlobal(w http.ResponseWriter, r *http.Request, auditAct
 	}
 	res, err := s.ai.AnalyzeAs(r.Context(), sys, prompt)
 	if err != nil {
+		// 与单机 AI 分析同一限流语义（预算见 ai.aiBudgetPerMin）
+		if errors.Is(err, ai.ErrRateLimited) {
+			fail(w, http.StatusTooManyRequests, 42900, "AI 调用过于频繁，请稍后再试")
+			return
+		}
 		fail(w, http.StatusBadGateway, 50212, err.Error())
 		return
 	}
