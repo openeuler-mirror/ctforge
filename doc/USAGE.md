@@ -356,7 +356,7 @@ Agent 握手后处于 **pending** 状态。路径：**安全与管理 → 批准
 
 - 心跳：每 `heartbeat_interval`（默认 10s）
 - 指标：每 `metrics_interval`（默认 30s）
-- 离线判定：连续 3 次心跳缺失 → 标记离线 + 触发离线告警
+- 离线判定：超过 60 秒无心跳 → 标记离线 + 触发离线告警（默认 10s 心跳间隔下约 6 个周期）
 
 ---
 
@@ -405,13 +405,13 @@ Agent 握手后处于 **pending** 状态。路径：**安全与管理 → 批准
 机器范围 (全部 / 分组 / 指定主机)
 ```
 
-**29 个权限点（节选）：**
+**29 个权限点：**
 
 | 分组 | 权限点 |
 |------|--------|
 | 只读 | `agent.view` `agent.metrics` `agent.logs` `agent.syslog` |
-| 运维 | `agent.terminal` `agent.file.view` `agent.file.edit` `agent.cmd.exec` `agent.service` `agent.pkg` `agent.sysuser` `agent.security` `agent.portfwd` `agent.upgrade` `agent.uninstall` |
-| 管理 | `system.deploy` `system.approval` `system.task` `system.alert` `system.notify` `system.accounts` `system.audit` `system.stats` `system.topology` `system.ai` `system.group` |
+| 运维 | `agent.terminal` `agent.file.view` `agent.file.edit` `agent.cmd.exec` `agent.service` `agent.pkg` `agent.sysuser` `agent.security` `agent.portfwd` `agent.docker` `agent.libvirt` `agent.upgrade` `agent.uninstall` |
+| 管理 | `system.deploy` `system.approval` `system.task` `system.alert` `system.notify` `system.accounts` `system.audit` `system.stats` `system.topology` `system.ai` `system.group` `system.cmdb` |
 | 超管 | `system.all`（所有权限并集） |
 
 **典型场景：** 给运维小张在 `db-prod` 分组 3 台主机上授予终端权限，有效期 30 天。
@@ -425,14 +425,15 @@ Agent 握手后处于 **pending** 状态。路径：**安全与管理 → 批准
 
 | 告警 | 默认阈值 |
 |------|----------|
-| 主机离线 | 连续 3 次心跳缺失 |
-| CPU 过高 | > 90% 持续 5min |
-| 内存过高 | > 90% 持续 5min |
-| 磁盘过高 | > 85%（任一挂载点） |
-| 流量异常 | 突增 5 倍基线 |
-| SSH 爆破 | 1min 内 5 次失败 |
+| 主机离线 | 超过 60 秒无心跳（warning） |
+| CPU 过高 | ≥ 90% 连续 2 轮（约 60 秒，防采样毛刺）（critical） |
+| 内存过高 | ≥ 90% 连续 2 轮（约 60 秒）（critical） |
+| Swap 过高 | ≥ 80% 连续 2 轮，仅配有 swap 的主机（warning） |
+| 磁盘过高 | ≥ 90% 连续 2 轮（根文件系统用量）（critical） |
+| 流量异常 | 未配规则主机：任一方向 > 50 MiB/s（全局兜底，warning）；主机级规则：接收/发送阈值 + 持续窗口（默认关） |
+| SSH 爆破 | 60 秒窗口内失败 ≥ 20 次（主机级规则，默认开） |
 
-阈值在控制台 **通知配置 → 告警规则**，或服务端 `rules.json`（`-data` 目录）中调整。
+CPU / 内存 / Swap / 磁盘 / 离线的判定阈值内置在服务端代码中，不可配置；流量与 SSH 爆破阈值按主机在 **主机详情 → 告警 → 流量告警 / SSH 登录告警** 面板调整（随主机记录持久化）。服务端 `rules.json`（`-data` 目录）与控制台 **通知配置** 控制的是告警**路由**——哪类告警经哪个渠道发送，不是阈值。
 
 ### 8.2 通知渠道
 
