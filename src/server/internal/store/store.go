@@ -1188,11 +1188,19 @@ func (s *Store) ResolveAllAlerts(agentID string) {
 		return
 	}
 	now := time.Now().UnixMilli()
+	resolved := false
 	for _, al := range a.Alerts {
 		if !al.Resolved {
 			al.Resolved = true
 			al.ResolvedAt = now
+			resolved = true
 		}
+	}
+	// 解决即落盘（与 ResolveAlert/ResolveAlertByID 同纪律）：否则重启后
+	// 已解决告警按上次快照「复活」为未解决（幽灵告警）。空转（无未解决
+	// 项）不触发。
+	if resolved && s.OnPersist != nil {
+		s.OnPersist()
 	}
 }
 
