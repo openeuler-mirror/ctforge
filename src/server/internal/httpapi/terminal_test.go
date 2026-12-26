@@ -320,6 +320,40 @@ func TestAgentOfflineStopsPump(t *testing.T) {
 	probePumpExited(t, "agent offline", out)
 }
 
+// TestAgentOfflineClosesAttachedWS agent 掉线清理必须关闭仍附着的网页 WS：
+// closeByAgent 走 remove（停泵＋摘注册表），但附着中的 WS 从未被关闭——
+// 浏览器侧终端静默僵死：无输出无报错，输入继续写向已死会话，直到用户
+// 敲键触发写失败或 TCP 超时才见分晓。会话销毁＝浏览器必须立刻知情；
+// SSH 网关 deleteSuspended 委托同一 remove，一并覆盖。
+func TestAgentOfflineClosesAttachedWS(t *testing.T) {
+	ac := &fakeTermAC{onClose: make(chan struct{})}
+	ts := &TermSession{ID: "term-off-ws", AgentID: "pa-off", ac: ac, buffer: []byte("boot\n")}
+	termReg.add(ts)
+	defer termReg.remove("term-off-ws")
+
+	srv := newTermAttachServer(t, ts)
+	defer srv.Close()
+	c := dialTerm(t, srv)
+	defer func() { _ = c.Close() }()
+
+	// 回放帧到达＝attach 临界区已把本连接挂上会话（ts.ws 已置）
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, _, err := c.ReadMessage(); err != nil {
+		t.Fatalf("应先收到回放帧证明 attach 完成: %v", err)
+	}
+
+	CleanupTermByAgent("pa-off")
+	if termReg.get("term-off-ws") != nil {
+		t.Fatal("agent 掉线清理后应移除会话")
+	}
+
+	// 浏览器必须收到服务端正常关闭帧（1000 session ended）。
+	// 缺陷实现：WS 永不关闭，客户端只能等读超时。
+	if _, _, err := c.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseNormalClosure) {
+		t.Fatalf("agent 掉线后客户端应收到关闭帧，实际: %v ——附着 WS 未随会话销毁关闭，浏览器终端静默僵死", err) // RED on HEAD
+	}
+}
+
 // TestSSHDeleteStopsPump SSH 网关 deleteSuspended 走的导出 Remove 同样必须停泵。
 func TestSSHDeleteStopsPump(t *testing.T) {
 	out := newPumpSession(t, "term-pump-ssh", "pa3")
