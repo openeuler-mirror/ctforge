@@ -3,6 +3,7 @@ package smart
 import (
 	"encoding/base64"
 	"encoding/binary"
+	"strings"
 	"testing"
 
 	"ctforge/server/internal/proto"
@@ -198,6 +199,24 @@ func TestEnrichATAExceeded(t *testing.T) {
 	})
 	if v.Health != HealthFail {
 		t.Fatalf("health should be fail: %s %v", v.Health, v.Reasons)
+	}
+	// 阈值已超出的理由必须引用 exceeded 签名（LH=0x2C/LM=0xF4，
+	// 见 AtaThresholdStatus），而非 PASSED 签名（C2/4F）——此前文案
+	// 写反，用户按理由里的签名去查 ATA8-ACS 规范会对不上（内容准确
+	// 性缺陷，r609 文档审计族）。
+	for _, r := range v.Reasons {
+		if strings.Contains(r, "C2/4F") {
+			t.Fatalf("exceeded 理由引用了 PASSED 签名 C2/4F: %q", r) // RED on HEAD
+		}
+	}
+	found := false
+	for _, r := range v.Reasons {
+		if strings.Contains(r, "2C/F4") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("exceeded 理由应引用 exceeded 签名 2C/F4: %v", v.Reasons)
 	}
 }
 

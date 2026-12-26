@@ -172,7 +172,9 @@ func enrichATA(v *DiskView, d proto.DiskSmartRaw) {
 	switch v.AtaThreshold {
 	case "exceeded":
 		v.Health = HealthFail
-		v.Reasons = append(v.Reasons, "SMART 整体阈值已超出（RETURN STATUS C2/4F）")
+		// exceeded 签名是 LH=0x2C/LM=0xF4（AtaThresholdStatus）；
+		// C2/4F 是 PASSED 签名，不得混引。
+		v.Reasons = append(v.Reasons, "SMART 整体阈值已超出（RETURN STATUS 2C/F4）")
 	case "passed":
 		if len(v.Reasons) == 0 {
 			v.Reasons = append(v.Reasons, "SMART 自检通过，阈值未超出")
