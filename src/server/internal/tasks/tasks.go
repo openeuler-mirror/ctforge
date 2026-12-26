@@ -164,7 +164,13 @@ func (m *Manager) Create(t *Task) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.tasks[t.ID] = t
+	// 存副本而非调用方指针：调用方（httpapi handleTasks POST）在
+	// Create 返回后于锁外 marshal 同一对象回响应（ok(w, t)），而
+	// tick/execute 在锁内写存储对象的 NextRunAt/LastRunAt——存储
+	// 指针若就是调用方指针，两者构成数据竞争。List() 返回副本、
+	// RunNow/execute 拷贝入参，此处对齐同一拷贝纪律。
+	c := *t
+	m.tasks[t.ID] = &c
 	return m.save()
 }
 
