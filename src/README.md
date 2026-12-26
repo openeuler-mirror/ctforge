@@ -33,6 +33,7 @@ server/
 │   ├── agentconn/               #   agent 控制通道（jsonrpc over TLS/明文嗅探）
 │   ├── proto/                   #   agent 控制协议（消息定义与序列化）
 │   ├── auth/                    #   账户、会话、角色
+│   ├── captcha/                 #   登录图形校验码（四位码、五分钟有效、用后即焚）
 │   ├── perms/                   #   细粒度权限：机器范围、功能点、分组、有效期
 │   ├── store/                   #   内存状态 + JSON 持久化（approvals 等）
 │   ├── deploy/                  #   一键安装脚本生成（全家桶下发）
@@ -42,11 +43,14 @@ server/
 │   ├── notify/                  #   通知分发（邮件 / 企业微信 / Webhook）
 │   ├── tasks/                   #   定时任务（cron 表达式，批量 "*")
 │   ├── history/                 #   上下线事件与延迟统计
+│   ├── smart/                   #   磁盘 SMART 解析（agent 报原始日志，服务端解析判定）
 │   ├── portfwd/                 #   端口转发管理
 │   ├── sshgateway/              #   SSH 跳板机（JumpServer，复用 web 账户）
 │   ├── terminal(在 httpapi)     #   交互终端（WebSocket）
 │   ├── ai/                      #   OpenAI 兼容 API 分析
+│   ├── crash/                   #   宕机知识库：崩溃日志模式匹配（内置＋自定义模式）
 │   ├── identity/                #   服务端唯一身份
+│   ├── tsdb/                    #   时序库写入（VictoriaMetrics 纯旁路，队列满即丢）
 │   └── tlscfg/                  #   控制通道 TLS（自签证书自动生成）
 ├── Dockerfile                   # 多阶段：前端 → Go → agent 产物 → alpine 运行镜像
 └── go.mod / go.sum
@@ -119,7 +123,7 @@ make vm-agent-attach    # AGENT=2 SSH 登录（root/linux）
 |---|---|---|
 | `machineid` | 顶层 | 主机唯一标识；缺失/为空时 ctforged 首启确定并回写持久化：物理机/虚机继承 OS 机器标识（`/etc/machine-id` → `/var/lib/dbus/machine-id`，跨重装稳定），容器内（`/.dockerenv` 等）跳过镜像共享值改生成每实例 UUID。agent_id 未配置时以其为身份；服务端据此实现同机改名重连的状态继承与删除黑名单（机器维度） |
 | `listen` / `payload_dir` / `log_dir` / `control_uids` | 顶层 | daemon：控制面监听、payload 目录、日志目录、控制面 uid 白名单 |
-| `agent` 对象 | 顶层嵌套 | agent 线程：`server_host`(可逗号分隔多地址)、`server_port`、`token`、`use_tls`/`server_fingerprint`/`tls_skip_verify`、`discover_enable`/`discover_port`、`metrics_interval`/`heartbeat_interval`/`log_level`、批准制绑定 `bound_server_id`/`bound_server_ip`/`bound_server_port`/`approved` |
+| `agent` 对象 | 顶层嵌套 | agent 线程：`server_host`(可逗号分隔多地址)、`server_port`、`token`、`agent_id`/`name`、`use_tls`/`server_fingerprint`/`tls_skip_verify`、`discover_enable`/`discover_port`、采样周期 `fast_interval`/`temp_interval`/`disk_interval`/`host_interval`、`metrics_interval`(旧版兼容)/`heartbeat_interval`/`log_level`。旧版绑定/批准字段 `bound_server_id`/`bound_server_ip`/`bound_server_port`/`approved` 已废弃——agent 读取时忽略，批准状态以服务端为准（部署脚本迁移写入仅为升级归属校验保留） |
 
 旧版 `/etc/ctforge/agent.conf`（key=value）仍可读取（升级过渡）；部署脚本会把
 machineid 与绑定信息迁移进合一配置。
