@@ -413,7 +413,10 @@ func (m *Manager) UpsertGroup(g *Group) error {
 	if g.CreatedAt == 0 {
 		g.CreatedAt = time.Now().UnixMilli()
 	}
-	m.groups[g.ID] = g
+	// 存深拷贝而非调用方指针：调用方（httpapi）在 Upsert 返回后锁外
+	// marshal 同一对象回响应，而内部无任何就地写伙伴——但入向隔离
+	// 与出向隔离（clone* 导出口）是同一契约，别名入口一个不留。
+	m.groups[g.ID] = cloneGroup(g)
 	return m.save()
 }
 
@@ -473,7 +476,8 @@ func (m *Manager) UpsertUserGroup(g *UserGroup) error {
 	if g.CreatedAt == 0 {
 		g.CreatedAt = time.Now().UnixMilli()
 	}
-	m.userGroups[g.ID] = g
+	// 存深拷贝而非调用方指针（入向隔离，同 UpsertGroup）。
+	m.userGroups[g.ID] = cloneUserGroup(g)
 	return m.save()
 }
 
@@ -572,7 +576,11 @@ func (m *Manager) UpsertOrg(o *OrgUnit) error {
 	if o.CreatedAt == 0 {
 		o.CreatedAt = time.Now().UnixMilli()
 	}
-	m.orgs[o.ID] = o
+	// 存深拷贝而非调用方指针：调用方（httpapi）在 Upsert 返回后锁外
+	// marshal 同一对象回响应（ok(w, o)），而 DeleteOrg 会对存储子部门
+	// 的 ParentID 就地改写——存储指针若就是调用方指针即数据竞争
+	// （入向隔离，与 cloneOrg 导出口同契约）。
+	m.orgs[o.ID] = cloneOrg(o)
 	return m.save()
 }
 
@@ -685,7 +693,11 @@ func (m *Manager) UpsertGroupGrant(g *Grant) error {
 			g.CreatedAt = g.UpdatedAt
 		}
 	}
-	m.groupGrants[g.Username] = g
+	// 存深拷贝而非调用方指针：调用方（httpapi）在 Upsert 返回后锁外
+	// 读/marshal 同一对象回响应，而 DeleteGroup 会对存储授权的
+	// Scope.Groups 就地 [:0] 过滤——存储指针若就是调用方指针即数据
+	// 竞争（入向隔离，与 cloneGrant 导出口同契约）。
+	m.groupGrants[g.Username] = cloneGrant(g)
 	return m.save()
 }
 
@@ -744,7 +756,12 @@ func (m *Manager) UpsertGrant(g *Grant) error {
 			g.CreatedAt = g.UpdatedAt
 		}
 	}
-	m.grants[g.Username] = g
+	// 存深拷贝而非调用方指针：调用方（httpapi handleGrant PUT）在
+	// Upsert 返回后锁外 marshal 同一对象回响应（ok(w, g)），而
+	// DeleteGroup 会对存储授权的 Scope.Groups 就地 [:0] 过滤——存储
+	// 指针若就是调用方指针即数据竞争（入向隔离，与 cloneGrant 导出
+	// 口同契约；r629 tasks.Create / r630 auth 公钥匹配同族）。
+	m.grants[g.Username] = cloneGrant(g)
 	return m.save()
 }
 

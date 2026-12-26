@@ -487,3 +487,117 @@ func TestOrgLifecycleAndVisibility(t *testing.T) {
 		t.Fatalf("删除 mid 后可见集应为 root+leaf: %v", vis)
 	}
 }
+
+// TestUpsertIngressIsolatedCopy 入向隔离（TestGrantEgressIsolatedCopy 钉
+// 出向的对照篇）：五个 Upsert* 必须存调用方对象的深拷贝，不得存指针本身。
+// 生产链路（httpapi）：Decode 进栈对象 → Upsert*(&x) → ok(w, x) 在锁外
+// marshal 同一对象回响应；而 DeleteGroup 对存储授权的 Scope.Groups 就地
+// [:0] 过滤、DeleteOrg 对子部门 ParentID 就地改写——存储指针若就是调用
+// 方指针，响应 marshal 的锁外读与管理员的就地写构成数据竞争
+// （r629 tasks.Create / r630 auth 公钥匹配同族）。
+// 缺陷树：直接存指针 → 身份断言失败；-race 探针（锁外读调用方对象 vs
+// DeleteGroup 写锁内就地过滤）另出检测器报告。
+func TestUpsertIngressIsolatedCopy(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/perms.json")
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+
+	// ---- Grant：身份断言 + DeleteGroup 就地过滤不得穿透调用方对象 ----
+	g := &Grant{
+		Username:    "u1",
+		Permissions: []string{PermCmdExec},
+		Scope:       MachineScope{Groups: []string{"g1"}, Agents: []string{"a1"}},
+	}
+	if err := m.UpsertGrant(g); err != nil {
+		t.Fatalf("UpsertGrant: %v", err)
+	}
+	m.mu.RLock()
+	stored := m.grants["u1"]
+	m.mu.RUnlock()
+
+	// 并发探针：调用方锁外读（模拟 ok(w, g) 响应 marshal）与 DeleteGroup
+	// 写锁内就地过滤同时进行。缺陷树上 stored == g；修复后是独立副本。
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200000; i++ {
+			_ = len(g.Scope.Groups) // 锁外读
+		}
+	}()
+	if err := m.DeleteGroup("g1"); err != nil {
+		t.Fatalf("DeleteGroup: %v", err)
+	}
+	<-done
+
+	if stored == g {
+		t.Fatalf("UpsertGrant 存了调用方指针本身：响应 marshal（ok(w,g)）与 DeleteGroup 就地过滤是数据竞争")
+	}
+	// 隔离语义：内部状态正确剔除 g1；调用方对象不被内部操作穿透
+	if re := m.GetGrant("u1"); re == nil || len(re.Scope.Groups) != 0 || len(re.Scope.Agents) != 1 {
+		t.Fatalf("存储授权的 Scope.Groups 应已剔除 g1 且不动 Agents: %+v", re)
+	}
+	if len(g.Scope.Groups) != 1 || g.Scope.Groups[0] != "g1" {
+		t.Fatalf("调用方对象被 DeleteGroup 的就地写穿透: %+v", g.Scope)
+	}
+
+	// ---- Group / UserGroup / GroupGrant：身份断言（同族统一纪律） ----
+	grp := &Group{ID: "gg1", Name: "g", Agents: []string{"a1"}}
+	if err := m.UpsertGroup(grp); err != nil {
+		t.Fatalf("UpsertGroup: %v", err)
+	}
+	m.mu.RLock()
+	storedGrp := m.groups["gg1"]
+	m.mu.RUnlock()
+	if storedGrp == grp {
+		t.Fatalf("UpsertGroup 存了调用方指针本身")
+	}
+
+	ug := &UserGroup{ID: "ugx", Name: "u", Members: []string{"alice"}}
+	if err := m.UpsertUserGroup(ug); err != nil {
+		t.Fatalf("UpsertUserGroup: %v", err)
+	}
+	m.mu.RLock()
+	storedUG := m.userGroups["ugx"]
+	m.mu.RUnlock()
+	if storedUG == ug {
+		t.Fatalf("UpsertUserGroup 存了调用方指针本身")
+	}
+
+	gg := &Grant{Username: "ugx", Permissions: []string{PermAgentView}, Scope: MachineScope{Groups: []string{"g2"}}}
+	if err := m.UpsertGroupGrant(gg); err != nil {
+		t.Fatalf("UpsertGroupGrant: %v", err)
+	}
+	m.mu.RLock()
+	storedGG := m.groupGrants["ugx"]
+	m.mu.RUnlock()
+	if storedGG == gg {
+		t.Fatalf("UpsertGroupGrant 存了调用方指针本身")
+	}
+
+	// ---- Org：身份断言 + DeleteOrg 就地改父不得穿透调用方对象 ----
+	parent := &OrgUnit{ID: "orgx", Name: "p", Members: []string{"alice"}}
+	if err := m.UpsertOrg(parent); err != nil {
+		t.Fatalf("UpsertOrg(parent): %v", err)
+	}
+	child := &OrgUnit{ID: "orgc", Name: "c", ParentID: "orgx"}
+	if err := m.UpsertOrg(child); err != nil {
+		t.Fatalf("UpsertOrg(child): %v", err)
+	}
+	if err := m.DeleteOrg("orgx"); err != nil {
+		t.Fatalf("DeleteOrg: %v", err)
+	}
+	m.mu.RLock()
+	storedChild := m.orgs["orgc"]
+	m.mu.RUnlock()
+	if storedChild == child {
+		t.Fatalf("UpsertOrg 存了调用方指针本身：响应 marshal（ok(w,o)）与 DeleteOrg 就地改父是数据竞争")
+	}
+	// 隔离语义：存储子部门被上提到顶级；调用方对象保持原值
+	if storedChild.ParentID != "" {
+		t.Fatalf("存储子部门应被上提到顶级: %+v", storedChild)
+	}
+	if child.ParentID != "orgx" {
+		t.Fatalf("调用方对象被 DeleteOrg 的就地改父穿透: %+v", child)
+	}
+}
