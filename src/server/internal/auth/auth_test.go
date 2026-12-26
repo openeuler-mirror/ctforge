@@ -449,3 +449,62 @@ func TestFindAccountByPublicKeyReturnsSnapshot(t *testing.T) {
 		t.Fatalf("快照字段与匹配时刻不一致: %+v", acct)
 	}
 }
+
+// TestChangePasswordDoesNotHoldLockAcrossBcrypt 改密的两次 bcrypt 必须在
+// 锁外进行。/api/auth/password 仅 requireAuth（无角色门、无限流），任意
+// 已认证账户（含 viewer）都能并发驱动；旧实现把 CompareHashAndPassword
+// （~35ms）全程握在写锁里——RWMutex 写者优先，一个错误旧密码的请求就把
+// 每个已认证 API 的 Verify 读锁拖住。与 Login/CheckPassword 已修复的
+// 锁外 bcrypt 同族（本缺陷族第三例）。可观测信号＝改密 bcrypt 进行中
+// 一次廉价读锁操作（Audit）的耗时：旧树等写锁跨 bcrypt 释放（≈30ms），
+// 修复树微秒级（同族探针口径）。
+func TestChangePasswordDoesNotHoldLockAcrossBcrypt(t *testing.T) {
+	dir := t.TempDir()
+	mgr, err := NewManager(filepath.Join(dir, "accounts.json"))
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	if err := mgr.CreateAccount("chpw", "password6", RoleViewer, "", "test"); err != nil {
+		t.Fatalf("CreateAccount failed: %v", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = mgr.ChangePassword("chpw", "wrong-old-password", "newpassword6")
+	}()
+
+	// 5ms 起跑让位：改密 goroutine 必已进入 ChangePassword——旧树已握上
+	// 写锁（且在锁内 bcrypt），新树已进入锁外比较段。
+	time.Sleep(5 * time.Millisecond)
+
+	start := time.Now()
+	_ = mgr.Audit(10) // 廉价读锁操作（每个已认证 API 的 Verify 同款）
+	elapsed := time.Since(start)
+	<-done
+
+	if elapsed > 25*time.Millisecond {
+		t.Fatalf("改密进行中一次廉价读锁操作耗时 %v：写锁被握过 bcrypt，全部已认证 API 的读锁被拖住", elapsed) // RED on HEAD
+	}
+
+	// 功能非回归：三段式改写后改密语义不变——旧密码校验、新密码生效、
+	// 旧密码失效、MustChange 清位、哈希变化才复验拒绝
+	if err := mgr.ChangePassword("chpw", "password6", "newpassword6"); err != nil {
+		t.Fatalf("正确旧密码的改密应成功: %v", err)
+	}
+	if _, ok := mgr.CheckPassword("chpw", "newpassword6"); !ok {
+		t.Fatal("新密码应可认证")
+	}
+	if _, ok := mgr.CheckPassword("chpw", "password6"); ok {
+		t.Fatal("旧密码必须失效")
+	}
+	mgr.mu.RLock()
+	mustChange := mgr.accounts["chpw"].MustChange
+	mgr.mu.RUnlock()
+	if mustChange {
+		t.Fatal("改密成功后 MustChange 应清位")
+	}
+	if err := mgr.ChangePassword("chpw", "password6", "whatever6"); err == nil {
+		t.Fatal("旧密码第二次使用必须被拒")
+	}
+}
