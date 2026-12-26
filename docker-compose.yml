@@ -38,13 +38,13 @@ services:
       # 局域网发现端口（0 = 关闭）
       CTF_DISCOVER: "${CTF_DISCOVER:-9001}"
       # SSH 跳板机端口（空 = 关闭）
-      CTF_SSH: "${CTF_SSH:-:2222}"
+      CTF_SSH: "${CTF_SSH-:2222}"
       # 额外证书 SAN，逗号分隔（例：10.0.0.5,ct.example.com）
       CTF_TLS_SAN: "${CTF_TLS_SAN:-}"
       # 时序库（VictoriaMetrics）写入地址；置空禁用时序存储
-      CTF_TSD_URL: "${CTF_TSD_URL:-http://victoria-metrics:8428}"
+      CTF_TSD_URL: "${CTF_TSD_URL-http://victoria-metrics:8428}"
       # Grafana 反代上游；置空不挂 /grafana 路由
-      CTF_GRAFANA_URL: "${CTF_GRAFANA_URL:-http://grafana:3000}"
+      CTF_GRAFANA_URL: "${CTF_GRAFANA_URL-http://grafana:3000}"
     networks:
       - ctforge-net
     logging:

@@ -52,7 +52,7 @@ func main() {
 		tlsSAN    = flag.String("tls-san", envOr("CTF_TLS_SAN", ""), "extra SANs (comma separated host/IP) for auto-generated cert")
 		noTLS     = flag.Bool("no-tls", envOr("CTF_NO_TLS", "") == "1", "disable TLS on agent channel (plaintext, dev only)")
 		discPort  = flag.Int("discover", intEnvOr("CTF_DISCOVER", discover.DefaultPort), "UDP port for LAN agent discovery (0=disable)")
-		sshPort   = flag.String("ssh", envOr("CTF_SSH", ":2222"), "SSH jump server listen address (empty=disable)")
+		sshPort   = flag.String("ssh", envOrAllowEmpty("CTF_SSH", ":2222"), "SSH jump server listen address (empty=disable)")
 	)
 	stdAuthFile := flag.String("accounts", envOr("CTF_ACCOUNTS", "accounts.json"), "accounts file for web console users")
 	dataDir := flag.String("data", envOr("CTF_DATA", "."), "data dir for server_id / tasks / rules")
@@ -431,6 +431,15 @@ func main() {
 
 func envOr(k, def string) string {
 	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+// envOrAllowEmpty 与 envOr 的差异仅在「设了但为空」：LookupEnv 视其为已设并
+// 返回空串本身——供显式空值有语义的开关使用（如 CTF_SSH="" 关闭跳板机）。
+func envOrAllowEmpty(k, def string) string {
+	if v, ok := os.LookupEnv(k); ok {
 		return v
 	}
 	return def

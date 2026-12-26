@@ -141,3 +141,21 @@ func TestSniffTLSEcho(t *testing.T) {
 		t.Fatalf("client write: %v", werr)
 	}
 }
+
+// TestEnvOrAllowEmpty 显式空值语义。文档（README/USAGE/src/README/compose 注释，
+// 共 5 处）承诺 CTF_SSH="" 关闭跳板机，但 envOr 把「设了但为空」当未设回退
+// 默认值——环境变量路径永远无法表达关闭，LookupEnv 才能区分两种状态。
+func TestEnvOrAllowEmpty(t *testing.T) {
+	const def = ":2222"
+	t.Setenv("CTF_TEST_ALLOW_EMPTY", "") // 设了但为空：开关 = 关闭
+	if got := envOrAllowEmpty("CTF_TEST_ALLOW_EMPTY", def); got != "" {
+		t.Fatalf("set-but-empty: want \"\", got %q", got)
+	}
+	if got := envOrAllowEmpty("CTF_TEST_UNSET_612", def); got != def {
+		t.Fatalf("unset: want %q, got %q", def, got)
+	}
+	t.Setenv("CTF_TEST_SET_612", "127.0.0.1:2222")
+	if got := envOrAllowEmpty("CTF_TEST_SET_612", def); got != "127.0.0.1:2222" {
+		t.Fatalf("set-value: want %q, got %q", "127.0.0.1:2222", got)
+	}
+}
