@@ -1040,6 +1040,45 @@ func (s *Server) handleAlertResolve(w http.ResponseWriter, r *http.Request) {
 
 // ==================== 通知配置 ====================
 
+// passwordSentinel GET 下发的 SMTP 密码掩码（回传此值 = 未修改），
+// 与 /api/ai/config 的 API key 掩码同纪律。
+const passwordSentinel = "configured"
+
+// maskChannelPasswords 把 email 渠道的 SMTP 密码替换为掩码哨兵。
+// 掩码放在 HTTP 序列化边界：rules.Get() 及其内部消费者（如
+// handleNotifyTest 发测试邮件）继续拿真值。
+func maskChannelPasswords(cfg *rules.Config) {
+	if cfg == nil {
+		return
+	}
+	for _, ch := range cfg.Channels {
+		if ch.Type == "email" && ch.Password != "" {
+			ch.Password = passwordSentinel
+		}
+	}
+}
+
+// restoreChannelPasswords 把整量回传配置里的哨兵密码换回存储真值
+// （编辑对话框/启用开关整对象回传时保留已配置的凭据）。
+func restoreChannelPasswords(cfg *rules.Config, stored *rules.Config) {
+	if cfg == nil {
+		return
+	}
+	idx := map[string]string{}
+	if stored != nil {
+		for _, ch := range stored.Channels {
+			idx[ch.ID] = ch.Password
+		}
+	}
+	for _, ch := range cfg.Channels {
+		if ch.Password == passwordSentinel {
+			if prev, ok := idx[ch.ID]; ok {
+				ch.Password = prev
+			}
+		}
+	}
+}
+
 // GET  /api/notify/config
 // PUT  /api/notify/config  {channels:[], rules:[]}
 // POST /api/notify/test    {channel_id}
@@ -1050,13 +1089,18 @@ func (s *Server) handleNotifyConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		ok(w, s.rules.Get())
+		cfg := s.rules.Get()
+		maskChannelPasswords(cfg)
+		ok(w, cfg)
 	case http.MethodPut:
 		var cfg rules.Config
 		if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
 			fail(w, http.StatusBadRequest, 40001, "invalid body")
 			return
 		}
+		// 哨兵回传保留原密码：GET 下发的是掩码，编辑/开关路径整对象
+		// 回传时带 "configured"，此处换回存储中的真值（AI key 同纪律）
+		restoreChannelPasswords(&cfg, s.rules.Get())
 		if err := s.rules.SetCfg(&cfg); err != nil {
 			// 配置校验失败是客户端错误（400），持久化失败才是服务端 500
 			if errors.Is(err, rules.ErrInvalidConfig) {
@@ -1092,6 +1136,12 @@ func (s *Server) handleNotifyChannel(w http.ResponseWriter, r *http.Request) {
 		}
 		if ch.ID == "" {
 			ch.ID = fmt.Sprintf("ch-%d", time.Now().Unix())
+		}
+		// 哨兵回传保留原密码（与 notify_config 路径同纪律）
+		if ch.Password == "configured" {
+			if prev := s.rules.ChannelByID(ch.ID); prev != nil {
+				ch.Password = prev.Password
+			}
 		}
 		if err := s.rules.UpsertChannel(&ch); err != nil {
 			if errors.Is(err, rules.ErrInvalidConfig) {

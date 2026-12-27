@@ -65,7 +65,8 @@
           <t-form-item label="SMTP 主机"><t-input v-model="channelForm.smtp_host" placeholder="smtp.example.com" /></t-form-item>
           <t-form-item label="端口"><t-input-number v-model="channelForm.smtp_port" :min="1" :max="65535" placeholder="587" /></t-form-item>
           <t-form-item label="用户名"><t-input v-model="channelForm.username" /></t-form-item>
-          <t-form-item label="密码"><t-input v-model="channelForm.password" type="password" /></t-form-item>
+          <!-- 服务端 GET 把已配置的密码掩码为 configured：留空或原样回传均保留原值，仅输入新值时更新 -->
+          <t-form-item label="密码"><t-input v-model="passwordInput" type="password" placeholder="留空保持不变" /></t-form-item>
           <t-form-item label="发件人"><t-input v-model="channelForm.from" placeholder="alerts@example.com" /></t-form-item>
           <t-form-item label="收件人"><t-input v-model="channelForm.toText" placeholder="多个用英文逗号分隔" /></t-form-item>
           <t-form-item label="TLS"><t-switch v-model="channelForm.use_tls" /></t-form-item>
@@ -159,6 +160,8 @@ const emptyRule = () => ({
 
 const channelForm = ref<any>(emptyChannel());
 const ruleForm = ref<any>(emptyRule());
+/** 新密码输入框：留空则回传掩码哨兵（configured），服务端保留原密码（与 AI 配置页同法） */
+const passwordInput = ref('');
 
 const chColumns: PrimaryTableCol[] = [
   { colKey: 'name', title: '名称', width: 140 },
@@ -199,6 +202,7 @@ function openChannel(ch?: NotifyChannel) {
   channelForm.value = ch
     ? { ...ch, toText: (ch.to || []).join(','), headersText: parseHeadersText(ch.headers) }
     : emptyChannel();
+  passwordInput.value = '';
   showChannel.value = true;
 }
 
@@ -228,7 +232,9 @@ async function saveChannel() {
     if (f.type === 'email') {
       Object.assign(payload, {
         smtp_host: f.smtp_host, smtp_port: f.smtp_port, username: f.username,
-        password: f.password, from: f.from, use_tls: f.use_tls,
+        // 输入框里的新密码优先；留空则回传掩码哨兵，服务端保留原值
+        password: passwordInput.value.trim() || f.password || '',
+        from: f.from, use_tls: f.use_tls,
         to: (f.toText || '').split(',').map((s: string) => s.trim()).filter(Boolean),
       });
     } else {
