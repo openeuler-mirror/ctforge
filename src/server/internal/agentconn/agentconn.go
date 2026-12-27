@@ -508,8 +508,13 @@ func (s *Server) dispatch(ac *AgentConn, m *proto.Message) {
 			}
 		}
 	case proto.MsgOffline:
-		// agent 优雅下线：立即记录离线事件
-		s.st.AddOfflineEvent(ac.AgentID)
+		// agent 优雅下线预告帧：只作停机通知，离线记账不在此做。
+		// 记账入口唯一——连接关闭后 Handle 的 defer → OnOffline 回调
+		// （含 owned 守卫）。此处若先记一次，EOF 后 defer 会再记一次，
+		// OfflineCount 双计（offline_count 指标与 offline_total 统计
+		// 随之虚增）；且本分支没有 owned 守卫，重连顶替后旧连接的
+		// 预告帧会把在线主机错记离线。预告帧后 agent 立即 close
+		// （agent.c 停机尾部），defer 路径毫秒级完成记账，无需提前。
 	case proto.MsgAck, proto.MsgError:
 		if m.ID != "" {
 			if ch, ok := ac.pending.LoadAndDelete(m.ID); ok {
