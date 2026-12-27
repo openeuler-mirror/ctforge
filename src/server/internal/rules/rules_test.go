@@ -396,3 +396,130 @@ func TestNewManagerBacksUpCorruptFile(t *testing.T) {
 		t.Fatal("读错误应原样上抛，不走降级")
 	}
 }
+
+// TestSetCfgPrunesOrphanCooldownKeys 规则集整表替换后，被移除规则的
+// 静默时钟键必须一并清理。键 agent|kind|ruleID 只在 Match 命中时写入，
+// 此前任何路径都不删：PUT /api/notify/config 整表保存是规则集变更的
+// 唯一生产入口，移除一条规则后它的键就成了孤儿——每个曾命中的
+// agent×kind 组合各留一条，服务常驻无界累积；同 ID 规则删后重建还会
+// 继承前世时钟，被早已过期的旧静默期错误压制（新规则应从零起算）。
+// 缺陷实现下本测试跑红：SetCfg 后孤儿键原样残留。
+func TestSetCfgPrunesOrphanCooldownKeys(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/rules.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := &notify.Channel{ID: "c1", Name: "chan", Type: "webhook", Enabled: true, URL: "http://example.com/hook"}
+	base := func(ids ...string) *Config {
+		rs := make([]*Rule, 0, len(ids))
+		for _, id := range ids {
+			rs = append(rs, &Rule{ID: id, Enabled: true, Kinds: []string{id}, MinLevel: "info", Channels: []string{"c1"}, CooldownSec: 3600})
+		}
+		return &Config{Channels: []*notify.Channel{ch}, Rules: rs}
+	}
+	if err := m.SetCfg(base("keep", "drop")); err != nil {
+		t.Fatalf("SetCfg: %v", err)
+	}
+	if got := m.Match("a1", "keep", "info", time.Now()); len(got) != 1 {
+		t.Fatalf("预置失败：keep 规则应命中: %v", got)
+	}
+	if got := m.Match("a1", "drop", "info", time.Now()); len(got) != 1 {
+		t.Fatalf("预置失败：drop 规则应命中: %v", got)
+	}
+	if _, ok := m.lastSent["a1|keep|keep"]; !ok {
+		t.Fatal("预置失败：keep 的冷却键应已写入")
+	}
+	if _, ok := m.lastSent["a1|drop|drop"]; !ok {
+		t.Fatal("预置失败：drop 的冷却键应已写入")
+	}
+
+	// 整表替换：新配置只剩 keep——drop 的键必须随之清掉
+	if err := m.SetCfg(base("keep")); err != nil {
+		t.Fatalf("SetCfg 替换: %v", err)
+	}
+	if _, ok := m.lastSent["a1|drop|drop"]; ok {
+		t.Fatal("被移除规则的冷却键成为孤儿残留（无界累积 + 同 ID 重建被前世时钟压制）") // RED on HEAD
+	}
+	if _, ok := m.lastSent["a1|keep|keep"]; !ok {
+		t.Fatal("存活规则的冷却键不得误删")
+	}
+}
+
+// TestDeleteRulePrunesCooldownKeys DeleteRule 同款清理。当前无 HTTP
+// 端点调用该方法（规则集变更走整表 SetCfg），此测试把包级 API 的
+// 行为契约钉住：未来接入单条规则端点时不得把孤儿键缺陷一起带进去。
+func TestDeleteRulePrunesCooldownKeys(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/rules.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetCfg(&Config{
+		Channels: []*notify.Channel{{ID: "c1", Name: "chan", Type: "webhook", Enabled: true, URL: "http://example.com/hook"}},
+		Rules:    []*Rule{{ID: "r1", Enabled: true, Kinds: []string{"offline"}, MinLevel: "info", Channels: []string{"c1"}, CooldownSec: 3600}},
+	}); err != nil {
+		t.Fatalf("SetCfg: %v", err)
+	}
+	if got := m.Match("a1", "offline", "info", time.Now()); len(got) != 1 {
+		t.Fatalf("预置失败：规则应命中: %v", got)
+	}
+	if _, ok := m.lastSent["a1|offline|r1"]; !ok {
+		t.Fatal("预置失败：冷却键应已写入")
+	}
+	if err := m.DeleteRule("r1"); err != nil {
+		t.Fatalf("DeleteRule: %v", err)
+	}
+	if _, ok := m.lastSent["a1|offline|r1"]; ok {
+		t.Fatal("DeleteRule 后冷却键残留") // RED on HEAD
+	}
+}
+
+// TestUpsertRuleKeepsCooldownClock 同 ID 规则就地更新（改名/改时段/
+// 改渠道）不清时钟：静默期的语义是「该规则近期已通知过」，编辑配置
+// 不应重置它而放行一波重复告警。UpsertRule 不做清理正是此契约。
+func TestUpsertRuleKeepsCooldownClock(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/rules.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := &notify.Channel{ID: "c1", Name: "chan", Type: "webhook", Enabled: true, URL: "http://example.com/hook"}
+	r := &Rule{ID: "r1", Enabled: true, Kinds: []string{"offline"}, MinLevel: "info", Channels: []string{"c1"}, CooldownSec: 3600}
+	if err := m.SetCfg(&Config{Channels: []*notify.Channel{ch}, Rules: []*Rule{r}}); err != nil {
+		t.Fatalf("SetCfg: %v", err)
+	}
+	if got := m.Match("a1", "offline", "info", time.Now()); len(got) != 1 {
+		t.Fatalf("预置失败：规则应命中: %v", got)
+	}
+	// 就地更新：仅改名，时钟必须保留
+	r2 := &Rule{ID: "r1", Name: "renamed", Enabled: true, Kinds: []string{"offline"}, MinLevel: "info", Channels: []string{"c1"}, CooldownSec: 3600}
+	if err := m.UpsertRule(r2); err != nil {
+		t.Fatalf("UpsertRule: %v", err)
+	}
+	if _, ok := m.lastSent["a1|offline|r1"]; !ok {
+		t.Fatal("同 ID 就地更新不得清掉静默时钟")
+	}
+}
+
+// TestDeleteChannelKeepsCooldownClock 删渠道不清规则时钟：规则本身
+// 仍活着（只是其渠道引用被既有逻辑同步摘除），冷却键继续被 Match
+// 的静默检查读到，语义不变。
+func TestDeleteChannelKeepsCooldownClock(t *testing.T) {
+	m, err := NewManager(t.TempDir() + "/rules.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetCfg(&Config{
+		Channels: []*notify.Channel{{ID: "c1", Name: "chan", Type: "webhook", Enabled: true, URL: "http://example.com/hook"}},
+		Rules:    []*Rule{{ID: "r1", Enabled: true, Kinds: []string{"offline"}, MinLevel: "info", Channels: []string{"c1"}, CooldownSec: 3600}},
+	}); err != nil {
+		t.Fatalf("SetCfg: %v", err)
+	}
+	if got := m.Match("a1", "offline", "info", time.Now()); len(got) != 1 {
+		t.Fatalf("预置失败：规则应命中: %v", got)
+	}
+	if err := m.DeleteChannel("c1"); err != nil {
+		t.Fatalf("DeleteChannel: %v", err)
+	}
+	if _, ok := m.lastSent["a1|offline|r1"]; !ok {
+		t.Fatal("删渠道不得清掉存活规则的静默时钟")
+	}
+}
