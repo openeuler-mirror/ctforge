@@ -24,8 +24,9 @@
         </t-space>
       </template>
 
-      <!-- 空态：无可见主机 → 三步上手引导 -->
-      <div v-if="!firstLoad && !loading && agents.length === 0" class="empty-guide">
+      <!-- 空态：无可见主机 → 三步上手引导。拉取失败 ≠ 没有主机：
+           错误态下不渲染引导，否则首拉失败会出现两条矛盾的表述 -->
+      <div v-if="!firstLoad && !loading && agents.length === 0 && !refreshFailed" class="empty-guide">
         <div class="empty-title">还没有可见主机</div>
         <div class="dim empty-desc">按以下三步接入，或联系管理员把已有主机分配给您（责任人）或归属您的部门</div>
         <t-row :gutter="16" class="empty-steps">
@@ -44,7 +45,7 @@
     <!-- 刷新失败横幅：保留旧快照，可就地重试 -->
     <t-alert v-if="refreshFailed && !firstLoad" class="refresh-alert" theme="error">
       <template #message>
-        仪表盘刷新失败，当前展示的可能是历史数据
+        {{ lastRefreshAt ? '仪表盘刷新失败，当前展示的可能是历史数据' : '仪表盘加载失败，尚无数据可展示' }}
         <span v-if="refreshError" class="refresh-err">{{ refreshError }}</span>
         <t-link theme="primary" hover="color" class="refresh-retry" @click="fetchAll">立即重试</t-link>
       </template>
