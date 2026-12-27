@@ -46,7 +46,10 @@
           </div>
         </div>
 
-        <t-alert v-if="sm.hosts_audited === 0" theme="warning" style="margin-bottom: 16px">
+        <!-- 数据真正到达（posture 非空）才允许宣称「尚无巡检数据」：
+             首拉失败时 posture 为 null、汇总回落全 0，不能把加载失败
+             渲染成「从未巡检」——那是把网络故障误导成该跑复检了 -->
+        <t-alert v-if="posture && sm.hosts_audited === 0" theme="warning" style="margin-bottom: 16px">
           尚无巡检数据：点「全量复检」对所有在线主机跑一次安全审计（合规检查/防火墙/SSH/监听端口），完成后本页自动汇总。
         </t-alert>
 
