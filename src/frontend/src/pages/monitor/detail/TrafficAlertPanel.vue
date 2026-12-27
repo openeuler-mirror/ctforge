@@ -95,7 +95,10 @@
 
     <!-- 告警历史：net_* 条目 -->
     <t-card :bordered="false" title="流量告警记录">
-      <div v-if="!alerts.length" class="dim empty">暂无流量告警记录</div>
+      <!-- 空态与规则卡同门：首拉/切主机期间 alerts=[] 且 loading=true，
+           不能把「暂无记录」当既成事实抢跑 -->
+      <div v-if="loading" class="dim empty">加载中…</div>
+      <div v-else-if="!alerts.length" class="dim empty">暂无流量告警记录</div>
       <div v-else class="alert-list">
         <div v-for="a in alerts" :key="a.id" class="alert-row" :class="{ resolved: a.resolved }">
           <span class="lv-dot" :class="a.level"></span>
