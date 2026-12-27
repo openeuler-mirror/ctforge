@@ -616,24 +616,47 @@ func kickSessionsLocked(m *Manager, username string) {
 }
 
 // ChangePassword 用户自助改密。
+// 三段式（同 Login/CheckPassword 的锁外 bcrypt 纪律）：/api/auth/password
+// 仅 requireAuth（无角色门、无限流），任意已认证账户（含 viewer）都能
+// 并发驱动——旧实现把两次 bcrypt 全程握在写锁里，一个错误旧密码的请求
+// 就把全局写锁占住 ~35ms；RWMutex 写者优先，每个已认证 API 的 Verify
+// 读锁全部排队。
 func (m *Manager) ChangePassword(username, oldPwd, newPwd string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	// 阶段一（读锁）：取哈希快照，不在锁内做任何 bcrypt。
+	m.mu.RLock()
 	a, ok := m.accounts[username]
 	if !ok {
+		m.mu.RUnlock()
 		return errors.New("账户不存在")
 	}
-	if bcrypt.CompareHashAndPassword([]byte(a.Password), []byte(oldPwd)) != nil {
+	hash := a.Password
+	m.mu.RUnlock()
+
+	// 阶段二（锁外）：两次 bcrypt 都在这里——旧密码比较与新哈希生成。
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(oldPwd)) != nil {
 		return errors.New("原密码错误")
 	}
 	if len(newPwd) < 6 {
 		return errors.New("新密码至少 6 个字符")
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(newPwd), bcrypt.DefaultCost)
+	newHash, err := bcrypt.GenerateFromPassword([]byte(newPwd), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
-	a.Password = string(hash)
+
+	// 阶段三（写锁）：复验账户仍在且哈希未变——窗口内账户被删或被
+	// 管理员重置密码（重置已踢掉全部会话并写入新哈希）时拒绝本次
+	// 自改，以免改密覆盖管理员的重置。与 CheckPassword 的复验同款。
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok = m.accounts[username]
+	if !ok {
+		return errors.New("账户不存在")
+	}
+	if a.Password != hash {
+		return errors.New("账户密码已变更，请重新登录")
+	}
+	a.Password = string(newHash)
 	a.MustChange = false
 	return m.saveLocked()
 }
