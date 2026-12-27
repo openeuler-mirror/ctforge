@@ -73,14 +73,15 @@
     <div class="work-area" :class="{ 'inline-panels': isSinglePane }">
       <!-- 终端网格 -->
       <div ref="gridEl" class="term-grid" :class="`layout-${layout}`">
-        <!-- 所有 pane 常驻渲染，v-show 按 tab 显示/隐藏（切 tab 不销毁 DOM，xterm 文本保留） -->
+        <!-- 所有 pane 常驻渲染，v-show 按当前标签的可见切片显示/隐藏：切 tab 或
+             收缩布局都不销毁 DOM（xterm 文本与会话保留，扩回布局即恢复显示） -->
         <div
-          v-for="(pane, idx) in allPanes"
+          v-for="pane in allPanes"
           :key="pane.id"
-          v-show="activeTab?.panes.includes(pane.id)"
+          v-show="panesForRender.some((p) => p.id === pane.id)"
           class="pane"
           :class="{ focused: pane.id === focusedPaneId }"
-          :style="paneStyle(idx)"
+          :style="paneStyle(pane.id)"
         >
           <div class="pane-bar">
             <!-- 独立页可切换目标主机；嵌入详情页时主机已绑定，仅显示标题 -->
@@ -821,8 +822,13 @@ async function fetchSuspended() {
   }
 }
 
-function paneStyle(idx: number) {
+function paneStyle(paneId: string) {
   const n = paneCount.value;
+  // 网格定位按「当前标签的可见切片」内的序号计算：allPanes 跨标签累计的
+  // 序号会把第二个标签的窗格推进隐式轨道（2v 下 3/4 列越界），而可见
+  // 切片是唯一与网格列数对齐的索引域。
+  const idx = panesForRender.value.findIndex((p) => p.id === paneId);
+  if (idx < 0) return {};
   if (n === 1) return { gridColumn: '1 / -1', gridRow: '1 / -1' };
   if (layout.value === '2v') return { gridColumn: `${idx + 1}`, gridRow: '1' };
   if (layout.value === '2h') return { gridColumn: '1', gridRow: `${idx + 1}` };
