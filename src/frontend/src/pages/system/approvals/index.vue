@@ -27,7 +27,7 @@
       <template #actions>
         <t-button theme="primary" :loading="loading" @click="fetchAll">刷新</t-button>
       </template>
-      <t-alert v-if="pendings.length === 0" theme="info" style="margin-bottom: 16px">
+      <t-alert v-if="!loading && pendings.length === 0" theme="info" style="margin-bottom: 16px">
         暂无待批准的主机。agent 在局域网中发现服务端后会自动出现在这里。
       </t-alert>
       <t-table v-else :data="pendings" :columns="columns" row-key="agent_id" hover>
@@ -77,7 +77,7 @@
 
     <!-- 卸载请求 -->
     <t-card title="卸载请求" :bordered="false" style="margin-top: 16px">
-      <t-alert v-if="uninstalls.length === 0" theme="info" style="margin-bottom: 16px">
+      <t-alert v-if="!loading && uninstalls.length === 0" theme="info" style="margin-bottom: 16px">
         暂无卸载请求。客户端执行 `ctforge-agent --uninstall` 后会出现在这里。
       </t-alert>
       <t-table v-else :data="uninstalls" :columns="uninstallColumns" row-key="agent_id" hover>
