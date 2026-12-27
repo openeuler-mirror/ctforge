@@ -100,51 +100,7 @@ func main() {
 	tasksMgr.SetRunner(func(agentID, command string, timeoutSec int) (bool, int, string, string, int64, bool, error) {
 		// "*" 表示全部已批准且在线的主机
 		if agentID == "*" {
-			agents := st.ListAgents()
-			if len(agents) == 0 {
-				return false, -1, "", "", 0, false, fmt.Errorf("no agents available")
-			}
-			var lastErr error
-			ran := 0
-			for _, a := range agents {
-				if !a.Online || a.Approval != "approved" {
-					continue
-				}
-				ac, ok := agentSrv.Get(a.AgentID)
-				if !ok {
-					continue
-				}
-				resp, err := ac.Request(context.Background(), "task_run", "", map[string]any{
-					"task_id": "adhoc", "command": command, "timeout_sec": timeoutSec,
-				}, time.Duration(timeoutSec+5)*time.Second)
-				if err != nil {
-					lastErr = err
-					continue
-				}
-				var r struct {
-					OK       bool   `json:"ok"`
-					ExitCode int    `json:"exit_code"`
-					Stdout   string `json:"stdout"`
-					Stderr   string `json:"stderr"`
-					Duration int64  `json:"duration_ms"`
-					TimedOut bool   `json:"timed_out"`
-				}
-				_ = json.Unmarshal(resp.Payload, &r)
-				ran++
-				if !r.OK {
-					lastErr = fmt.Errorf("exit %d", r.ExitCode)
-				}
-			}
-			if ran == 0 {
-				if lastErr == nil {
-					lastErr = fmt.Errorf("no online agents")
-				}
-				return false, -1, "", "", 0, false, lastErr
-			}
-			if lastErr != nil {
-				return false, 1, "", "", 0, false, nil
-			}
-			return true, 0, fmt.Sprintf("executed on %d agent(s)", ran), "", 0, false, nil
+			return runAdhocOnAll(st, agentSrv, command, timeoutSec)
 		}
 		ac, online := agentSrv.Get(agentID)
 		if !online {
@@ -427,6 +383,60 @@ func main() {
 		log.Fatal(err)
 	}
 	finishShutdown(drainDone, histMgr)
+}
+
+// runAdhocOnAll 在全部已批准且在线的主机上执行 adhoc 命令（"*" 通配）。
+// 部分失败必须把失败原因带回：ran==0 路径保留 lastErr，部分失败路径
+// 若丢弃它，管理员只见裸「exit 1」，无从知道哪台失败、为何失败。
+func runAdhocOnAll(st *store.Store, agentSrv *agentconn.Server, command string, timeoutSec int) (bool, int, string, string, int64, bool, error) {
+	agents := st.ListAgents()
+	if len(agents) == 0 {
+		return false, -1, "", "", 0, false, fmt.Errorf("no agents available")
+	}
+	var lastErr error
+	ran := 0
+	for _, a := range agents {
+		if !a.Online || a.Approval != "approved" {
+			continue
+		}
+		ac, ok := agentSrv.Get(a.AgentID)
+		if !ok {
+			continue
+		}
+		resp, err := ac.Request(context.Background(), "task_run", "", map[string]any{
+			"task_id": "adhoc", "command": command, "timeout_sec": timeoutSec,
+		}, time.Duration(timeoutSec+5)*time.Second)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		var r struct {
+			OK       bool   `json:"ok"`
+			ExitCode int    `json:"exit_code"`
+			Stdout   string `json:"stdout"`
+			Stderr   string `json:"stderr"`
+			Duration int64  `json:"duration_ms"`
+			TimedOut bool   `json:"timed_out"`
+		}
+		_ = json.Unmarshal(resp.Payload, &r)
+		ran++
+		if !r.OK {
+			lastErr = fmt.Errorf("exit %d", r.ExitCode)
+		}
+	}
+	if ran == 0 {
+		if lastErr == nil {
+			lastErr = fmt.Errorf("no online agents")
+		}
+		return false, -1, "", "", 0, false, lastErr
+	}
+	if lastErr != nil {
+		// 部分失败：如实带回最后失败主机的错误——丢弃它会让管理员只
+		// 见裸「exit 1」，无从知道哪台失败、为何失败（ran==0 路径与
+		// 此处同纪律；stdout/stderr 留空，多主机结果本就不逐台展示）。
+		return false, 1, "", "", 0, false, lastErr
+	}
+	return true, 0, fmt.Sprintf("executed on %d agent(s)", ran), "", 0, false, nil
 }
 
 func envOr(k, def string) string {
