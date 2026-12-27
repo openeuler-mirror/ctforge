@@ -1449,17 +1449,25 @@ async function doDeploy(aid: string) {
   }
 }
 
-// ---------- 日志自动刷新 ----------
-watch(logAuto, (v) => {
-  if (v) {
-    logTimer = setInterval(() => {
-      if (!loadingLogs.value) refreshLogs();
-    }, 10000);
-  } else if (logTimer) {
+// ---------- 日志自动刷新（仅日志页签可见期间轮询） ----------
+// 与 dump/drawerLog/ttl 定时器同一设计：页签不可见即停轮询。此前只看
+// 自动开关——开着自动刷新切到其他页签仍每 10s 向目标主机下发一次日志
+// 读取命令（agent 侧是真实命令执行，不是轻量查询）。
+function stopLogTimer() {
+  if (logTimer) {
     clearInterval(logTimer);
     logTimer = null;
   }
-});
+}
+function syncLogTimer() {
+  stopLogTimer();
+  if (logAuto.value && tab.value === 'logs') {
+    logTimer = setInterval(() => {
+      if (!loadingLogs.value) refreshLogs();
+    }, 10000);
+  }
+}
+watch([logAuto, tab], syncLogTimer);
 
 // ---------- Drawer 概览 dump 自动刷新（打开且位于概览页时 10s） ----------
 function stopDumpTimer() {
@@ -1534,7 +1542,7 @@ onMounted(() => {
   }, 30000);
 });
 onBeforeUnmount(() => {
-  if (logTimer) clearInterval(logTimer);
+  stopLogTimer();
   if (statusTimer) clearInterval(statusTimer);
   if (ttlTimer) clearInterval(ttlTimer);
   stopDumpTimer();
