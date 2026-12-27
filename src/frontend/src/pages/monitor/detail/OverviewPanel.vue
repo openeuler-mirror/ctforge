@@ -719,6 +719,9 @@ function levelText(l: string) {
 
 async function fetchAll() {
   if (!props.agentId) return;
+  /* 迟到响应守卫：详情页随 query 切主机不重挂载（keep-alive），旧主机
+   * 的在飞应答（告警/IO/任务/SSH）不得回填到新主机的面板 */
+  const aid = props.agentId;
   loadingIO.value = true;
   try {
     const [io, tr, al, rules] = await Promise.all([
@@ -727,22 +730,28 @@ async function fetchAll() {
       listAgentAlerts(props.agentId).catch(() => [] as AlertItem[]),
       getAlertRules(props.agentId).catch(() => null),
     ]);
+    if (aid !== props.agentId) return;
     if (io) diskIO.value = io.devices;
     taskRecords.value = tr.filter((r: any) => r.agent_id === props.agentId || r.agent_id === '*');
     alerts.value = al;
     sshRule.value = rules?.rule ?? null;
     sshStatus.value = rules?.ssh_status ?? null;
   } finally {
-    loadingIO.value = false;
+    if (aid === props.agentId) loadingIO.value = false;
   }
 }
 
 async function runAI() {
+  /* 同 fetchAll 的迟到守卫：旧主机的 AI 分析结论不得显示在新主机名下 */
+  const aid = props.agentId;
   aiLoading.value = true;
   aiResult.value = null;
   try {
-    aiResult.value = await aiAnalyze(props.agentId);
+    const r = await aiAnalyze(aid);
+    if (aid !== props.agentId) return;
+    aiResult.value = r;
   } catch (e: any) {
+    if (aid !== props.agentId) return;
     MessagePlugin.error(e.message || 'AI 分析失败');
   } finally {
     aiLoading.value = false;
@@ -752,6 +761,12 @@ async function runAI() {
 watch(
   () => props.agentId,
   () => {
+    // 切主机：清空各数据域——旧主机的残留展示与迟到应答都不得挂到新主机名下
+    diskIO.value = [];
+    taskRecords.value = [];
+    alerts.value = [];
+    sshRule.value = null;
+    sshStatus.value = null;
     aiResult.value = null;
     fetchAll();
   },
