@@ -5,6 +5,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -551,6 +552,12 @@ func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request, id stri
 	prompt := ai.BuildPrompt(a.Hostname, a.OSVersion, a.Kernel, metrics, hw)
 	res, err := s.ai.Analyze(r.Context(), prompt)
 	if err != nil {
+		// 全局预算限流是「稍后再试」而非上游故障：429 与 502 分开，
+		// 前端提示与重试语义才不失真（预算见 ai.aiBudgetPerMin）
+		if errors.Is(err, ai.ErrRateLimited) {
+			fail(w, http.StatusTooManyRequests, 42900, "AI 调用过于频繁，请稍后再试")
+			return
+		}
 		fail(w, http.StatusBadGateway, 50212, err.Error())
 		return
 	}
@@ -915,6 +922,11 @@ func (s *Server) handleCrashAnalyze(w http.ResponseWriter, r *http.Request, id s
 
 	analysis, err := s.ai.AnalyzeAs(r.Context(), ai.CrashSysPrompt(), ai.BuildCrashPrompt(data))
 	if err != nil {
+		// 与单机指标分析同一限流语义（预算见 ai.aiBudgetPerMin）
+		if errors.Is(err, ai.ErrRateLimited) {
+			fail(w, http.StatusTooManyRequests, 42900, "AI 调用过于频繁，请稍后再试")
+			return
+		}
 		fail(w, http.StatusBadGateway, 50212, err.Error())
 		return
 	}
