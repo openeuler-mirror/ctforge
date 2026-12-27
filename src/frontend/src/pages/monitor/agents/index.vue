@@ -216,6 +216,7 @@ function assetOwner(row: Agent): string {
 const agents = ref<Agent[]>([]);
 const loading = ref(false);
 let timer: number | undefined;
+let lastFetchAt = 0;
 
 /** ==================== 多维度检索 ==================== */
 
@@ -462,6 +463,7 @@ async function fetchData() {
   loading.value = true;
   try {
     agents.value = await listAgents();
+    lastFetchAt = Date.now(); // 切回标签页的补拉依据（0 = 尚无成功拉取）
   } catch {
     // 拉取失败保留旧快照：下次轮询自动重试；不吞成 unhandled rejection
   } finally {
@@ -481,9 +483,19 @@ const onRowClick = (context: any) => {
 };
 const goDetail = (row: Agent) => withAgent('/monitor/detail', row);
 
+// 后台标签页不刷（与仪表盘同法）：隐藏 tab 里 10s 轮询是纯服务端开销
+function onVisible() {
+  // 切回来时数据已过期（超过一个轮询周期）→ 立即补一次
+  if (!document.hidden && lastFetchAt && Date.now() - lastFetchAt > 10000) fetchData();
+}
+
 onMounted(() => {
   fetchData();
-  timer = window.setInterval(fetchData, 10000);
+  timer = window.setInterval(() => {
+    if (document.hidden) return;
+    fetchData();
+  }, 10000);
+  document.addEventListener('visibilitychange', onVisible);
   // 组织架构：资产归属部门名称展示（失败静默——展示降级为 ID）
   listOrgs()
     .then((os) => {
@@ -491,7 +503,10 @@ onMounted(() => {
     })
     .catch(() => {});
 });
-onUnmounted(() => window.clearInterval(timer));
+onUnmounted(() => {
+  if (timer) window.clearInterval(timer);
+  document.removeEventListener('visibilitychange', onVisible);
+});
 </script>
 
 <style scoped>

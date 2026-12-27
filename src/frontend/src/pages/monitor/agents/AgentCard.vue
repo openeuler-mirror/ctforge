@@ -185,7 +185,11 @@ onMounted(() => {
     chart = echarts.init(chartEl.value);
   }
   loadHistory();
-  timer = window.setInterval(loadHistory, 60_000);
+  // 后台标签页不刷（与主机列表页同法）：隐藏 tab 里每卡 60s 的走势拉取是纯服务端开销
+  timer = window.setInterval(() => {
+    if (document.hidden) return;
+    loadHistory();
+  }, 60_000);
   window.addEventListener('resize', resize, false);
 });
 
