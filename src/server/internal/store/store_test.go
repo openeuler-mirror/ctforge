@@ -724,3 +724,40 @@ func TestSaveCrashCacheSerializes(t *testing.T) {
 		t.Fatalf("crash cache 未落盘: %v", err)
 	}
 }
+
+// TestResolveAllAlertsPersists 全量解决告警必须触发落盘：姊妹路径
+// ResolveAlert/ResolveAlertByID 都是「解决即落盘」——PersistRecord.Alerts
+// 快照含告警环，ResolveAllAlerts 若漏触发，重启后已解决告警按上次
+// 快照复活为未解决（幽灵告警），与两条姊妹路径的落盘纪律不一致。
+// 缺陷树：fired 不增长 → RED。空转（无未解决项）不得触发，与
+// ResolveAlert 同纪律。
+func TestResolveAllAlertsPersists(t *testing.T) {
+	st := New()
+	var fired int
+	st.OnPersist = func() { fired++ }
+	st.Register(&Agent{AgentID: "a1", Hostname: "h1"})
+	st.AddAlert(&Alert{AgentID: "a1", Kind: "net_rx", Level: "warning", CreatedAt: 1})
+	st.AddAlert(&Alert{AgentID: "a1", Kind: "ssh_brute", Level: "critical", CreatedAt: 2})
+	before := fired // AddAlert 两条各自触发落盘，基线在此
+
+	st.ResolveAllAlerts("a1")
+	if fired <= before {
+		t.Fatalf("全量解决告警必须触发落盘（防重启幽灵复活）: before=%d after=%d", before, fired) // RED on HEAD
+	}
+	a, ok := st.GetAgent("a1")
+	if !ok {
+		t.Fatal("agent 应存在")
+	}
+	for _, al := range a.Alerts {
+		if !al.Resolved {
+			t.Fatalf("告警 %s 应已解决", al.Kind)
+		}
+	}
+
+	// 空转不触发（镜像 ResolveAlert 的 resolved 门）
+	before = fired
+	st.ResolveAllAlerts("a1")
+	if fired != before {
+		t.Fatalf("空转（无未解决项）不应触发落盘: before=%d after=%d", before, fired)
+	}
+}
