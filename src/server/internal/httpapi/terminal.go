@@ -93,10 +93,25 @@ func (r *termRegistry) get(id string) *TermSession {
 // CloseTerm 只把输出通道从 agent 连接的 map 里删掉而不 close 它，
 // deliverTermOutput 从此再也找不到通道——若无人 StopPump，泵 goroutine
 // 会永远阻塞在通道接收上，连同 256KB 回放缓冲的会话一起泄漏。
+// 仍附着的 WS 一并关闭：会话销毁必须让浏览器立刻知情，否则 agent 掉线
+// （closeByAgent）或 SSH 网关删除挂起会话（Remove/deleteSuspended）后，
+// 已附着的网页终端静默僵死——无输出无报错，输入继续写向已死会话。
+// CloseMessage 与其余写点共用会话锁（gorilla 单并发写者规则）；
+// StopPump 先行，泵的实时推送不会再与关闭帧交错。ws 置 nil 后，
+// attach 侧的 ts.ws==ws 守卫自然把后续写点判为已替换。
 func (r *termRegistry) remove(id string) {
-	if s := r.get(id); s != nil {
-		s.StopPump()
+	s := r.get(id)
+	if s == nil {
+		return
 	}
+	s.StopPump()
+	s.mu.Lock()
+	if s.ws != nil {
+		_ = s.ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "session ended"))
+		_ = s.ws.Close()
+		s.ws = nil
+	}
+	s.mu.Unlock()
 	r.mu.Lock()
 	delete(r.sessions, id)
 	r.mu.Unlock()
