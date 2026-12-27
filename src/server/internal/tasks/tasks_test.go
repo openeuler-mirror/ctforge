@@ -303,3 +303,49 @@ func TestCreateCronErrorUnwraps(t *testing.T) {
 		t.Fatalf("cron-unwrap-broken: Unwrap is nil: %v", err)
 	}
 }
+
+// TestCreateStoresDetachedCopy Create 必须存调用方对象的副本，不得存
+// 调用方指针本身。生产链路（httpapi handleTasks POST）：Decode 进栈上
+// Task → Create(&t) → ok(w, t) 在锁外 marshal 同一对象回响应；而
+// tick/execute 在锁内写存储对象的 NextRunAt/LastRunAt。存储指针若就是
+// 调用方指针，响应 marshal 的锁外读与 tick 的锁内写构成数据竞争——
+// 正是本文件 List() 注释（锁外 marshal + 共享指针 = 数据竞争）所约束、
+// RunNow/execute 拷贝入参所回避的缺陷族。
+// 缺陷树：m.tasks[t.ID] = t 直接存指针 → 身份断言失败；-race 下并发
+// 探针（锁外读调用方对象 vs tick 写存储对象）另出检测器报告。
+func TestCreateStoresDetachedCopy(t *testing.T) {
+	m := newTestManager(t)
+	tk := &Task{Name: "detached", Cron: "* * * * *", Command: "echo hi", Enabled: true}
+	if err := m.Create(tk); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	m.mu.RLock()
+	stored := m.tasks[tk.ID]
+	m.mu.RUnlock()
+
+	// 并发探针：调用方对象锁外读（模拟响应 marshal）与 tick 锁内写
+	// 同时进行。缺陷树上二者是同一指针；修复后是不同对象，探针安静。
+	m.mu.Lock()
+	stored.NextRunAt = time.Now().Add(-time.Minute).UnixMilli() // 置为已到期
+	m.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200000; i++ {
+			_ = tk.NextRunAt // 锁外读
+		}
+	}()
+	m.tick(time.Now()) // tick 锁内写 stored.NextRunAt（runner 为 nil，execute 空转）
+	<-done
+
+	// 身份断言（无 -race 时的确定性红光）
+	if stored == tk {
+		t.Fatalf("Create 存了调用方指针本身：锁外 marshal（ok(w,t)）与 tick 锁内写 NextRunAt 是数据竞争")
+	}
+	// 行为等价：副本字段必须与回填后的调用方一致
+	if stored.ID != tk.ID || stored.Cron != tk.Cron || stored.Command != tk.Command ||
+		stored.Name != tk.Name || stored.Enabled != tk.Enabled || stored.NextRunAt != tk.NextRunAt {
+		t.Fatalf("副本字段与调用方不一致: stored=%+v caller=%+v", stored, tk)
+	}
+}
