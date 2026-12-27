@@ -181,9 +181,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/auth/me", s.handleMe)
 	s.mux.HandleFunc("/api/auth/password", s.handleChangePassword)
 
-	// 账户管理（admin）
-	s.mux.HandleFunc("/api/accounts", s.withAuth(auth.RoleAdmin, s.handleAccounts))
-	s.mux.HandleFunc("/api/accounts/", s.withAuth(auth.RoleAdmin, s.handleAccountByName))
+	// 账户与 RBAC 授权管理：实际权限门在各 handler 内部的 requirePerm
+	// （system.accounts / system.group 精细校验 + perm_denied 审计），
+	// 路由层不再叠加纯角色前置拦截——RBAC 授予非 admin 用户这些权限点
+	// 后原本会被角色门挡死（细门永远走不到，审计也记不到）。
+	// GET /api/accounts 与各列表 GET 保持「登录即可读」（引用数据）。
+	s.mux.HandleFunc("/api/accounts", s.withAuth(auth.RoleViewer, s.handleAccounts))
+	s.mux.HandleFunc("/api/accounts/", s.withAuth(auth.RoleViewer, s.handleAccountByName))
 	s.mux.HandleFunc("/api/audit", s.withAuth(auth.RoleAdmin, s.handleAudit))
 	s.mux.HandleFunc("/api/audit/logins", s.withAuth(auth.RoleViewer, s.handleLoginAudit))
 
@@ -236,22 +240,22 @@ func (s *Server) routes() {
 	// 权限元信息 / 分组 / 授权
 	s.mux.HandleFunc("/api/perms/meta", s.withAuth(auth.RoleViewer, s.handlePermsMeta))
 	s.mux.HandleFunc("/api/groups", s.withAuth(auth.RoleViewer, s.handleGroups))
-	s.mux.HandleFunc("/api/groups/", s.withAuth(auth.RoleAdmin, s.handleGroupByID))
-	s.mux.HandleFunc("/api/grants", s.withAuth(auth.RoleAdmin, s.handleGrants))
-	s.mux.HandleFunc("/api/grants/", s.withAuth(auth.RoleAdmin, s.handleGrantByUser))
+	s.mux.HandleFunc("/api/groups/", s.withAuth(auth.RoleViewer, s.handleGroupByID))
+	s.mux.HandleFunc("/api/grants", s.withAuth(auth.RoleViewer, s.handleGrants))
+	s.mux.HandleFunc("/api/grants/", s.withAuth(auth.RoleViewer, s.handleGrantByUser))
 	s.mux.HandleFunc("/api/me/grant", s.handleMyGrant)
 	// RBAC：用户组 + 组授权（组成员共享授权，与用户直接授权取并集）
 	s.mux.HandleFunc("/api/user-groups", s.withAuth(auth.RoleViewer, s.handleUserGroups))
-	s.mux.HandleFunc("/api/user-groups/", s.withAuth(auth.RoleAdmin, s.handleUserGroupByID))
-	s.mux.HandleFunc("/api/group-grants", s.withAuth(auth.RoleAdmin, s.handleGroupGrants))
-	s.mux.HandleFunc("/api/group-grants/", s.withAuth(auth.RoleAdmin, s.handleGroupGrantByID))
+	s.mux.HandleFunc("/api/user-groups/", s.withAuth(auth.RoleViewer, s.handleUserGroupByID))
+	s.mux.HandleFunc("/api/group-grants", s.withAuth(auth.RoleViewer, s.handleGroupGrants))
+	s.mux.HandleFunc("/api/group-grants/", s.withAuth(auth.RoleViewer, s.handleGroupGrantByID))
 	// CMDB 资产管理（责任人默认 admin，管理员可分配）
 	s.mux.HandleFunc("/api/cmdb", s.withAuth(auth.RoleViewer, s.handleCMDB))
 	s.mux.HandleFunc("/api/cmdb/", s.withAuth(auth.RoleViewer, s.handleCMDBByAgent))
 
 	// 组织架构（部门树：主机归属 → 成员默认可见）
 	s.mux.HandleFunc("/api/orgs", s.withAuth(auth.RoleViewer, s.handleOrgs))
-	s.mux.HandleFunc("/api/orgs/", s.withAuth(auth.RoleAdmin, s.handleOrgByID))
+	s.mux.HandleFunc("/api/orgs/", s.withAuth(auth.RoleViewer, s.handleOrgByID))
 	s.mux.HandleFunc("/api/me/ssh-keys", s.withAuth(auth.RoleViewer, s.handleMySSHKeys))
 
 	// 上下线历史
