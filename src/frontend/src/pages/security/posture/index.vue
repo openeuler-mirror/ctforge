@@ -91,7 +91,11 @@
               <span class="host-name">{{ row.hostname }}</span>
             </template>
             <template #state="{ row }">
+              <!-- 三态与主机列表/CMDB 页一致：待接入 ≠ 离线（局域网发现但尚未接入控制通道） -->
               <t-tag v-if="row.online" theme="success" variant="light" size="small">在线</t-tag>
+              <t-tooltip v-else-if="row.discovered" content="局域网发现的主机，尚未接入控制通道">
+                <t-tag theme="warning" variant="light" size="small">待接入</t-tag>
+              </t-tooltip>
               <t-tag v-else theme="danger" variant="light" size="small">离线</t-tag>
             </template>
             <template #ctforge="{ row }">

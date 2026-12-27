@@ -934,6 +934,7 @@ export interface PostureHost {
   agent_id: string;
   hostname: string;
   online: boolean;
+  discovered?: boolean; // 局域网发现、未接入控制通道（状态列区分「待接入」与「离线」）
   ctforge_state?: string;
   audit_at?: number; // 毫秒；0=从未巡检
   pass: number;

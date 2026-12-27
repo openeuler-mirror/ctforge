@@ -26,6 +26,7 @@ type PostureHost struct {
 	AgentID         string `json:"agent_id"`
 	Hostname        string `json:"hostname"`
 	Online          bool   `json:"online"`
+	Discovered      bool   `json:"discovered,omitempty"` // 局域网发现、未接入控制通道（状态列区分「待接入」与「离线」）
 	CtforgeState    string `json:"ctforge_state,omitempty"`
 	AuditAt         int64  `json:"audit_at,omitempty"` // 毫秒；0=从未巡检
 	Pass            int    `json:"pass"`
@@ -88,6 +89,7 @@ func buildPosture(agents []*store.Agent) *Posture {
 			AgentID:      a.AgentID,
 			Hostname:     a.Hostname,
 			Online:       a.Online,
+			Discovered:   a.Discovered,
 			CtforgeState: a.CtforgeState,
 			AuditAt:      a.SecurityAt,
 		}
