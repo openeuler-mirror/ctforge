@@ -393,3 +393,59 @@ func TestCheckPasswordDoesNotHoldLockAcrossBcrypt(t *testing.T) {
 		t.Fatal("错误密码不得通过")
 	}
 }
+
+// TestFindAccountByPublicKeyReturnsSnapshot 公钥匹配必须返回账户快照而非
+// 锁内对象。调用方（SSH 网关 PublicKeyCallback，:2222 匿名可并发驱动）在
+// 锁外读 acct.Username/DisplayName/Role 构造 Permissions，而
+// UpdateAccount/SetSSHPublicKeys 在写锁内原地改这些字段——共享指针即
+// 数据竞争（Role 是 string 双字头，理论上可撕裂）。与 CheckPassword
+// 「返回账户快照而非锁内对象」纪律同口径。
+// 缺陷树：直接 return a → 身份断言失败；-race 探针（锁外读 vs
+// UpdateAccount 锁内写）另出检测器报告。
+func TestFindAccountByPublicKeyReturnsSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	mgr, err := NewManager(filepath.Join(dir, "accounts.json"))
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	if err := mgr.CreateAccount("sshkey", "password6", RoleViewer, "Key User", "test"); err != nil {
+		t.Fatalf("CreateAccount failed: %v", err)
+	}
+	if err := mgr.SetSSHPublicKeys("sshkey", []string{"ssh-ed25519 AAAATESTBLOB keytest@host"}, "test"); err != nil {
+		t.Fatalf("SetSSHPublicKeys failed: %v", err)
+	}
+
+	acct, ok := mgr.FindAccountByPublicKey("AAAATESTBLOB")
+	if !ok || acct == nil {
+		t.Fatalf("公钥匹配应命中账户")
+	}
+
+	mgr.mu.RLock()
+	stored := mgr.accounts["sshkey"]
+	mgr.mu.RUnlock()
+
+	// 并发探针：调用方锁外读 acct.Role（模拟 Permissions 构造）与
+	// UpdateAccount 写锁内改 Role 同时进行。缺陷树上 acct 即 stored；
+	// 修复后是独立快照，探针安静。
+	newRole := RoleOperator
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200000; i++ {
+			_ = acct.Role // 锁外读
+		}
+	}()
+	if err := mgr.UpdateAccount("sshkey", &newRole, nil, "", "test"); err != nil {
+		t.Fatalf("UpdateAccount failed: %v", err)
+	}
+	<-done
+
+	// 身份断言（无 -race 时的确定性红光）
+	if stored == acct {
+		t.Fatalf("FindAccountByPublicKey 返回了锁内对象本身：SSH 回调的锁外读与 UpdateAccount 锁内写是数据竞争")
+	}
+	// 快照语义：字段值与匹配时刻一致，且不被其后的更新波及
+	if acct.Username != "sshkey" || acct.DisplayName != "Key User" || acct.Role != RoleViewer {
+		t.Fatalf("快照字段与匹配时刻不一致: %+v", acct)
+	}
+}

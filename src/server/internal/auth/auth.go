@@ -222,7 +222,14 @@ func (m *Manager) FindAccountByPublicKey(pubKeyBlob string) (*Account, bool) {
 		for _, k := range a.SSHPublicKeys {
 			fields := strings.Fields(k)
 			if len(fields) >= 2 && fields[1] == pubKeyBlob {
-				return a, true
+				// 返回快照而非锁内对象：调用方（SSH 网关的公钥认证
+				// 回调，:2222 匿名可并发驱动）在锁外读
+				// Username/DisplayName/Role 构造 Permissions，而
+				// UpdateAccount/SetSSHPublicKeys 在写锁内原地改这些
+				// 字段——共享指针即数据竞争。与 CheckPassword 的
+				// 快照纪律同口径。
+				cp := *a
+				return &cp, true
 			}
 		}
 	}
