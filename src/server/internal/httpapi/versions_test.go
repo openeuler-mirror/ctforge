@@ -175,3 +175,67 @@ func TestReleasePublishBodyCap(t *testing.T) {
 		t.Fatalf("真实上限下合法发布应 200，实际 %d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestReleaseVPrefixIsOneIdentity v 前缀拼写不得分裂发布 identity。
+// versionRe 同时接受 0.2.1 与 v0.2.1，而存储文件名剥 v（agent-<version>-<arch>）：
+// identity 若保留原样拼写，同一版本的两种写法会各建一条记录、共享同一
+// 文件槽——后发布覆盖磁盘内容，先发布条目的 SHA256 从此对不上盘上字节
+// （activate 它 → 下发新字节＋旧 SHA 头，agent 升级校验必炸）。归一化后
+// 两种拼写是同一 identity：合并为一条记录，重发布覆盖语义保持。
+func TestReleaseVPrefixIsOneIdentity(t *testing.T) {
+	defer func() {
+		relMu.Lock()
+		relMani = releaseManifest{}
+		relMu.Unlock()
+	}()
+	relMu.Lock()
+	relMani = releaseManifest{} // 全局清单被其他测试逐条累积，计数断言前先清零
+	relMu.Unlock()
+	s, sess := newReleaseTestServer(t)
+
+	rec := httptest.NewRecorder()
+	s.releasePublish(rec, publishRequest(t, "0.2.1", map[string][]byte{
+		"file_amd64": elfBody("AAA", 4096),
+	}), sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("首发 0.2.1 应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	s.releasePublish(rec, publishRequest(t, "v0.2.1", map[string][]byte{
+		"file_amd64": elfBody("BBB", 4096),
+	}), sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("v 前缀重发应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 两种拼写＝同一 identity：清单必须恰一条记录
+	relMu.Lock()
+	n := len(relMani.Versions)
+	relMu.Unlock()
+	if n != 1 {
+		t.Fatalf("v 前缀拼写是同一 identity，清单应恰 1 条记录，实际 %d 条（两条共享同一文件槽，SHA 互相撒谎）", n) // RED on HEAD
+	}
+
+	// 激活 0.2.1：下发的 SHA 头必须对得上盘上字节
+	rec = httptest.NewRecorder()
+	s.releaseActivate(rec, httptest.NewRequest(http.MethodPost, "/api/agent-releases/0.2.1/activate", nil), "0.2.1", sess)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("activate 0.2.1 应 200，实际 %d body=%s", rec.Code, rec.Body.String())
+	}
+	p, shaHdr, _ := s.releaseFileInfo("amd64")
+	if p == "" {
+		t.Fatal("生效版本应有 amd64 文件")
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("读盘上文件: %v", err)
+	}
+	sum := sha256.Sum256(data)
+	if hex.EncodeToString(sum[:]) != shaHdr {
+		t.Fatalf("激活 0.2.1 后 SHA 头对不上盘上字节：header=%s disk=%s（两条记录共享文件槽，后者覆盖了磁盘）", shaHdr, hex.EncodeToString(sum[:])) // RED on HEAD
+	}
+	// 重发布覆盖语义保持：盘上必须是后发布的内容
+	if !bytes.Contains(data, []byte("BBB")) {
+		t.Fatal("同版本重发布应覆盖为后发布内容，盘上仍为旧内容")
+	}
+}
