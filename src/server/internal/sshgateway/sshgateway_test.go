@@ -285,18 +285,18 @@ func TestSSHGatewayHostListScopedToGrants(t *testing.T) {
 
 	// 受限用户：主机列表只含授权主机（越权主机不可见）
 	gw := New(st, authMgr, nil, permsMgr)
-	got := ids(gw.onlineAgentsFor("scoped-op", auth.RoleOperator))
+	got := ids(gw.onlineAgentsFor("scoped-op"))
 	if len(got) != 1 || got[0] != "hostA" {
 		t.Fatalf("scoped-op 的主机列表应只含授权主机 hostA，实际: %v", got)
 	}
 	// admin：不受限
-	got = ids(gw.onlineAgentsFor("admin", auth.RoleAdmin))
+	got = ids(gw.onlineAgentsFor("admin"))
 	if len(got) != 2 {
 		t.Fatalf("admin 的主机列表应含全部在线主机，实际: %v", got)
 	}
 	// perms 未接入（nil）：保持旧的全放行行为
 	gwNoPerms := New(st, authMgr, nil, nil)
-	if got = ids(gwNoPerms.onlineAgentsFor("scoped-op", auth.RoleOperator)); len(got) != 2 {
+	if got = ids(gwNoPerms.onlineAgentsFor("scoped-op")); len(got) != 2 {
 		t.Fatalf("未接入权限系统时应保持全放行，实际: %v", got)
 	}
 }
@@ -330,20 +330,20 @@ func TestSSHGatewayCanTerminalMatrix(t *testing.T) {
 	st := store.New(t.TempDir())
 	gw := New(st, authMgr, nil, permsMgr)
 
-	if !gw.canTerminal("scoped-op", auth.RoleOperator, "hostA") {
+	if !gw.canTerminal("scoped-op", "hostA") {
 		t.Fatal("授权范围内主机 canTerminal 应为 true")
 	}
-	if gw.canTerminal("scoped-op", auth.RoleOperator, "hostB") {
+	if gw.canTerminal("scoped-op", "hostB") {
 		t.Fatal("授权范围外主机 canTerminal 应为 false")
 	}
-	if !gw.canTerminal("admin", auth.RoleAdmin, "hostB") {
+	if !gw.canTerminal("admin", "hostB") {
 		t.Fatal("admin canTerminal 应为 true")
 	}
-	if gw.canTerminal("nogrants", auth.RoleOperator, "hostA") {
+	if gw.canTerminal("nogrants", "hostA") {
 		t.Fatal("无授权用户的 PermTerminal 应默认拒绝（L2）")
 	}
 	gwNoPerms := New(st, authMgr, nil, nil)
-	if !gwNoPerms.canTerminal("nogrants", auth.RoleOperator, "hostA") {
+	if !gwNoPerms.canTerminal("nogrants", "hostA") {
 		t.Fatal("未接入权限系统时应保持全放行")
 	}
 }
@@ -598,7 +598,7 @@ func TestCanTerminalRechecksAccountStatus(t *testing.T) {
 	gw := New(nil, authMgr, nil, permsMgr)
 
 	// 基线：启用中的 admin 会话（认证快照=当前角色）→ 放行
-	if !gw.canTerminal("victim", auth.RoleAdmin, "hostA") {
+	if !gw.canTerminal("victim", "hostA") {
 		t.Fatalf("启用 admin 的既有会话应可开终端")
 	}
 
@@ -608,7 +608,7 @@ func TestCanTerminalRechecksAccountStatus(t *testing.T) {
 	if err := authMgr.UpdateAccount("victim", nil, &disabled, "", "test"); err != nil {
 		t.Fatalf("禁用账户失败: %v", err)
 	}
-	if gw.canTerminal("victim", auth.RoleAdmin, "hostA") {
+	if gw.canTerminal("victim", "hostA") {
 		t.Fatalf("被禁用账户的既有 SSH 会话不得再开终端") // RED on HEAD
 	}
 
@@ -619,10 +619,10 @@ func TestCanTerminalRechecksAccountStatus(t *testing.T) {
 	if err := authMgr.UpdateAccount("victim", &viewer, &enabled, "", "test"); err != nil {
 		t.Fatalf("降级启用失败: %v", err)
 	}
-	if !gw.canTerminal("victim", auth.RoleAdmin, "hostA") {
+	if !gw.canTerminal("victim", "hostA") {
 		t.Fatalf("降级后按 viewer 授权判定，hostA 在范围内应放行")
 	}
-	if gw.canTerminal("victim", auth.RoleAdmin, "hostB") {
+	if gw.canTerminal("victim", "hostB") {
 		t.Fatalf("降级后 hostB 在授权范围外，认证时的 admin 快照不得再放行") // RED on HEAD
 	}
 }

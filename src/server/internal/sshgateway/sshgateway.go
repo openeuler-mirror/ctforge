@@ -329,20 +329,21 @@ func (s *Server) onlineAgents() []*store.Agent {
 // canTerminal 与网页终端入口 requirePerm(PermTerminal, agentID) 完全同口径：
 // perms 未接入时全放行；admin 全权；有显式授权的用户严格按机器级 scope 判定；
 // 无任何授权的用户走默认策略——PermTerminal 属 L2 运维档，直接拒绝。
-// 账户状态与角色逐次复核（禁用/删除/降级即时生效）：入参 role 是 SSH
-// 认证时刻的快照，而 auth 的踢会话只作用于 web 会话——跳板机连接没有
-// 踢线通道，不复核的话被禁用/降级账户的既有连接会以旧角色存活到自然
-// 断开（网页侧 requirePerm 经 Verify 查踢即时生效，此处补齐同口径）。
-func (s *Server) canTerminal(user string, role auth.Role, agentID string) bool {
+// 账户状态与角色逐次复核（禁用/删除/降级即时生效），判定只认 AccountStatus
+// 的当前值：SSH 认证时刻的角色快照仅存活在会话对象上、不参与判定——auth
+// 的踢会话只作用于 web 会话，跳板机连接没有踢线通道，不复核的话被禁用/降级
+// 账户的既有连接会以旧角色存活到自然断开（网页侧 requirePerm 经 Verify 查踢
+// 即时生效，此处补齐同口径）。也因此本函数不接收角色入参：一个必然被覆盖
+// 的参数比没有参数更误导（staticcheck SA4009）。
+func (s *Server) canTerminal(user string, agentID string) bool {
 	active, cur := s.authMgr.AccountStatus(user)
 	if !active {
 		return false
 	}
-	role = cur // 以当前角色为准；认证快照仅是入参参考，判定不依赖
 	if s.permsMgr == nil {
 		return true
 	}
-	if role == auth.RoleAdmin {
+	if cur == auth.RoleAdmin {
 		return true
 	}
 	if s.permsMgr.HasAnyGrant(user) {
@@ -354,14 +355,15 @@ func (s *Server) canTerminal(user string, role auth.Role, agentID string) bool {
 // onlineAgentsFor 返回该用户可开终端的在线主机（授权子集）。
 // 此前跳板机对全部在线主机无差别展示与连接，完全绕过 RBAC——
 // 无任何授权的账户经 :2222 也能看到并打开所有主机的 shell。
-func (s *Server) onlineAgentsFor(user string, role auth.Role) []*store.Agent {
+// 角色不是入参：canTerminal 逐次以 AccountStatus 复核（见其注释）。
+func (s *Server) onlineAgentsFor(user string) []*store.Agent {
 	out := s.onlineAgents()
 	if s.permsMgr == nil {
 		return out
 	}
 	filtered := out[:0]
 	for _, a := range out {
-		if s.canTerminal(user, role, a.AgentID) {
+		if s.canTerminal(user, a.AgentID) {
 			filtered = append(filtered, a)
 		}
 	}
@@ -617,7 +619,7 @@ func (s *Server) interactiveLoop(sess *Session) {
 	page := 0
 	const pageSize = 20
 	for {
-		agents := s.onlineAgentsFor(sess.user, sess.role)
+		agents := s.onlineAgentsFor(sess.user)
 		// 注意不能用 := ——会遮蔽外层 page，n/p 翻页改到影子变量上失效
 		var pageAgents []*store.Agent
 		var totalPages int
@@ -763,7 +765,7 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 	}
 	// 目标主机终端权限已被回收则拒绝恢复（与网页 attach 入口同口径）；
 	// 拒绝时不动注册会话（不停泵），网页端回放不受影响
-	if !s.canTerminal(sess.user, sess.role, sess.agentID) {
+	if !s.canTerminal(sess.user, sess.agentID) {
 		return false
 	}
 	// 接管前停掉注册会话的输出泵（网页 attach 启动的）：
@@ -858,7 +860,7 @@ func (s *Server) resumeToAgent(sess *Session, agentIDOrSessID, remark string) bo
 // connectAgent 建立到目标 agent 的终端会话
 func (s *Server) connectAgent(sess *Session, agent *store.Agent) error {
 	// 列表已过滤，这里再校验一次（纵深防御：防越权直连/授权回收后的残留入口）
-	if !s.canTerminal(sess.user, sess.role, agent.AgentID) {
+	if !s.canTerminal(sess.user, agent.AgentID) {
 		return fmt.Errorf("无权访问主机 %s", agent.Hostname)
 	}
 	conn, online := s.agentSrv.Get(agent.AgentID)
