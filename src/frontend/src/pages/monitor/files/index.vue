@@ -367,6 +367,13 @@ watch(showMdPreview, () => {
   setTimeout(() => cmView?.requestMeasure?.(), 80);
 });
 
+/* 关闭编辑器即销毁 CodeMirror：本页 keep-alive 常驻，不清理则上次文档
+ * （服务端截断上限 8MB）的编辑器状态滞留内存，直到下次打开才被替换；
+ * 对话框内容默认不销毁（destroyOnClose=false），el 还在但视图已无主人 */
+watch(showEditor, (v) => {
+  if (!v) destroyEditor();
+});
+
 const mdHtml = computed(() => {
   if (!showMdPreview.value) return '';
   const raw = marked.parse(editContent.value || '', { breaks: true, gfm: true }) as string;
@@ -990,6 +997,8 @@ async function onEditFile(row: FileEntry) {
 }
 
 async function initEditor() {
+  // 读取在飞时关闭对话框：迟到完成不得再把新视图建进隐藏的对话框
+  if (!showEditor.value) return;
   const el = editorEl.value;
   if (!el) return;
   destroyEditor();
