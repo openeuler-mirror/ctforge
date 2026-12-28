@@ -850,23 +850,32 @@ function makeResizable() {
 
   // 竖直分隔线（左右分屏 / 四分屏）
   if (cols === 2) {
-    addDivider(grid, 'vertical', (deltaPx) => {
+    addDivider(grid, 'vertical', (deltaPx, basePct) => {
+      // 两轨道模板与窗格 gridColumn 1/2 对齐：三轨道（pct% 4px 1fr）会让
+      // 第二列窗格落进 4px 轨道，首次拖动即塌陷
       const total = grid.clientWidth;
-      const pct = 50 + (deltaPx / total) * 50;
-      grid.style.gridTemplateColumns = `${pct}% 4px 1fr`;
+      const pct = clampSplitPct(basePct + (deltaPx / total) * 100);
+      grid.style.gridTemplateColumns = `${pct}% 1fr`;
+      return pct;
     });
   }
   // 水平分隔线（上下分屏 / 四分屏）
   if (rows === 2) {
-    addDivider(grid, 'horizontal', (deltaPx) => {
+    addDivider(grid, 'horizontal', (deltaPx, basePct) => {
       const total = grid.clientHeight;
-      const pct = 50 + (deltaPx / total) * 50;
-      grid.style.gridTemplateRows = `${pct}% 4px 1fr`;
+      const pct = clampSplitPct(basePct + (deltaPx / total) * 100);
+      grid.style.gridTemplateRows = `${pct}% 1fr`;
+      return pct;
     });
   }
 }
 
-function addDivider(grid: HTMLElement, dir: 'vertical' | 'horizontal', onDrag: (delta: number) => void) {
+/** 分屏比例钳制在 10%..90%：拖过头不会写出负宽度轨道 */
+function clampSplitPct(pct: number) {
+  return Math.min(90, Math.max(10, pct));
+}
+
+function addDivider(grid: HTMLElement, dir: 'vertical' | 'horizontal', onDrag: (delta: number, basePct: number) => number) {
   const d = document.createElement('div');
   d.className = `grid-divider grid-divider-${dir}`;
   d.style.cssText =
@@ -876,9 +885,16 @@ function addDivider(grid: HTMLElement, dir: 'vertical' | 'horizontal', onDrag: (
   d.addEventListener('mousedown', (e) => {
     e.preventDefault();
     const start = dir === 'vertical' ? e.clientX : e.clientY;
+    // 从当前内联模板解析基线比例（无内联＝50/50 起步取 50）：
+    // 二次拖拽以当前分屏为基线，而不是每次都跳回 50/50
+    const tmpl = dir === 'vertical' ? grid.style.gridTemplateColumns : grid.style.gridTemplateRows;
+    const m = tmpl.match(/^([\d.]+)% 1fr$/);
+    const basePct = m ? parseFloat(m[1]) : 50;
     const onMove = (ev: MouseEvent) => {
       const cur = dir === 'vertical' ? ev.clientX : ev.clientY;
-      onDrag(cur - start);
+      const pct = onDrag(cur - start, basePct);
+      // 分隔线跟随实际分屏线移动（此前恒停在 50%，拖动后与分界脱节）
+      d.style[dir === 'vertical' ? 'left' : 'top'] = `${pct}%`;
     };
     const onUp = () => {
       document.removeEventListener('mousemove', onMove);
