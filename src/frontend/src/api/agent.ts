@@ -662,6 +662,7 @@ export const getDeployInfo = () =>
       server_port: number;
       server_id: string;
       fingerprint: string;
+      download_url: string;
     }
   >('/deploy/script');
 

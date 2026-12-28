@@ -220,7 +220,9 @@ async function fetchAll() {
     const dep = await getDeployInfo().catch(() => null);
     if (dep) {
       deployCmd.value = dep.command;
-      downloadUrl.value = `https://${dep.server_host}/download/agent`;
+      // 服务端已下发真值 download_url（与部署命令同源的 http://host:port）；
+      // 此前手搓 https://host/... 在纯 http 部署上是死链（协议错且缺端口）
+      downloadUrl.value = dep.download_url || `http://${dep.server_host}:${dep.server_port || 8080}/download/agent`;
     }
     const srv = await fetch('/api/approvals', {
       headers: { Authorization: 'Bearer ' + (window.localStorage.getItem(AUTH_LS) || '') },
@@ -295,14 +297,47 @@ async function saveSSHKeys() {
   }
 }
 
+/** 复制到剪贴板：http 非安全上下文没有 navigator.clipboard（undefined，
+ * 直接 .writeText 会 TypeError），退化到隐藏 textarea + execCommand
+ * （与 approvals/versions/agents 页同法） */
+async function copyText(text: string): Promise<boolean> {
+  if (!text) return false;
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* 回退 */
+    }
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+    ta.setAttribute('readonly', '');
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 function copySSHCmd() {
-  navigator.clipboard.writeText(`ssh -p 2222 ${currentUser.value}@${serverHost.value}`);
-  MessagePlugin.success('已复制');
+  copyText(`ssh -p 2222 ${currentUser.value}@${serverHost.value}`).then((ok) => {
+    if (ok) MessagePlugin.success('已复制');
+    else MessagePlugin.error('复制失败，请手动选择复制');
+  });
 }
 
 function copyCmd() {
-  navigator.clipboard.writeText(deployCmd.value);
-  MessagePlugin.success('已复制');
+  copyText(deployCmd.value).then((ok) => {
+    if (ok) MessagePlugin.success('已复制');
+    else MessagePlugin.error('复制失败，请手动选择复制');
+  });
 }
 
 onMounted(fetchAll);
