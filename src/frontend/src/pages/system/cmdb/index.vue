@@ -75,9 +75,12 @@
           <span class="mono mid" :title="row.machineid">{{ shortMid(row.machineid) }}</span>
         </template>
         <template #online="{ row }">
-          <t-tag :theme="row.online ? 'success' : 'danger'" variant="light" size="small">
-            {{ row.online ? '在线' : '离线' }}
-          </t-tag>
+          <!-- 三态与主机列表页一致：待接入 ≠ 离线（局域网发现但尚未接入控制通道） -->
+          <t-tag v-if="row.online" theme="success" variant="light" size="small">在线</t-tag>
+          <t-tooltip v-else-if="row.discovered" content="局域网发现的主机，尚未接入控制通道">
+            <t-tag theme="warning" variant="light" size="small">待接入</t-tag>
+          </t-tooltip>
+          <t-tag v-else theme="danger" variant="light" size="small">离线</t-tag>
         </template>
         <template #owner="{ row }">
           <t-tag :theme="row.owner === 'admin' ? 'warning' : 'primary'" variant="light" size="small">
@@ -205,7 +208,8 @@ const ownerSelectOptions = computed(() =>
 const orgs = ref<OrgUnit[]>([]);
 const orgName = (id?: string) => (id ? orgs.value.find((o) => o.id === id)?.name || id : '');
 const orgSelectOptions = computed(() => orgs.value.map((o) => ({ label: o.name, value: o.id })));
-const ENV_PRESETS = ['生产', '预发', '测试', '开发'];const envOptions = computed(() => envStats.value.map((c) => ({ label: c.env, value: c.env })));
+const ENV_PRESETS = ['生产', '预发', '测试', '开发'];
+const envOptions = computed(() => envStats.value.map((c) => ({ label: c.env, value: c.env })));
 const envSelectOptions = ENV_PRESETS.map((e) => ({ label: e, value: e }));
 
 const columns = computed<PrimaryTableCol[]>(() => {
