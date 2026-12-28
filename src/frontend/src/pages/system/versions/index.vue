@@ -71,7 +71,7 @@
       <template #actions>
         <t-tag v-if="releases.versions.length" variant="light">{{ releases.versions.length }} 个版本</t-tag>
       </template>
-      <t-alert v-if="releases.versions.length === 0" theme="info">
+      <t-alert v-if="!loading && releases.versions.length === 0" theme="info">
         尚未发布过版本。当前升级目标为服务端内置版本 {{ info?.agent || '-' }}。
       </t-alert>
       <t-table v-else :data="releases.versions" :columns="relColumns" row-key="version" hover>
@@ -223,6 +223,10 @@ const canPublish = computed(
 const onPickFile = (arch: 'amd64' | 'arm64', ev: Event) => {
   const inp = ev.target as HTMLInputElement;
   pickedFiles[arch] = inp.files?.[0];
+  // 取走 File 后清空原生 value：发布成功会程序性重置 pickedFiles，
+  // 若 input 仍持有旧路径，重选同一文件不触发 change（value 未变），
+  // pickedFiles 永远留空、发布按钮卡死。清掉后每次选择必触发 change。
+  inp.value = '';
 };
 
 const onPublish = async () => {
