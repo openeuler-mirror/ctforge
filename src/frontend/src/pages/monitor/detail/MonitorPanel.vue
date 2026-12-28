@@ -67,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import * as echarts from 'echarts';
 import dayjs from 'dayjs';
 
@@ -86,6 +86,15 @@ import { useAutoRefresh } from '@/hooks';
  * 未启用降级内存环形（fast 族 1s 上报下 4 分钟窗口）。
  */
 const props = defineProps<{ agentId: string; meta?: Agent | null }>();
+
+/* 切主机时作废 tsdb 降级环形数据：legacy 只在为空时拉取（见 fetchAll
+ * 降级分支），不作废则旧主机的降级序列会持续渲染在新主机的图表上 */
+watch(
+  () => props.agentId,
+  () => {
+    legacy.value = null;
+  },
+);
 
 const RANGES = ['live', '1m', '3m', '5m', '10m', '1h', '6h', '12h', '24h', '7d', '30d'];
 const RANGE_LABELS: Record<string, string> = {
@@ -478,9 +487,12 @@ function legacySeries(key: string) {
 
 /* ================= 数据拉取 ================= */
 
-/* 慢窗口节流缓存：详见 fetchAll 内注释 */
+/* 慢窗口节流缓存：详见 fetchAll 内注释。key 前缀主机 ID —— 缓存随组件
+ * 实例走（切主机组件复用），不带主机维度会让新主机命中旧主机 4s 内的
+ * 慢窗口缓存，图表跨主机串数据 */
 const queryCache = new Map<string, { at: number; data: TSDbData | null }>();
 const SLOW_QUERY_MIN_AGE_MS = 4000;
+const cacheKeyOf = (q: string) => `${props.agentId}|${q}`;
 
 async function fetchAll() {
   if (!props.agentId) return;
@@ -495,7 +507,7 @@ async function fetchAll() {
      * 缓存，避免大区间窗口（如 30d）跟着 1Hz 空转；live 本身每拍必须
      * 新数据（窗口在服务端滑动），不读也不写缓存 */
     if (rq.preset && rq.preset !== 'live') {
-      const hit = queryCache.get(rq.q);
+      const hit = queryCache.get(cacheKeyOf(rq.q));
       if (hit && Date.now() - hit.at < SLOW_QUERY_MIN_AGE_MS) {
         return Promise.resolve({ q: rq.q, t: hit.data });
       }
@@ -505,7 +517,7 @@ async function fetchAll() {
       .catch(() => ({ q: rq.q, t: null as TSDbData | null }))
       .then((p) => {
         if (rq.preset && rq.preset !== 'live') {
-          queryCache.set(rq.q, { at: Date.now(), data: p.t });
+          queryCache.set(cacheKeyOf(rq.q), { at: Date.now(), data: p.t });
         }
         return p;
       });
