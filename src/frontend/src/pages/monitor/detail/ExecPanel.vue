@@ -138,9 +138,14 @@ async function onExec() {
     MessagePlugin.warning('未选定主机');
     return;
   }
+  /* 目标捕获：命令在飞期间主机可能已切换（长超时命令尤甚），迟到的
+   * 结果属于旧主机——落进新主机面板会把旧主机的输出与执行历史挂到
+   * 新主机头上；旧命令的收尾也不得解锁/触碰新面板的运行态 */
+  const aid = props.agentId;
   running.value = true;
   try {
-    const res = await execCommand(props.agentId, form.value.command, form.value.timeout_sec);
+    const res = await execCommand(aid, form.value.command, form.value.timeout_sec);
+    if (aid !== props.agentId) return;
     result.value = res;
     history.value.unshift({
       time: dayjs().format('HH:mm:ss'),
@@ -149,9 +154,10 @@ async function onExec() {
     });
     if (history.value.length > 20) history.value.pop();
   } catch (e: any) {
+    /* 失败提示是动作反馈而非面板状态：切走后旧命令失败仍提示用户 */
     MessagePlugin.error(e.message || '执行失败');
   } finally {
-    running.value = false;
+    if (aid === props.agentId) running.value = false;
   }
 }
 
@@ -163,8 +169,11 @@ function quickRun(c: { label: string; cmd: string }) {
 watch(
   () => props.agentId,
   () => {
+    /* 切换即清空：旧主机结果与执行历史不滞留；在飞命令的运行态一并
+     * 复位，新面板不被旧主机的执行中状态卡住按钮 */
     result.value = null;
     history.value = [];
+    running.value = false;
   },
 );
 defineExpose({ refresh: onExec });
