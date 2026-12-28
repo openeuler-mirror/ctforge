@@ -163,7 +163,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { getNetTraffic, getNetConn, getTSDb, type NetConn, type TSDbData } from '@/api/agent';
 import { useAutoRefresh } from '@/hooks';
@@ -298,25 +298,39 @@ function formatRate(bps?: number) {
 /** 实时吞吐：内存环直出（无 agent 往返，1s 节拍零压力） */
 async function fetchLive() {
   if (!props.agentId) return;
-  live.value = await getTSDb(props.agentId, 'live');
+  /* 目标捕获：响应落地前主机可能已切换，迟到的旧主机 live 序列
+   * 丢弃，否则新主机的走势线会被旧主机样本顶回 */
+  const aid = props.agentId;
+  const res = await getTSDb(aid, 'live');
+  if (aid !== props.agentId) return;
+  live.value = res;
 }
 
 /** TCP 分布 + TOP 远端：保持 1s 实时性（单次 agent 往返） */
 async function fetchConn() {
   if (!props.agentId) return;
-  conn.value = await getNetConn(props.agentId);
+  /* 目标捕获：迟到的旧主机连接分布/TOP 远端不落进新主机面板 */
+  const aid = props.agentId;
+  const res = await getNetConn(aid);
+  if (aid !== props.agentId) return;
+  conn.value = res;
 }
 
 /** 接口计数器表：慢变量降频 5s（省下每秒一次的 agent 往返） */
 async function fetchTraffic() {
   if (!props.agentId) return;
+  /* 目标捕获：迟到的旧主机接口表不落进新主机面板 */
+  const aid = props.agentId;
   const first = !traffic.value && !loading.value;
   if (first) loading.value = true;
   try {
-    traffic.value = await getNetTraffic(props.agentId);
+    const res = await getNetTraffic(aid);
+    if (aid !== props.agentId) return;
+    traffic.value = res;
   } finally {
-    /* 单轮失败不清数据（保留上一次）；首轮结束撤下遮罩 */
-    if (first) loading.value = false;
+    /* 单轮失败不清数据（保留上一次）；首轮结束撤下遮罩；
+     * 旧主机的收尾不得清掉新主机的加载态 */
+    if (first && aid === props.agentId) loading.value = false;
   }
 }
 
@@ -324,6 +338,22 @@ async function fetchTraffic() {
 useAutoRefresh(fetchLive, 1);
 useAutoRefresh(fetchConn, 1);
 useAutoRefresh(fetchTraffic, 5);
+
+watch(
+  () => props.agentId,
+  () => {
+    /* 切换即清空：旧主机走势线/连接分布/接口表不滞留（接口表 5s
+     * 节拍下滞留最久、且 first 标记被旧数据压住无遮罩提示）；在飞
+     * 轮询的遮罩态一并复位，三路即时拉新主机数据 */
+    live.value = null;
+    conn.value = null;
+    traffic.value = null;
+    loading.value = false;
+    fetchLive();
+    fetchConn();
+    fetchTraffic();
+  },
+);
 </script>
 
 <style scoped>
