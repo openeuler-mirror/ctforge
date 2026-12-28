@@ -1005,7 +1005,9 @@ function onToggleAll(v: any) {
 }
 
 function onTogglePerm(p: string, on: boolean) {
-  const list = grantForm.value.permissions.filter((x) => x !== 'system.all');
+  /* 勾选与取消都从干净基线重建：同时剔除 system.all 与目标项，再按需加回。
+   * 只剔 system.all 时取消勾选会被旧列表吞掉（受控复选框弹回，无法单独移除权限） */
+  const list = grantForm.value.permissions.filter((x) => x !== 'system.all' && x !== p);
   if (on) list.push(p);
   grantForm.value.permissions = list;
 }
