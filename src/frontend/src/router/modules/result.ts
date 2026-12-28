@@ -7,7 +7,7 @@ export default [
     path: '/result',
     name: 'result',
     component: LAYOUT,
-    redirect: '/result/success',
+    redirect: '/result/403',
     meta: {
       title: {
         zh_CN: '结果页',
@@ -17,39 +17,6 @@ export default [
       hidden: true,  // 不在左侧菜单显示，仅供跳转使用
     },
     children: [
-      {
-        path: 'success',
-        name: 'ResultSuccess',
-        component: () => import('@/pages/result/success/index.vue'),
-        meta: {
-          title: {
-            zh_CN: '成功页',
-            en_US: 'Success',
-          },
-        },
-      },
-      {
-        path: 'fail',
-        name: 'ResultFail',
-        component: () => import('@/pages/result/fail/index.vue'),
-        meta: {
-          title: {
-            zh_CN: '失败页',
-            en_US: 'Fail',
-          },
-        },
-      },
-      {
-        path: 'network-error',
-        name: 'ResultNetworkError',
-        component: () => import('@/pages/result/network-error/index.vue'),
-        meta: {
-          title: {
-            zh_CN: '网络异常',
-            en_US: 'Network Error',
-          },
-        },
-      },
       {
         path: '403',
         name: 'Result403',
@@ -67,18 +34,6 @@ export default [
         name: 'Result500',
         component: () => import('@/pages/result/500/index.vue'),
         meta: { title: { zh_CN: '服务器出错页', en_US: 'Server Error' } },
-      },
-      {
-        path: 'browser-incompatible',
-        name: 'ResultBrowserIncompatible',
-        component: () => import('@/pages/result/browser-incompatible/index.vue'),
-        meta: { title: { zh_CN: '浏览器不兼容页', en_US: 'BrowserIncompatible' } },
-      },
-      {
-        path: 'maintenance',
-        name: 'ResultMaintenance',
-        component: () => import('@/pages/result/maintenance/index.vue'),
-        meta: { title: { zh_CN: '系统维护页', en_US: 'Maintenance' } },
       },
     ],
   },
