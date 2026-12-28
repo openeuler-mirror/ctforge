@@ -258,6 +258,18 @@ func (m *Manager) SetCfg(cfg *Config) error {
 	return m.save()
 }
 
+// ChannelByID 按 ID 取渠道（密码掩码的哨兵回传路径用；不存在返回 nil）。
+func (m *Manager) ChannelByID(id string) *notify.Channel {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, c := range m.cfg.Channels {
+		if c.ID == id {
+			return c
+		}
+	}
+	return nil
+}
+
 func (m *Manager) UpsertChannel(c *notify.Channel) error {
 	if err := validateChannel(c); err != nil {
 		return err
