@@ -91,6 +91,31 @@ func TestBuildPosture(t *testing.T) {
 }
 
 // TestBuildPostureEmpty 空主机集不 panic，返回空结构。
+// TestBuildPostureCarriesDiscovered 待接入主机必须带着 discovered 标记进入
+// 态势表：buildPosture 不过滤 discovered（与 /api/agents 同可见性口径），
+// 前端状态列靠这个字段区分「待接入」与「离线」——此前 PostureHost 不带
+// 该字段，态势页两态渲染把局域网发现的主机误标为红色「离线」。
+func TestBuildPostureCarriesDiscovered(t *testing.T) {
+	agents := []*store.Agent{
+		{AgentID: "a1", Hostname: "host-managed", Online: true},
+		{AgentID: "a2", Hostname: "host-lan", Online: false, Discovered: true},
+	}
+	p := buildPosture(agents)
+	if len(p.Hosts) != 2 {
+		t.Fatalf("hosts 应为 2，实际 %d", len(p.Hosts))
+	}
+	byID := map[string]PostureHost{}
+	for _, h := range p.Hosts {
+		byID[h.AgentID] = h
+	}
+	if !byID["a2"].Discovered {
+		t.Fatalf("局域网发现主机应带 discovered=true，实际 %+v", byID["a2"])
+	}
+	if byID["a1"].Discovered {
+		t.Fatalf("已接入主机不应带 discovered=true，实际 %+v", byID["a1"])
+	}
+}
+
 func TestBuildPostureEmpty(t *testing.T) {
 	p := buildPosture([]*store.Agent{})
 	if len(p.Hosts) != 0 || len(p.Items) != 0 || p.Summary.HostsTotal != 0 || p.Summary.PassRate != 0 {
