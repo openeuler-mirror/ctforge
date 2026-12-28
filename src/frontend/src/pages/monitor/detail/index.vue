@@ -45,9 +45,11 @@
         <span class="view-title">{{ viewTitle }}</span>
         <!-- 机器上下文（备注名 + 状态）推到最右：不再挤在返回/标题旁边 -->
         <span class="view-agent">{{ agent?.remark || agent?.hostname || query.hostname || shortId(query.agent) }}</span>
-        <t-tag v-if="agent" :theme="agent.online ? 'success' : 'default'" variant="light" size="small">
-          {{ agent.online ? '在线' : '离线' }}
-        </t-tag>
+        <t-tag v-if="agent && agent.online" theme="success" variant="light" size="small">在线</t-tag>
+        <t-tooltip v-else-if="agent && agent.discovered" content="局域网发现的主机，尚未接入控制通道">
+          <t-tag theme="warning" variant="light" size="small">待接入</t-tag>
+        </t-tooltip>
+        <t-tag v-else-if="agent" theme="default" variant="light" size="small">离线</t-tag>
       </div>
 
       <div class="view-body">

@@ -14,9 +14,12 @@
       <div class="hero-main">
         <div class="hero-title">
           <span class="host-name">{{ hostName }}</span>
-          <t-tag v-if="agent" :theme="agent.online ? 'success' : 'default'" variant="light">
-            {{ agent.online ? '在线' : '离线' }}
-          </t-tag>
+          <!-- 三态与列表/CMDB/态势页一致：待接入 ≠ 离线（局域网发现但尚未接入控制通道） -->
+          <t-tag v-if="agent && agent.online" theme="success" variant="light">在线</t-tag>
+          <t-tooltip v-else-if="agent && agent.discovered" content="局域网发现的主机，尚未接入控制通道">
+            <t-tag theme="warning" variant="light">待接入</t-tag>
+          </t-tooltip>
+          <t-tag v-else-if="agent" theme="default" variant="light">离线</t-tag>
         </div>
         <div class="hero-sub">
           <span
