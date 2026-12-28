@@ -11,7 +11,7 @@
         <t-button theme="primary" :loading="loading" @click="fetchTopo">刷新</t-button>
       </template>
 
-      <div v-if="!nodes.length" class="empty-hint">
+      <div v-if="loaded && !nodes.length" class="empty-hint">
         暂无已批准的主机。先到【批准管理】中批准客户端。
       </div>
       <div ref="chartEl" class="topo-chart"></div>
@@ -32,6 +32,9 @@ const chartEl = ref<HTMLElement>();
 const chart = shallowRef<echarts.ECharts | null>(null);
 const loading = ref(false);
 const nodes = ref<any[]>([]);
+/* 数据到达旗标：空提示（“暂无已批准的主机”）只能在拉取成功后出现，
+ * 首载在飞/失败时 nodes 恒为空数组，不得对资产规模做假事实声明 */
+const loaded = ref(false);
 const serverInfo = ref<any>({});
 /* 每台主机的延迟趋势缓存（最近 30 个采样点） */
 const latTrend = new Map<string, number[]>();
@@ -72,6 +75,7 @@ async function fetchTopo() {
     const d = await getTopology();
     serverInfo.value = d.server || {};
     nodes.value = d.nodes || [];
+    loaded.value = true;
     (d.nodes || []).forEach((n: any) => recordLatency(n.id, n.latency || 0));
     render(d);
   } catch {
