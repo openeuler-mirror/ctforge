@@ -120,15 +120,22 @@ function formatTime(ts: number) {
  */
 async function fetchLogs(silent = false) {
   if (!props.agentId) return;
+  /* 目标捕获：响应落地前主机可能已切换（含 15s 轮询在飞拍），迟到的
+   * 旧主机响应整份丢弃，否则会把新主机的日志打回旧主机数据 */
+  const aid = props.agentId;
   const first = !fetched;
   if (first || !silent) loading.value = true;
   try {
-    const res = await analyzeLogs(props.agentId, filterKeyword.value, filterLevel.value, 200);
+    const res = await analyzeLogs(aid, filterKeyword.value, filterLevel.value, 200);
+    if (aid !== props.agentId) return;
     logs.value = res.entries;
     stats.value = res.stats;
+  } catch {
+    /* 拉取失败保留现有展示：轮询通道静默重试，手动通道由下一次刷新重试 */
   } finally {
     fetched = true; // 首次尝试即计（含失败）：持续失败时不每拍闪遮罩，静默重试
-    if (first || !silent) loading.value = false;
+    /* 旧主机的收尾不得清掉新主机的加载态 */
+    if (aid === props.agentId && (first || !silent)) loading.value = false;
   }
 }
 
@@ -143,7 +150,12 @@ function resetFilter() {
 
 watch(
   () => props.agentId,
-  () => fetchLogs(),
+  () => {
+    /* 切换即清空：旧主机日志与统计不滞留在表格里 */
+    logs.value = [];
+    stats.value = {};
+    fetchLogs();
+  },
 );
 </script>
 
