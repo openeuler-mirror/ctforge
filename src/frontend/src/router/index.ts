@@ -22,6 +22,12 @@ const defaultRouterList: Array<RouteRecordRaw> = [
     path: '/',
     redirect: '/monitor/dashboard',
   },
+  // 兜底：未匹配任何路由时跳 404 页，否则布局壳内只剩空白
+  {
+    path: '/:pathMatch(.*)',
+    name: 'not-found',
+    redirect: '/result/404',
+  },
 ];
 // 存放固定路由
 export const homepageRouterList: Array<RouteRecordRaw> = mapModuleRouterList(homepageModules);
