@@ -58,7 +58,7 @@
           <t-alert theme="info" style="margin-bottom: 12px">
             用户组用于批量授权：在「授权」页给用户组配置权限点与机器范围，组成员即共享该授权（与成员个人授权取并集）。
           </t-alert>
-          <t-table :data="userGroups" :columns="ugColumns" row-key="id" hover size="small">
+          <t-table :data="userGroups" :columns="ugColumns" :loading="loadingUG" row-key="id" hover size="small">
             <template #members="{ row }">
               <t-tag
                 v-for="m in row.members.slice(0, 5)"
@@ -97,7 +97,7 @@
             部门 = 主机归属 +
             成员可见性：主机资产（CMDB）「归属部门」后，本部门及下级部门成员登录即可见该主机（默认只读）；「责任人」名下主机仅责任人与管理员可见。操作权限在「授权」页配置。
           </t-alert>
-          <t-table :data="orgs" :columns="orgColumns" row-key="id" hover size="small">
+          <t-table :data="orgs" :columns="orgColumns" :loading="loadingOrgs" row-key="id" hover size="small">
             <template #name="{ row }">
               <span>{{ orgLabel(row) }}</span>
             </template>
@@ -139,7 +139,7 @@
           <template #actions>
             <t-button theme="primary" size="small" @click="openGroup()">新建分组</t-button>
           </template>
-          <t-table :data="groups" :columns="groupColumns" row-key="id" hover size="small">
+          <t-table :data="groups" :columns="groupColumns" :loading="loadingGroups" row-key="id" hover size="small">
             <template #agents="{ row }">
               <t-tag
                 v-for="a in row.agents.slice(0, 3)"
@@ -178,7 +178,7 @@
             用户最终权限为个人授权与所属组授权的并集。未配置授权的账户按角色兜底（admin 全权 / operator 运维 / viewer
             只读）。
           </t-alert>
-          <t-table :data="allGrantRows" :columns="grantColumns" row-key="key" hover size="small">
+          <t-table :data="allGrantRows" :columns="grantColumns" :loading="loadingGrants" row-key="key" hover size="small">
             <template #subject="{ row }">
               <t-space :size="6">
                 <t-tag :theme="row.type === 'group' ? 'primary' : 'default'" variant="light" size="small">
@@ -625,6 +625,9 @@ function onDelete(row: Account) {
 
 // ---------- 用户组 ----------
 const userGroups = ref<UserGroup[]>([]);
+/* 次级页签的加载态：fetch 只在成功时替换数据、失败保留旧快照且无重试
+ * 通道，无加载指示时失败的首载会呈现一张无声的空表（假象） */
+const loadingUG = ref(false);
 const showUG = ref(false);
 const editingUG = ref<UserGroup | null>(null);
 const ugForm = ref({ name: '', description: '', members: [] as string[] });
@@ -644,10 +647,13 @@ const ugColumns: PrimaryTableCol[] = [
 ];
 
 async function fetchUserGroups() {
+  loadingUG.value = true;
   try {
     userGroups.value = await listUserGroups();
   } catch (e: any) {
     MessagePlugin.error(e.message || '加载用户组失败');
+  } finally {
+    loadingUG.value = false;
   }
 }
 
@@ -699,6 +705,7 @@ function onDelUserGroup(row: UserGroup) {
 
 // ---------- 组织架构 ----------
 const orgs = ref<OrgUnit[]>([]);
+const loadingOrgs = ref(false);
 const showOrg = ref(false);
 const editingOrg = ref<OrgUnit | null>(null);
 const orgForm = ref({ name: '', parent_id: '', description: '', members: [] as string[] });
@@ -712,10 +719,13 @@ const orgColumns: PrimaryTableCol[] = [
 ];
 
 async function fetchOrgs() {
+  loadingOrgs.value = true;
   try {
     orgs.value = await listOrgs();
   } catch (e: any) {
     MessagePlugin.error(e.message || '加载组织架构失败');
+  } finally {
+    loadingOrgs.value = false;
   }
 }
 
@@ -817,6 +827,7 @@ function onDelOrg(row: OrgUnit) {
 // ---------- 主机分组 ----------
 const groups = ref<AgentGroup[]>([]);
 const agentList = ref<Agent[]>([]);
+const loadingGroups = ref(false);
 const showGroup = ref(false);
 const editingGroup = ref<AgentGroup | null>(null);
 const groupForm = ref({ name: '', description: '', agents: [] as string[] });
@@ -833,12 +844,15 @@ const groupColumns: PrimaryTableCol[] = [
 ];
 
 async function fetchGroups() {
+  loadingGroups.value = true;
   try {
     const [gs, ags] = await Promise.all([listGroups(), listAgents()]);
     groups.value = gs;
     agentList.value = ags;
   } catch (e: any) {
     MessagePlugin.error(e.message || '加载分组失败');
+  } finally {
+    loadingGroups.value = false;
   }
 }
 
@@ -891,6 +905,7 @@ function onDelGroup(row: AgentGroup) {
 // ---------- 授权 ----------
 const grants = ref<Grant[]>([]);
 const groupGrants = ref<Grant[]>([]);
+const loadingGrants = ref(false);
 const showGrant = ref(false);
 const editingGrant = ref<{ type: 'user' | 'group'; key: string } | null>(null);
 const grantType = ref<'user' | 'group'>('user');
@@ -964,12 +979,15 @@ const accountGrantOptions = computed(() =>
 const ugGrantOptions = computed(() => userGroups.value.map((g) => ({ label: g.name, value: g.id })));
 
 async function fetchGrants() {
+  loadingGrants.value = true;
   try {
     const [us, gs] = await Promise.all([listGrants(), listGroupGrants()]);
     grants.value = us;
     groupGrants.value = gs;
   } catch (e: any) {
     MessagePlugin.error(e.message || '加载授权失败');
+  } finally {
+    loadingGrants.value = false;
   }
 }
 
