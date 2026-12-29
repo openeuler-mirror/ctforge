@@ -124,6 +124,9 @@ async function fetchAll(silent = false) {
   if (first || !silent) loading.value = true;
   try {
     forwards.value = await listPortForwards();
+  } catch {
+    /* 拉取失败保留现有列表：轮询通道由共享 hook 兜底，手动刷新与
+     * 操作后回刷不再产生未处理拒绝，由下一次刷新重试 */
   } finally {
     fetched = true; // 首次尝试即计（含失败）：持续失败时不每拍闪遮罩，静默重试
     if (first || !silent) loading.value = false;
