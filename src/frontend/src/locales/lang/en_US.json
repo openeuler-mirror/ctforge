@@ -2,129 +2,18 @@
   "common": {
     "appName": "CTForge"
   },
-  "components": {
-    "copySuccess": "Copied successfully",
-    "copyFail": "Copy failed"
-  },
   "layout": {
     "header": {
-      "code": "Code Repository",
-      "help": "Document",
-      "user": "Profile",
-      "signOut": "Sign Out",
-      "setting": "Setting"
-    },
-    "notice": {
-      "title": "Notification Center",
-      "clear": "Clear",
-      "setRead": "Set Read",
-      "empty": "Empty",
-      "emptyNotice": "No Notice",
-      "viewAll": "View All"
+      "signOut": "Sign Out"
     },
     "tagTabs": {
       "closeOther": "close other",
       "closeLeft": "close left",
       "closeRight": "close right",
       "refresh": "refresh"
-    },
-    "searchPlaceholder": "Enter search content",
-    "search": {
-      "placeholder": "Enter search content"
-    },
-    "setting": {
-      "title": "Setting",
-      "theme": {
-        "mode": "Theme Mode",
-        "color": "Theme Color",
-        "options": {
-          "light": "Light",
-          "dark": "Dark ",
-          "auto": "Follow System"
-        }
-      },
-      "navigationLayout": "Navigation Layout",
-      "sideMode": "Side Menu Mode",
-      "splitMenu": "Split Menu (Only Mix mode)",
-      "fixedSidebar": "Fixed Sidebar",
-      "element": {
-        "title": "Element Switch",
-        "showHeader": "Show Header",
-        "showBreadcrumb": "Show Breadcrumb",
-        "showFooter": "Show Footer",
-        "useTagTabs": "Use Tag Tabs",
-        "menuAutoCollapsed": "Menu Auto Collapsed"
-      },
-      "tips": "Please copy and manually modify the configuration file: /src/config/style.ts",
-      "copy": {
-        "title": "Copy",
-        "success": "copied",
-        "fail": "fail to copy"
-      }
     }
   },
   "pages": {
-    "notification": {
-      "contract": "Contract Updates",
-      "invoice": "Invoice Updates",
-      "meeting": "Meeting Notification",
-      "msg1": "Tencent Building First Floor Renovation Project has passed audit!",
-      "msg2": "Third Quarter Raw Material Procurement Project invoicing successful!",
-      "msg3": "Meeting 【State Grid Offline Signing】at 2021-01-01 10:00 is about to start, please arrive at Conference Room 1 10 minutes early for check-in!",
-      "msg4": "First Quarter Raw Material Procurement Project invoicing successful!"
-    },
-    "login": {
-      "loginTitle": "Login in",
-      "noAccount": "No Account?",
-      "createAccount": "Create Account",
-      "remember": "Remember Account",
-      "forget": "Forget Account",
-      "signIn": "Sign in",
-      "existAccount": "Exist Account?",
-      "register": {
-        "phonePlaceholder": "Please enter your phone number",
-        "emailPlaceholder": "Please enter your email",
-        "passwordPlaceholder": "Please enter your password",
-        "verifyCodePlaceholder": "Please enter verification code",
-        "sendVerifyCode": "Send verification code",
-        "resendCountdown": "Resend in {count} seconds",
-        "agreeTerms": "I have read and agree to",
-        "serviceTerms": "CTForge Service Terms",
-        "privacyStatement": "CTForge Privacy Statement",
-        "registerBtn": "Register",
-        "useEmailRegister": "Register with email",
-        "usePhoneRegister": "Register with phone",
-        "validation": {
-          "phone": "Phone number is required",
-          "email": "Email is required",
-          "emailFormat": "Please enter a valid email",
-          "password": "Password is required",
-          "verifyCode": "Verification code is required",
-          "agreeTerms": "You must agree to the service terms and privacy statement"
-        },
-        "messages": {
-          "registerSuccess": "Registration successful"
-        }
-      },
-      "refresh": "refresh",
-      "wechatLogin": "Login with WeChat",
-      "accountLogin": "Login with Account",
-      "phoneLogin": "Login with Mobile Phone",
-      "countdown": "Resend after {count} seconds",
-      "input": {
-        "account": "please enter account",
-        "password": "please enter password",
-        "phone": "please enter phone",
-        "verification": "please enter verification code"
-      },
-      "required": {
-        "account": "account is required",
-        "phone": "phone is required",
-        "password": "password is required",
-        "verification": "verification code is require"
-      },
-      "sendVerification": "send"
-    },
     "result": {
       "403": {
         "tips": "sorry, you don not have permission to access this page. Please contact the creator through WeCom",
@@ -137,35 +26,6 @@
       "500": {
         "subtitle": "Sorry, the server is error",
         "back": "Back to homepage"
-      },
-      "fail": {
-        "title": "Create fail",
-        "subtitle": "Sorry, your project creation has failed",
-        "back": "Back to homepage",
-        "modify": "Back to modify"
-      },
-      "success": {
-        "title": "Project is created",
-        "subtitle": "Contact the person in charge of distributing the application",
-        "back": "Back to homepage",
-        "progress": "Check Progress"
-      },
-      "maintenance": {
-        "title": "System maintenance",
-        "subtitle": "Please try again later",
-        "back": "Back to homepage"
-      },
-      "browserIncompatible": {
-        "title": "browser is incompatible",
-        "subtitle": "the browser version you are using is too outdated to open the current webpage.",
-        "back": "Back to homepage",
-        "recommend": "CTForge recommend the following browser"
-      },
-      "networkError": {
-        "title": "Network Error",
-        "subtitle": "Network error, please try again later",
-        "back": "Back to homepage",
-        "reload": "Reload"
       }
     }
   }
