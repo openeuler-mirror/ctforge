@@ -60,7 +60,7 @@
               theme="primary"
               hover="color"
               :disabled="hardening || !currentAgent"
-              @click="hardenOne(row)"
+              @click="hardenOne(row, currentAgent)"
               >加固</t-link
             >
             <span v-else>-</span>
@@ -96,9 +96,11 @@ const checking = ref(false);
 const hardening = ref(false);
 const canOperate = hasPerm('agent.cmd.exec');
 
-// 换主机即清空上一台的检查结果
+// 换主机即清空上一台的检查结果与在飞状态（在飞批次的收尾不再触碰新主机面板）
 function onHostChange(): void {
   items.value = PLAYBOOK.map((p) => ({ ...p, state: 'none', detail: '' }));
+  checking.value = false;
+  hardening.value = false;
 }
 
 /* 嵌入主机详情页时，父组件切主机会更新 props.agentId（keep-alive 下
@@ -128,10 +130,11 @@ function brief(stdout: string, stderr: string): string {
   return s.slice(0, 80);
 }
 
-/** 检查单项：只读命令 stdout 比对期望值（退出码非 0 也可能只是值不符） */
-async function checkOne(item: HardItem): Promise<void> {
+/** 检查单项：只读命令 stdout 比对期望值（退出码非 0 也可能只是值不符）。
+ * aid 为发起时锚定的主机，不读 live 状态（防批量在飞期间切主机拆散到两台） */
+async function checkOne(item: HardItem, aid: string): Promise<void> {
   try {
-    const r = await execCommand(currentAgent.value, item.check, 20);
+    const r = await execCommand(aid, item.check, 20);
     const out = (r.stdout || '').trim();
     if (r.exit_code === 0 && out === item.expect) {
       item.state = 'pass';
@@ -148,25 +151,29 @@ async function checkOne(item: HardItem): Promise<void> {
 
 async function checkAll(): Promise<void> {
   if (!currentAgent.value) return;
+  /* 锚定本次检查的主机：在飞期间主机可能已切换，全部命令仍指向发起时
+   * 的目标；迟到的状态写入已作废的行对象（切主机已换新表），不落新主机 */
+  const aid = currentAgent.value;
   checking.value = true;
   try {
-    await Promise.all(items.value.map((i) => checkOne(i)));
+    await Promise.all(items.value.map((i) => checkOne(i, aid)));
     const pass = items.value.filter((i) => i.state === 'pass').length;
     MessagePlugin.info(`检查完成：${pass}/${items.value.length} 项已符合基线`);
   } finally {
-    checking.value = false;
+    if (aid === currentAgent.value) checking.value = false;
   }
 }
 
-/** 加固单项：执行写入命令，成功后立即复检确认 */
-async function hardenOne(item: HardItem): Promise<boolean> {
+/** 加固单项：执行写入命令，成功后立即复检确认。aid 为发起时锚定的
+ * 主机——写入命令与复检必须落在同一台主机上，中途切主机不得改写目标 */
+async function hardenOne(item: HardItem, aid: string): Promise<boolean> {
   try {
-    const r = await execCommand(currentAgent.value, item.harden, 60);
+    const r = await execCommand(aid, item.harden, 60);
     if (r.exit_code !== 0) {
       item.detail = `加固失败: ${brief(r.stdout, r.stderr) || `exit ${r.exit_code}`}`;
       return false;
     }
-    await checkOne(item);
+    await checkOne(item, aid);
     return item.state === 'pass';
   } catch (e: any) {
     item.state = 'error';
@@ -183,19 +190,22 @@ async function hardenAll(): Promise<void> {
     MessagePlugin.success('全部项已符合基线，无需加固');
     return;
   }
+  /* 锚定本次加固的主机：逐项加固是长链路（每项最长 60s），中途切主机
+   * 后续写入命令绝不能跟着切到新主机——全部命令仍指向发起时的目标 */
+  const aid = currentAgent.value;
   hardening.value = true;
   try {
     let ok = 0;
     let bad = 0;
     for (const item of targets) {
       // eslint-disable-next-line no-await-in-loop
-      if (await hardenOne(item)) ok += 1;
+      if (await hardenOne(item, aid)) ok += 1;
       else bad += 1;
     }
     if (bad === 0) MessagePlugin.success(`加固完成：${ok} 项全部达标`);
     else MessagePlugin.warning(`加固完成：成功 ${ok} 项，失败 ${bad} 项（悬停查看原因）`);
   } finally {
-    hardening.value = false;
+    if (aid === currentAgent.value) hardening.value = false;
   }
 }
 </script>
