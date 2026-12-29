@@ -14,7 +14,7 @@
         </t-space>
       </template>
 
-      <t-alert v-if="!alerts.length" theme="success" style="margin-bottom: 16px">
+      <t-alert v-if="loaded && !alerts.length" theme="success" style="margin-bottom: 16px">
         当前无告警，一切正常。
       </t-alert>
 
@@ -51,6 +51,9 @@ import { useAutoRefresh } from '@/hooks';
 const alerts = ref<AlertItem[]>([]);
 const loading = ref(false);
 const includeResolved = ref(false);
+/* 数据到达旗标：空声明（“当前无告警”）只能在拉取成功后出现，
+ * 首载在飞/失败时 alerts 恒为空数组，不得假报一切正常 */
+const loaded = ref(false);
 
 const unresolvedCount = computed(() => alerts.value.filter((a) => !a.resolved).length);
 
@@ -100,6 +103,7 @@ async function doFetch(myToken = ++fetchToken) {
     const list = await listAlerts(includeResolved.value);
     if (myToken !== fetchToken) return;
     alerts.value = list;
+    loaded.value = true;
   } catch {
     // 拉取失败保留旧快照：下次轮询自动重试；不吞成 unhandled rejection
   } finally {
