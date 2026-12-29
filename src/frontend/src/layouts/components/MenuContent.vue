@@ -73,7 +73,6 @@ function getMenuList(list: MenuRoute[], basePath?: string): MenuRoute[] {
         icon: item.meta?.icon,
         children: getMenuList(item.children, path),
         meta: item.meta,
-        redirect: item.redirect,
       } as MenuRoute;
     })
     .filter((item) => item.meta && item.meta.hidden !== true);

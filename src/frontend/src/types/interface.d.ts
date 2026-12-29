@@ -11,7 +11,6 @@ export interface MenuRoute {
   title?: LocalizedTitle;
   name?: string;
   icon?: string | Component | FunctionalComponent | DefineComponent;
-  redirect?: string;
   children: MenuRoute[];
   meta: RouteMeta;
 }
