@@ -445,7 +445,15 @@ static void *elf_reader_thread(void *arg)
 		if (ret == 0)
 			continue;
 
-		if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+		/* POLLNVAL: teardown closes the pipes before it
+		 * joins this thread, and a freed fd number answers
+		 * every poll with POLLNVAL alone. A mask without it
+		 * runs neither branch, so the loop would spin at
+		 * full CPU with the teardown join stuck forever;
+		 * with it the read fails and the loop exits.
+		 */
+		if (fds[0].revents &
+		    (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
 			ssize_t n = read(r.ctx->stdout_fd, chunk, sizeof(chunk));
 
 			if (n <= 0)
@@ -457,7 +465,8 @@ static void *elf_reader_thread(void *arg)
 				continue;
 		}
 		if (stderr_open &&
-		    (fds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
+		    (fds[1].revents &
+		     (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
 			ssize_t n = read(r.ctx->stderr_fd, chunk, sizeof(chunk));
 
 			if (n > 0) {
@@ -527,9 +536,12 @@ static void *elf_reader_thread(void *arg)
  * Ordering: the SIGKILL is issued while holding the rpc lock with
  * exited still clear, so it can only ever hit a live child or our
  * own zombie - the reader publishes exited before it reaps, and a
- * recycled pid is only possible after that reaping. The pipe
- * closes then make the reader poll hit EOF; its waitid is bounded
- * by the kill above, which also bounds the join.
+ * recycled pid is only possible after that reaping. The child's
+ * death wakes the reader through POLLHUP; if a poll pass races
+ * the close and sees POLLNVAL on a freed fd number, the
+ * masks include it, so the read fails and the loop ends - either
+ * way the join returns. Its waitid is bounded by the kill above,
+ * which also bounds the join.
  */
 static void elf_teardown(struct module_info *mi, struct payload_elf_proc *ctx)
 {
