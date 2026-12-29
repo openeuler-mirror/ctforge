@@ -15,7 +15,7 @@
       </template>
 
       <t-loading :loading="loading && !posture">
-        <t-alert v-if="auditedHosts.length === 0" theme="warning">
+        <t-alert v-if="posture && auditedHosts.length === 0" theme="warning">
           尚无巡检数据：点「全量复检」对所有在线主机跑一次安全审计，完成后此处呈现检查项 × 主机矩阵。
         </t-alert>
 

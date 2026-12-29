@@ -49,7 +49,7 @@
             </t-space>
           </template>
 
-          <t-alert v-if="!events.length" theme="success">
+          <t-alert v-if="loaded && !events.length" theme="success">
             近期无安全事件（SSH 爆破 / 流量异常 / 客户端异常）。
           </t-alert>
           <t-table v-else :data="events" :columns="eventColumns" row-key="id" size="small" hover>
