@@ -22,16 +22,6 @@ export interface UserInfo {
   name: string;
 }
 
-export interface NotificationItem {
-  id: string;
-  content: string;
-  type: string;
-  status: boolean;
-  collected: boolean;
-  date: string;
-  quality: string;
-}
-
 export interface TRouterInfo {
   path: string;
   query?: LocationQueryRaw;
