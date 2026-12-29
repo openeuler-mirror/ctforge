@@ -34,12 +34,6 @@ struct ttl_entry {
 
 static struct ttl_entry ttl_entries[TTL_MAX_ENTRIES];
 static int ttl_entry_count;
-/* slots reserved by ttl_apply calls that passed the capacity check
- * but have not inserted their entry yet. Maintains the invariant
- * ttl_entry_count + ttl_reserved <= TTL_MAX_ENTRIES, so a reserved
- * apply can never lose its slot to concurrent inserts.
- */
-static int ttl_reserved;
 static int ttl_next_id = 1;
 static pthread_mutex_t ttl_lock = PTHREAD_MUTEX_INITIALIZER;
 /* Cross-thread stop flag: C11 atomic, so the reader thread's
@@ -87,7 +81,12 @@ static void ttl_first_word(char *dst, size_t dst_sz, const char *cmd)
 	dst[len] = '\0';
 }
 
-/* run one revert command; returns 0 on success, -1 on failure */
+/* run one revert command; returns 0 on success, -1 on failure.
+ * The caller holds ttl_lock: the revert dispatch below must not
+ * interleave with a ttl_apply refresh or a ttl_cancel, which could
+ * otherwise land between the revert effect on the module and the
+ * bookkeeping the caller does with the result.
+ */
 static int ttl_expire_one(struct ttl_entry *e)
 {
 	json_object *res = NULL;
@@ -116,112 +115,69 @@ static int ttl_expire_one(struct ttl_entry *e)
 	return 0;
 }
 
-/* remove a table entry by id. The caller holds ttl_lock. Ids are
- * unique and never reused, so an id match is always the same rule
- * generation (a refresh in place assigns a fresh id).
- */
-static void ttl_remove_by_id(int id)
-{
-	int i;
-
-	for (i = 0; i < ttl_entry_count; i++) {
-		if (ttl_entries[i].id == id) {
-			memmove(&ttl_entries[i], &ttl_entries[i + 1],
-				(ttl_entry_count - i - 1) *
-					sizeof(ttl_entries[0]));
-			ttl_entry_count--;
-			return;
-		}
-	}
-}
-
-/* re-arm a failed revert: count the attempt and extend the deadline.
- * The caller holds ttl_lock. Returns 0 if the entry is still the
- * same generation, -1 when it was refreshed or cancelled meanwhile.
- */
-static int ttl_rearm_by_id(int id)
-{
-	int i;
-
-	for (i = 0; i < ttl_entry_count; i++) {
-		if (ttl_entries[i].id == id) {
-			ttl_entries[i].retries++;
-			ttl_entries[i].deadline = time(NULL) + TTL_RETRY_SEC;
-			return 0;
-		}
-	}
-	return -1;
-}
-
-struct ttl_work {
-	struct ttl_entry entry;
-	int give_up;
-};
-
 static void *ttl_thread(void *arg)
 {
-	/* expiry worklist: entries whose deadline has passed. The
-	 * entry stays in the table while its revert runs and is only
-	 * removed after the revert succeeds, so a failed revert is
-	 * re-armed and retried instead of silently dropping the rule.
-	 */
-	struct ttl_work work[TTL_MAX_ENTRIES];
-
 	(void)arg;
 
 	pr_info("ttl: thread started");
 
 	while (ttl_running) {
 		time_t now;
-		int n = 0;
 		int i;
+		int expired = 0;
 
+		/* One expired entry per lock hold. The revert dispatch
+		 * runs INSIDE ttl_lock, and ttl_apply holds the same
+		 * lock across its apply dispatch, so a refresh or a
+		 * cancel racing the deadline can never interleave
+		 * between the revert effect on the module and the
+		 * bookkeeping below -- without that, an in-flight
+		 * revert could turn off a rule the operator had just
+		 * refreshed and been promised was active.
+		 */
 		pthread_mutex_lock(&ttl_lock);
 		now = time(NULL);
-		for (i = 0; i < ttl_entry_count; ) {
-			if (ttl_entries[i].deadline <= now) {
-				work[n].entry = ttl_entries[i];
-				work[n].give_up =
-					ttl_entries[i].retries >=
-					TTL_MAX_RETRIES;
-				if (work[n].give_up) {
-					memmove(&ttl_entries[i],
-						&ttl_entries[i + 1],
-						(ttl_entry_count - i - 1) *
-							sizeof(ttl_entries[0]));
-					ttl_entry_count--;
-				} else {
-					i++;
-				}
-				n++;
+		for (i = 0; i < ttl_entry_count; i++) {
+			int drop = 0;
+
+			if (ttl_entries[i].deadline > now)
+				continue;
+			expired = 1;
+			if (ttl_entries[i].retries >= TTL_MAX_RETRIES) {
+				pr_err("ttl: id=%d revert failed %d times, giving up",
+				       ttl_entries[i].id,
+				       ttl_entries[i].retries);
+				pr_err("ttl: rule may still be active: '%s'",
+				       ttl_entries[i].revert_cmd);
+				drop = 1;
+			} else if (ttl_expire_one(&ttl_entries[i]) == 0) {
+				/* the revert ran: drop the entry */
+				drop = 1;
 			} else {
-				i++;
+				/* failed revert: re-arm with a short
+				 * delay and count the attempt, so the
+				 * rule is never silently forgotten
+				 */
+				ttl_entries[i].retries++;
+				ttl_entries[i].deadline =
+					time(NULL) + TTL_RETRY_SEC;
 			}
+			if (drop) {
+				memmove(&ttl_entries[i],
+					&ttl_entries[i + 1],
+					(ttl_entry_count - i - 1) *
+						sizeof(ttl_entries[0]));
+				ttl_entry_count--;
+			}
+			/* rescan from the top: the removal above shifts
+			 * the remaining entries down
+			 */
+			break;
 		}
 		pthread_mutex_unlock(&ttl_lock);
 
-		for (i = 0; i < n; i++) {
-			if (work[i].give_up) {
-				pr_err("ttl: id=%d revert failed %d times, giving up",
-				       work[i].entry.id,
-				       work[i].entry.retries);
-				pr_err("ttl: rule may still be active: '%s'",
-				       work[i].entry.revert_cmd);
-				continue;
-			}
-
-			if (ttl_expire_one(&work[i].entry) == 0) {
-				pthread_mutex_lock(&ttl_lock);
-				ttl_remove_by_id(work[i].entry.id);
-				pthread_mutex_unlock(&ttl_lock);
-			} else {
-				pthread_mutex_lock(&ttl_lock);
-				ttl_rearm_by_id(work[i].entry.id);
-				pthread_mutex_unlock(&ttl_lock);
-			}
-		}
-
-		usleep(TTL_POLL_US);
+		if (!expired)
+			usleep(TTL_POLL_US);
 	}
 
 	pr_info("ttl: thread stopped");
@@ -253,7 +209,6 @@ void ttl_stop(void)
 	ttl_running = 0;
 	pthread_join(ttl_thread_id, NULL);
 	ttl_entry_count = 0;
-	ttl_reserved = 0;
 
 	pr_info("ttl: stopped");
 }
@@ -263,9 +218,12 @@ int ttl_apply(const char *apply_cmd, const char *revert_cmd, int seconds,
 {
 	json_object *res = NULL;
 	json_object *res_obj = NULL;
+	json_object *module_err = NULL;
 	const char *msg = "";
+	const char *err = NULL;
 	time_t deadline;
-	int id;
+	int id = 0;
+	int inserted = 0;
 	int i;
 
 	*result = NULL;
@@ -277,70 +235,64 @@ int ttl_apply(const char *apply_cmd, const char *revert_cmd, int seconds,
 		return -1;
 	}
 
-	/* fail closed: reserve a slot before applying. The dispatch
-	 * below runs without ttl_lock, so concurrent applies could
-	 * otherwise fill the table between this check and the insert;
-	 * an apply that already ran but could not be inserted would
-	 * never be reverted -- the very failure this safety net
-	 * exists to prevent. The reservation is released on every
-	 * path below.
+	/* The apply dispatch and the insert below share one ttl_lock
+	 * hold, and the expiry worker holds the same lock across its
+	 * revert dispatches. Without that, a refresh racing the
+	 * deadline could return a success reply with a fresh id while
+	 * an in-flight revert still turned the rule off. The capacity
+	 * check is atomic with the insert for the same reason, which
+	 * is why the old reservation counter is gone.
 	 */
 	pthread_mutex_lock(&ttl_lock);
-	if (ttl_entry_count + ttl_reserved >= TTL_MAX_ENTRIES) {
-		pthread_mutex_unlock(&ttl_lock);
-		*result = ttl_err("too many ttl rules");
-		return -1;
-	}
-	ttl_reserved++;
-	pthread_mutex_unlock(&ttl_lock);
 
-	/* apply the rule through the normal dispatch path */
-	if (payload_module_dispatch(apply_cmd, &res) != 0 || !res) {
-		pthread_mutex_lock(&ttl_lock);
-		ttl_reserved--;
-		pthread_mutex_unlock(&ttl_lock);
-		*result = ttl_err("apply command dispatch failed");
-		return -1;
-	}
-
-	if (ttl_json_code(res, &msg) != 0) {
+	if (ttl_entry_count >= TTL_MAX_ENTRIES) {
+		err = "too many ttl rules";
+	} else if (payload_module_dispatch(apply_cmd, &res) != 0 || !res) {
+		err = "apply command dispatch failed";
+	} else if (ttl_json_code(res, &msg) != 0) {
 		/* surface the module's own error reply unchanged */
-		pthread_mutex_lock(&ttl_lock);
-		ttl_reserved--;
-		pthread_mutex_unlock(&ttl_lock);
-		*result = res;
-		return -1;
+		module_err = res;
+		res = NULL;
+	} else {
+		/* an identical apply command refreshes the entry in
+		 * place; the lock hold guarantees the slot the
+		 * capacity check saw
+		 */
+		for (i = 0; i < ttl_entry_count; i++) {
+			if (strcmp(ttl_entries[i].apply_cmd, apply_cmd) == 0)
+				break;
+		}
+
+		/* assign a fresh id for both insert and in-place
+		 * refresh: the expiry worker matches entries by id, so
+		 * a revert dispatched for the previous generation can
+		 * neither remove nor re-arm a rule that was just
+		 * re-applied
+		 */
+		id = ttl_next_id++;
+		deadline = time(NULL) + seconds;
+		ttl_entries[i].id = id;
+		ttl_entries[i].deadline = deadline;
+		ttl_entries[i].retries = 0;
+		snprintf(ttl_entries[i].apply_cmd, TTL_CMD_MAX, "%s",
+			 apply_cmd);
+		snprintf(ttl_entries[i].revert_cmd, TTL_CMD_MAX, "%s",
+			 revert_cmd);
+		if (i == ttl_entry_count)
+			ttl_entry_count++;
+		inserted = 1;
 	}
-
-	pthread_mutex_lock(&ttl_lock);
-	ttl_reserved--;
-
-	/* an identical apply command refreshes the entry in place;
-	 * the reservation released above guarantees a free slot for
-	 * the insert when no entry was found: while reservations are
-	 * outstanding, ttl_entry_count stays below TTL_MAX_ENTRIES
-	 */
-	for (i = 0; i < ttl_entry_count; i++) {
-		if (strcmp(ttl_entries[i].apply_cmd, apply_cmd) == 0)
-		break;
-	}
-
-	/* assign a fresh id for both insert and in-place refresh: the
-	 * expiry worker matches entries by id, so a revert dispatched
-	 * for the previous generation can neither remove nor re-arm a
-	 * rule that was just re-applied
-	 */
-	id = ttl_next_id++;
-	deadline = time(NULL) + seconds;
-	ttl_entries[i].id = id;
-	ttl_entries[i].deadline = deadline;
-	ttl_entries[i].retries = 0;
-	snprintf(ttl_entries[i].apply_cmd, TTL_CMD_MAX, "%s", apply_cmd);
-	snprintf(ttl_entries[i].revert_cmd, TTL_CMD_MAX, "%s", revert_cmd);
-	if (i == ttl_entry_count)
-		ttl_entry_count++;
 
 	pthread_mutex_unlock(&ttl_lock);
+
+	if (module_err) {
+		*result = module_err;
+		return -1;
+	}
+	if (!inserted) {
+		*result = ttl_err(err);
+		return -1;
+	}
 
 	res_obj = json_object_new_object();
 	if (!res_obj) {
