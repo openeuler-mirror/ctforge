@@ -14,15 +14,8 @@ import { computed } from 'vue';
 import Result403Icon from '@/assets/assets-result-403.svg?component';
 import Result404Icon from '@/assets/assets-result-404.svg?component';
 import Result500Icon from '@/assets/assets-result-500.svg?component';
-import ResultIeIcon from '@/assets/assets-result-ie.svg?component';
-import ResultMaintenanceIcon from '@/assets/assets-result-maintenance.svg?component';
-import ResultWifiIcon from '@/assets/assets-result-wifi.svg?component';
 
 const { type } = defineProps({
-  bgUrl: {
-    type: String,
-    default: '',
-  },
   title: {
     type: String,
     default: '',
@@ -45,12 +38,6 @@ const dynamicComponent = computed(() => {
       return Result404Icon;
     case '500':
       return Result500Icon;
-    case 'ie':
-      return ResultIeIcon;
-    case 'wifi':
-      return ResultWifiIcon;
-    case 'maintenance':
-      return ResultMaintenanceIcon;
     default:
       return Result403Icon;
   }
@@ -58,28 +45,6 @@ const dynamicComponent = computed(() => {
 </script>
 <style lang="less" scoped>
 .result {
-  &-link {
-    color: var(--td-brand-color);
-    text-decoration: none;
-    cursor: pointer;
-
-    &:hover {
-      color: var(--td-brand-color);
-    }
-
-    &:active {
-      color: var(--td-brand-color);
-    }
-
-    &--active {
-      color: var(--td-brand-color);
-    }
-
-    &:focus {
-      text-decoration: none;
-    }
-  }
-
   &-container {
     min-height: 400px;
     height: 75vh;
