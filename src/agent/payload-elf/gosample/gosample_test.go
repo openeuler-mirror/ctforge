@@ -103,7 +103,7 @@ func TestMethodConfig(t *testing.T) {
 		t.Fatalf("config did not apply: %v", m)
 	}
 
-	code, data = methodConfig("max-line=bogus")
+	code, _ = methodConfig("max-line=bogus")
 	if code == 0 {
 		t.Fatal("bogus value must answer code 1")
 	}
