@@ -20,7 +20,7 @@
             </template>
           </t-list-item>
         </t-list>
-        <div v-else class="empty-msg">
+        <div v-else-if="loaded" class="empty-msg">
           <t-icon name="check-circle" size="32" style="color: #2ba471" />
           <p>暂无未读告警</p>
         </div>
@@ -39,12 +39,16 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import dayjs from 'dayjs';
+import { MessagePlugin } from 'tdesign-vue-next';
 
 import { listAlerts, resolveAlert, type AlertItem } from '@/api/agent';
 
 const router = useRouter();
 const alerts = ref<AlertItem[]>([]);
 const unread = ref(0);
+/* 数据到达旗标：空声明（「暂无未读告警」）只能在拉取成功后出现，
+ * 首载在飞/失败时 alerts 恒为空数组，不得在告警面板上假报已读清零 */
+const loaded = ref(false);
 let timer: number | undefined;
 
 function kindText(k: string) {
@@ -74,6 +78,7 @@ async function fetchAlerts() {
     const list = await listAlerts(false);
     alerts.value = list.slice(0, 8);
     unread.value = list.length;
+    loaded.value = true;
   } catch {
     /* 未登录或接口异常时静默 */
   }
@@ -83,8 +88,9 @@ async function resolve(item: AlertItem) {
   try {
     await resolveAlert(item.agent_id, item.kind);
     await fetchAlerts();
-  } catch {
-    /* ignore */
+  } catch (e: any) {
+    /* 标记是用户动作：失败必须出声，否则用户以为已读、列表未变只会反复点击 */
+    MessagePlugin.error(e.message || '标记失败');
   }
 }
 
