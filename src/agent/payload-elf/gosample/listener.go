@@ -110,6 +110,16 @@ func handleConn(conn net.Conn) {
 			"line":   strings.TrimRight(text, "\r"),
 		})
 	}
+	if err := sc.Err(); err != nil {
+		// a line past the scanner's hard cap (1 MiB, the ceiling
+		// of max-line) ends the read through the error path; the
+		// drop must show up in the events stream, not leave the
+		// operator with an unexplained EOF
+		notifyEvent("readerr", map[string]interface{}{
+			"remote": remote,
+			"error":  err.Error(),
+		})
+	}
 }
 
 // listenerStopping marks a deliberate shutdown so the accept
