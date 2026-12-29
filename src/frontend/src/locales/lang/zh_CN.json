@@ -2,129 +2,18 @@
   "common": {
     "appName": "CTForge"
   },
-  "components": {
-    "copySuccess": "复制成功",
-    "copyFail": "复制失败"
-  },
   "layout": {
     "header": {
-      "code": "代码仓库",
-      "help": "帮助文档",
-      "user": "个人中心",
-      "signOut": "退出登录",
-      "setting": "系统设置"
-    },
-    "notice": {
-      "title": "通知中心",
-      "clear": "清空",
-      "setRead": "设为已读",
-      "empty": "空",
-      "emptyNotice": "暂无通知",
-      "viewAll": "查看全部"
-    },
-    "searchPlaceholder": "请输入搜索内容",
-    "search": {
-      "placeholder": "输入要搜索内容"
+      "signOut": "退出登录"
     },
     "tagTabs": {
       "closeOther": "关闭其他",
       "closeLeft": "关闭左侧",
       "closeRight": "关闭右侧",
       "refresh": "刷新"
-    },
-    "setting": {
-      "title": "页面配置",
-      "theme": {
-        "mode": "主题模式",
-        "color": "主题色",
-        "options": {
-          "light": "明亮",
-          "dark": "深色",
-          "auto": "跟随系统"
-        }
-      },
-      "navigationLayout": "导航布局",
-      "sideMode": "侧边栏模式",
-      "splitMenu": "分割菜单（混合模式下有效）",
-      "fixedSidebar": "固定侧边栏",
-      "element": {
-        "title": "元素开关",
-        "showHeader": "显示顶栏",
-        "showBreadcrumb": "显示面包屑",
-        "showFooter": "显示页脚",
-        "useTagTabs": "展示多标签Tab页",
-        "menuAutoCollapsed": "菜单自动折叠"
-      },
-      "tips": "请复制后手动修改配置文件: /src/config/style.ts",
-      "copy": {
-        "title": "复制配置项",
-        "success": "复制成功",
-        "fail": "复制失败"
-      }
     }
   },
   "pages": {
-    "notification": {
-      "contract": "合同动态",
-      "invoice": "票务动态",
-      "meeting": "会议通知",
-      "msg1": "数据中心迁移项目 已通过审核！",
-      "msg2": "三季度生产原材料采购项目 开票成功！",
-      "msg3": "2021-01-01 10:00的【国家电网线下签约】会议即将开始，请提前10分钟前往 会议室1 进行签到！",
-      "msg4": "一季度生产原材料采购项目 开票成功！"
-    },
-    "login": {
-      "loginTitle": "登录到",
-      "noAccount": "没有账号吗?",
-      "existAccount": "已有账号?",
-      "createAccount": "注册新账号",
-      "remember": "记住账号",
-      "forget": "忘记账号",
-      "signIn": "登录",
-      "register": {
-        "phonePlaceholder": "请输入您的手机号",
-        "emailPlaceholder": "请输入您的邮箱",
-        "passwordPlaceholder": "请输入登录密码",
-        "verifyCodePlaceholder": "请输入验证码",
-        "sendVerifyCode": "发送验证码",
-        "resendCountdown": "{count}秒后可重发",
-        "agreeTerms": "我已阅读并同意",
-        "serviceTerms": "CTForge 服务协议",
-        "privacyStatement": "CTForge 隐私声明",
-        "registerBtn": "注册",
-        "useEmailRegister": "使用邮箱注册",
-        "usePhoneRegister": "使用手机号注册",
-        "validation": {
-          "phone": "手机号必填",
-          "email": "邮箱必填",
-          "emailFormat": "请输入正确的邮箱",
-          "password": "密码必填",
-          "verifyCode": "验证码必填",
-          "agreeTerms": "请同意CTForge 服务协议和CTForge 隐私声明"
-        },
-        "messages": {
-          "registerSuccess": "注册成功"
-        }
-      },
-      "refresh": "刷新",
-      "wechatLogin": "使用微信扫一扫登录",
-      "accountLogin": "使用账号登录",
-      "phoneLogin": "使用手机号登录",
-      "countdown": "{count}秒后可重发",
-      "input": {
-        "account": "请输入账号",
-        "password": "请输入登录密码",
-        "phone": "请输入手机号",
-        "verification": "请输入验证码"
-      },
-      "required": {
-        "account": "账号必填",
-        "phone": "手机号必填",
-        "password": "密码必填",
-        "verification": "验证码必填"
-      },
-      "sendVerification": "发送验证码"
-    },
     "result": {
       "403": {
         "tips": "抱歉，您无权限访问此页面，企业微信联系创建者",
@@ -137,35 +26,6 @@
       "500": {
         "subtitle": "抱歉，服务器出错啦",
         "back": "返回首页"
-      },
-      "fail": {
-        "title": "创建失败",
-        "subtitle": "抱歉，您的项目创建失败，企业微信联系检查创建者权限，或返回修改。",
-        "back": "回到首页",
-        "modify": "返回修改"
-      },
-      "success": {
-        "title": "项目已创建成功",
-        "subtitle": "可以联系负责人分发应用",
-        "back": "回到首页",
-        "progress": "查看进度"
-      },
-      "maintenance": {
-        "title": "系统维护中",
-        "subtitle": "系统维护中，请稍后再试",
-        "back": "回到首页"
-      },
-      "browserIncompatible": {
-        "title": "浏览器不兼容",
-        "subtitle": "抱歉，您正在使用的浏览器版本过低，无法打开当前网页。",
-        "back": "回到首页",
-        "recommend": "CTForge 推荐以下主流浏览器"
-      },
-      "networkError": {
-        "title": "网络异常",
-        "subtitle": "网络异常, 请稍后重试",
-        "back": "回到首页",
-        "reload": "重新加载"
       }
     }
   }
