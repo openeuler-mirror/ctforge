@@ -164,20 +164,35 @@ char *ctc_sys_user_list_json(void) {
         /* 判断是否锁定：passwd 字段以 ! 或 * 开头 */
         int locked = (passwd[0] == '!' || passwd[0] == '*');
 
-        /* 查最近登录 */
+        /* 查最近登录：last 行格式为「用户名 tty host 日期…」，用户名在
+         * 行首。按行扫描、行首整词匹配用户名（后跟空白，web 不会误中
+         * webadmin），命中后从星期名锚点取日期段到行尾作为描述。
+         * 非破坏扫描：不改写 lastout 缓冲，后续用户仍可完整遍历。 */
         char lastlogin[64] = "";
         if (lastout) {
-            char pat[160];
-            snprintf(pat, sizeof(pat), "%s ", name);
-            char *pos = strstr(lastout, pat);
-            if (pos && pos != lastout) {
-                /* 回退到行首，取前 24 字符作时间 */
-                char *ls = pos;
-                while (ls > lastout && *(ls - 1) != '\n') ls--;
-                size_t l = (size_t)(pos - ls);
-                if (l > 0 && l < sizeof(lastlogin)) {
-                    memcpy(lastlogin, ls, l);
-                    lastlogin[l] = 0;
+            size_t nlen = strlen(name);
+            static const char *const dows[] = {
+                "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"
+            };
+            for (const char *q = lastout; *q && !lastlogin[0]; ) {
+                const char *nl = strchr(q, '\n');
+                size_t ll = nl ? (size_t)(nl - q) : strlen(q);
+                char lbuf[256];
+                if (ll >= sizeof(lbuf)) ll = sizeof(lbuf) - 1;
+                memcpy(lbuf, q, ll);
+                lbuf[ll] = 0;
+                q = nl ? nl + 1 : q + ll;
+                if (strncmp(lbuf, name, nlen) != 0 ||
+                    (lbuf[nlen] != ' ' && lbuf[nlen] != '\t'))
+                    continue; /* 行首整词匹配才认 */
+                for (int di = 0; di < 7 && !lastlogin[0]; di++) {
+                    char pat[8];
+                    snprintf(pat, sizeof(pat), " %s ", dows[di]);
+                    const char *d = strstr(lbuf, pat);
+                    if (d) {
+                        d++; /* 跳过锚点前导空格，指向星期名 */
+                        snprintf(lastlogin, sizeof(lastlogin), "%s", d);
+                    }
                 }
             }
         }
