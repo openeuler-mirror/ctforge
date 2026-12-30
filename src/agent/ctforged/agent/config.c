@@ -350,7 +350,12 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
         }
         /* 旧版嵌套 "agent" 段：删除，字段全部改写顶层（扁平迁移） */
         json_object_object_del(root, "agent");
-        json_set_str(root, "server_host", cfg->server_host);
+        /* server_host 键承载完整逗号列表（load 时的唯一事实源）：
+         * 回写完整候选列表，仅当 server_hosts 为空（defaults 单地址
+         * 场景）才回退 server_host；否则任何一次无关字段的保存都会
+         * 把多地址列表静默截断成首个地址，故障转移备份随保存丢失 */
+        json_set_str(root, "server_host",
+                     cfg->server_hosts[0] ? cfg->server_hosts : cfg->server_host);
         json_set_int(root, "server_port", cfg->server_port);
         json_set_str(root, "agent_id", cfg->agent_id);
         json_set_str(root, "name", cfg->name);
@@ -372,11 +377,14 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
         return rc;
     }
 
-    /* 旧版 key=value 文件：保持原格式 */
+    /* 旧版 key=value 文件：保持原格式（server_host 键承载完整逗号列表，
+     * 与 JSON 写回路径同一截断防护，见上方说明） */
     char tmp[512];
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
     if (!f) return -1;
+    const char *hosts_out =
+        cfg->server_hosts[0] ? cfg->server_hosts : cfg->server_host;
     fprintf(f,
         "# ctforge agent config (legacy key=value)\n"
         "server_host=%s\n"
@@ -396,7 +404,7 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
         "server_fingerprint=%s\n"
         "discover_enable=%d\n"
         "discover_port=%d\n",
-        cfg->server_host, cfg->server_port, cfg->agent_id, cfg->name,
+        hosts_out, cfg->server_port, cfg->agent_id, cfg->name,
         cfg->token, cfg->metrics_interval,
         cfg->fast_interval, cfg->temp_interval, cfg->disk_interval, cfg->host_interval,
         cfg->heartbeat_interval, cfg->log_level,
@@ -410,7 +418,8 @@ int ctc_config_save(const ctc_config *cfg, const char *path) {
  * 身份字段转义（与握手帧 hs_esc 同族）：name/server_host 可经 config_set
  * 远程设成任意字节，含引号时帧非法——服务端 DecodePayload 失败，该 agent
  * 的配置页从此 500，且无法从 UI 改回；machineid/agent_id 虽为本地生成，
- * 身份帧家族统一转义。转义后最坏 ~3KB（各字段 6 倍膨胀），4096 放足。 */
+ * 身份帧家族统一转义。转义后最坏 ~5.2KB（server_hosts 512 字段 6 倍
+ * 膨胀独占 ~3KB），8192 放足。 */
 static char *cfg_esc(const char *s) {
     if (!s) s = "";
     char *out = malloc(strlen(s) * 6 + 1);
@@ -441,10 +450,13 @@ static char *cfg_esc(const char *s) {
 }
 
 char *ctc_config_to_json(const ctc_config *cfg) {
-    char *buf = malloc(4096);
+    char *buf = malloc(8192);
     if (!buf) return NULL;
     char *e_mid = cfg_esc(cfg->machineid);
-    char *e_host = cfg_esc(cfg->server_host);
+    /* server_host 应答完整逗号列表（与 save 同一截断防护）：显示端
+     * 预填的就是完整列表，操作员改任意字段回推不再截断多地址 */
+    char *e_host = cfg_esc(cfg->server_hosts[0] ? cfg->server_hosts
+                                                : cfg->server_host);
     char *e_aid = cfg_esc(cfg->agent_id);
     char *e_name = cfg_esc(cfg->name);
     if (!e_mid || !e_host || !e_aid || !e_name) {
@@ -452,7 +464,7 @@ char *ctc_config_to_json(const ctc_config *cfg) {
         free(buf);
         return NULL;
     }
-    int n = snprintf(buf, 4096,
+    int n = snprintf(buf, 8192,
         "{\"config\":{"
         "\"machineid\":\"%s\","
         "\"server_host\":\"%s\","
@@ -476,7 +488,7 @@ char *ctc_config_to_json(const ctc_config *cfg) {
         cfg->heartbeat_interval, cfg->log_level,
         cfg->use_tls, cfg->discover_enable, cfg->discover_port);
     free(e_mid); free(e_host); free(e_aid); free(e_name);
-    if (n < 0 || (size_t)n >= 4096) {
+    if (n < 0 || (size_t)n >= 8192) {
         free(buf);
         return NULL; /* 超容不应发生（字段有界），防御性放弃而非发截断帧 */
     }
@@ -485,7 +497,21 @@ char *ctc_config_to_json(const ctc_config *cfg) {
 
 /* 修改单个配置项，返回 0 成功 */
 int ctc_config_set(ctc_config *cfg, const char *key, const char *value) {
-    if (!strcmp(key, "server_host")) strncpy(cfg->server_host, value, sizeof(cfg->server_host) - 1);
+    if (!strcmp(key, "server_host")) {
+        /* 与 load 同族派生：完整列表进 server_hosts（连接故障转移的
+         * 事实源），首个地址进 server_host（单地址视图向后兼容）。
+         * 若整串塞进 server_host，运行时候选列表滞留旧值——改址后
+         * 重连仍连旧服务端，直到进程重启才恢复 */
+        size_t vn = strlen(value);
+        if (vn >= sizeof(cfg->server_hosts)) vn = sizeof(cfg->server_hosts) - 1;
+        memcpy(cfg->server_hosts, value, vn);
+        cfg->server_hosts[vn] = '\0';
+        const char *comma = strchr(value, ',');
+        size_t n = comma ? (size_t)(comma - value) : strlen(value);
+        if (n >= sizeof(cfg->server_host)) n = sizeof(cfg->server_host) - 1;
+        memcpy(cfg->server_host, value, n);
+        cfg->server_host[n] = '\0';
+    }
     else if (!strcmp(key, "server_port")) cfg->server_port = atoi(value);
     else if (!strcmp(key, "name")) strncpy(cfg->name, value, sizeof(cfg->name) - 1);
     else if (!strcmp(key, "metrics_interval")) { int v = atoi(value); if (v >= 5) cfg->metrics_interval = v; }
