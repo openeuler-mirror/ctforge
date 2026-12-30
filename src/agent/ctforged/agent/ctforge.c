@@ -154,8 +154,13 @@ static int ctforge_connect(void)
  * 返回 malloc 的响应字符串，调用方负责 free；失败返回 NULL。
  */
 /*
- * JSON 字符串转义：把 src 中的 " 和 \ 转义，返回 malloc 的新字符串。
- * 失败返回 NULL。转义后最长为 2*strlen(src)+1，调用方负责 free。
+ * JSON 字符串转义：转义 "、\ 与全部控制字符（RFC 8259 要求，
+ * 控制字符用 \n/\r/\t 命名转义，其余用 \u00XX 形式）。
+ * 关键防线：ctforged 按行分帧，params 中混入裸换行会把请求切成
+ * 两帧，第二帧成为绕过 ctc_ctforge_exec 方法白名单的走私请求，
+ * 因此输出中不得残留任何裸控制字符。最坏情况每个输入字符展开为
+ * 6 字节（\u00XX），按 6*strlen(src)+1 分配（2n+1 会写越界）。
+ * 失败返回 NULL，调用方负责 free。
  */
 static char *ctforge_json_escape(const char *src)
 {
@@ -165,19 +170,39 @@ static char *ctforge_json_escape(const char *src)
     /* 上限校验：防止超大 payload 导致内存耗尽（限制 1MB） */
     if (slen > 1024 * 1024)
         return NULL;
-    char *dst = malloc(2 * slen + 1);
+    char *dst = malloc(6 * slen + 1);
     if (!dst)
         return NULL;
     size_t off = 0;
-    for (const char *s = src; *s; s++) {
-        if (*s == '"') {
+    for (size_t i = 0; i < slen; i++) {
+        unsigned char c = (unsigned char)src[i];
+
+        switch (c) {
+        case '"':
             dst[off++] = '\\';
             dst[off++] = '"';
-        } else if (*s == '\\') {
+            break;
+        case '\\':
             dst[off++] = '\\';
             dst[off++] = '\\';
-        } else {
-            dst[off++] = *s;
+            break;
+        case '\n':
+            dst[off++] = '\\';
+            dst[off++] = 'n';
+            break;
+        case '\r':
+            dst[off++] = '\\';
+            dst[off++] = 'r';
+            break;
+        case '\t':
+            dst[off++] = '\\';
+            dst[off++] = 't';
+            break;
+        default:
+            if (c < 0x20)
+                off += (size_t)snprintf(dst + off, 7, "\\u%04x", c);
+            else
+                dst[off++] = (char)c;
         }
     }
     dst[off] = '\0';
