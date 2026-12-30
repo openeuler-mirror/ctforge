@@ -466,27 +466,34 @@ static void handle_command(int fd, const ctc_message *msg, ctc_config *cfg, cons
         if (cmd[0]) {
             char *r = ctc_cmd_exec_json(cmd, timeout_sec, "/bin/bash");
             /* task_result 的 payload 需要把执行结果字段展平到顶层，
-             * 服务端按 CmdExecResult 结构解析（ok/exit_code/stdout/...）。 */
-            char payload[16384];
+             * 服务端按 CmdExecResult 结构解析（ok/exit_code/stdout/...）。
+             * 执行结果受 stdout 128KB 上限约束、JSON 转义后可达数百 KB，
+             * 按实际长度分配：定长 16KB 缓冲会把大输出任务截成非法 JSON
+             * 半帧，服务端解析失败后整条结果丢失（命令实际已执行）。
+             * OOM 时丢帧返回，与 xb 缓冲退役同哲学。 */
+            size_t pcap = strlen(task_id) + (r ? strlen(r) : 0) + 64;
+            char *payload = malloc(pcap);
+            if (!payload) { free(r); return; }
             if (r && r[0] == '{') {
                 /* r 形如 {"ok":true,"exit_code":0,...}，去掉首尾花括号后拼接 */
                 size_t rl = strlen(r);
                 if (rl >= 2 && r[rl-1] == '}') {
                     r[rl-1] = 0;
-                    snprintf(payload, sizeof(payload),
+                    snprintf(payload, pcap,
                         "{\"task_id\":\"%s\",\"executed_at\":%lld,%s}",
                         task_id, (long long)time(NULL) * 1000, r + 1);
                 } else {
-                    snprintf(payload, sizeof(payload),
+                    snprintf(payload, pcap,
                         "{\"task_id\":\"%s\",\"ok\":false,\"exit_code\":-1,\"executed_at\":%lld}",
                         task_id, (long long)time(NULL) * 1000);
                 }
             } else {
-                snprintf(payload, sizeof(payload),
+                snprintf(payload, pcap,
                     "{\"task_id\":\"%s\",\"ok\":false,\"exit_code\":-1,\"executed_at\":%lld}",
                     task_id, (long long)time(NULL) * 1000);
             }
             ctc_send(fd, MSG_TASK_RESULT, msg->id, NULL, payload);
+            free(payload);
             free(r);
         }
         return;
