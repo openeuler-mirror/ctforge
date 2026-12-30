@@ -1,14 +1,8 @@
 <template>
   <div>
     <template v-for="item in list" :key="item.path">
-      <template v-if="!item.children || !item.children.length || item.meta?.single">
-        <t-menu-item v-if="getHref(item)" :name="item.path" :value="getPath(item)" @click="openHref(getHref(item)![0])">
-          <template #icon>
-            <component :is="menuIcon(item)" class="t-icon"></component>
-          </template>
-          {{ renderMenuTitle(item.title) }}
-        </t-menu-item>
-        <t-menu-item v-else :name="item.path" :value="getPath(item)" :to="item.path">
+      <template v-if="!item.children || !item.children.length">
+        <t-menu-item :name="item.path" :value="getPath(item)" :to="item.path">
           <template #icon>
             <component :is="menuIcon(item)" class="t-icon"></component>
           </template>
@@ -85,14 +79,6 @@ function getMenuList(list: MenuRoute[], basePath?: string): MenuRoute[] {
     .filter((item) => item.meta && item.meta.hidden !== true);
 }
 
-const getHref = (item: MenuRoute) => {
-  const { frameSrc, frameBlank } = item.meta;
-  if (frameSrc && frameBlank) {
-    return frameSrc.match(/(https?):\/\/([\w.-]+)(?:\/\S*)?/);
-  }
-  return null;
-};
-
 const getPath = (item: ListItemType) => {
   const activeLevel = active.value.split('/').length;
   const pathLevel = item.path.split('/').length;
@@ -104,10 +90,6 @@ const getPath = (item: ListItemType) => {
     return active.value;
   }
 
-  return item.meta?.single ? item.redirect : item.path;
-};
-
-const openHref = (url: string) => {
-  window.open(url);
+  return item.path;
 };
 </script>

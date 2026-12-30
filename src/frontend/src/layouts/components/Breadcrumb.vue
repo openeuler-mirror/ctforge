@@ -25,9 +25,9 @@ const crumbs = computed(() => {
   pathArray.shift();
 
   const breadcrumbs = pathArray.reduce((breadcrumbArray: { path: string; to: string; title: string }[], path, idx) => {
-    // 如果路由下有hiddenBreadcrumb或当前遍历到参数则隐藏
+    // 如果当前遍历到路径参数则隐藏
     const meta = route.matched[idx]?.meta;
-    if (meta?.hiddenBreadcrumb || Object.values(route.params).includes(path)) {
+    if (Object.values(route.params).includes(path)) {
       return breadcrumbArray;
     }
     const title = renderTitle(meta?.title as LocalizedTitle, path);
