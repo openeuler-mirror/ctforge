@@ -216,12 +216,21 @@ static int scan_lan(ctc_config *cfg, server_cand *out, int max) {
     me.sin_addr.s_addr = INADDR_ANY;
     bind(fd, (struct sockaddr *)&me, sizeof(me));
 
-    /* 探测包 */
-    char body[256];
+    /* 探测包：agent_id 可经 MSG_CONFIG_SET 设成含引号/反斜杠/控制
+     * 字符的任意串（见 hs_esc 注释——握手帧同族问题已修，scan_req
+     * 是最后一个未转义拼帧点）。原样拼进 JSON 会让帧破损，服务端
+     * 解析失败静默丢包，LAN 扫描悄悄失效；转义后每字符最坏 6 字节
+     * （\u%04x），agent_id 上限 127 字节，body 按 6x+128 放足，并对
+     * would-be 长度校验（截断帧宁可不发）。 */
+    char *e_agent_id = hs_esc(cfg->agent_id);
+    if (!e_agent_id) return cnt;
+    char body[1024];
     int blen = snprintf(body, sizeof(body),
         "{\"type\":\"scan_req\",\"agent_id\":\"%s\",\"version\":\"%s\"}",
-        cfg->agent_id, CTC_VERSION);
-    unsigned char pkt[320];
+        e_agent_id, CTC_VERSION);
+    free(e_agent_id);
+    if (blen < 0 || (size_t)blen >= sizeof(body)) return cnt;
+    unsigned char pkt[1030];
     memcpy(pkt, "CTC1", 4);
     pkt[4] = (unsigned char)((blen >> 8) & 0xFF);
     pkt[5] = (unsigned char)(blen & 0xFF);
