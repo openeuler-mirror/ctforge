@@ -248,13 +248,22 @@ char *ctc_sys_user_passwd_json(const char *username, const char *new_password) {
     }
     close(pipefd[0]);
     char line[512];
+    int status = 0;
     int len = snprintf(line, sizeof(line), "%s:%s\n", username, new_password);
+    /* snprintf 返回应写全长：整行放不下时，截断的半行会被 chpasswd 静默
+     * 设置成另一个密码，且按全长 write 会越过 line 读出栈外内存——
+     * 宁可明拒不可截断。 */
+    if (len < 0 || (size_t)len >= sizeof(line)) {
+        memset(line, 0, sizeof(line));
+        close(pipefd[1]);
+        waitpid(pid, &status, 0);
+        return strdup("{\"error\":\"password too long\"}");
+    }
     ssize_t w = write(pipefd[1], line, (size_t)len);
     /* 立即清零内存中的密码 */
     memset(line, 0, sizeof(line));
     close(pipefd[1]);
 
-    int status = 0;
     waitpid(pid, &status, 0);
     if (w != len) return strdup("{\"error\":\"write failed\"}");
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
