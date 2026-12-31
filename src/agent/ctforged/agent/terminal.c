@@ -63,6 +63,25 @@ static void *term_reader(void *arg) {
              "{\"data_base64\":\"\",\"closed\":true}");
     pthread_mutex_unlock(&t->write_mu);
     t->running = 0;
+    /* 自然退出（用户敲 exit / shell 结束）时 ctc_term_close 因 running=0
+     * 匹配不到本槽，回收必须在这里完成：否则子进程成僵尸、pty master
+     * fd 泄漏、session_id 不清导致槽位不可复用——MAX_SESSIONS 次正常
+     * 退出后终端功能耗尽直至 agent 重启。与 term_close 同型；先清
+     * session_id 让槽位立刻可复用，waitpid 用局部 pid 拷贝避免与
+     * ctc_term_open 的 memset 竞态。EOF 只证明 slave 侧已关（exit 的
+     * 早期动作），子进程可能仍在退出中，单次 WNOHANG 探测会漏收尸，
+     * 故有界重试；上限 1 秒防 daemonized shell 挂死 reader 线程。 */
+    pid_t ch = t->child;
+    if (t->pty_master >= 0) { close(t->pty_master); t->pty_master = -1; }
+    t->session_id[0] = 0;
+    if (ch > 0) {
+        kill(ch, SIGHUP);
+        for (int i = 0; i < 100; i++) {
+            if (waitpid(ch, NULL, WNOHANG) == ch)
+                break;
+            usleep(10000);
+        }
+    }
     return NULL;
 }
 
