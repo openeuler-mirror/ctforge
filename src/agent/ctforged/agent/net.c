@@ -18,11 +18,13 @@ extern int ctc_tls_write(int fd, const void *buf, int n);
 static int write_all(int fd, const void *buf, size_t n) {
     const char *p = buf;
     while (n > 0) {
+        /* errno 预清零：write 返回 0（TLS 错误映射）是成功语义、不更新
+         * errno，线程残留的 EINTR 会把重试门变成死循环；只有本次调用
+         * 真实设置的 EINTR 才允许重试。 */
+        errno = 0;
         int w = ctc_tls_write(fd, p, (int)n);
-        if (w <= 0) {
-            if (errno == EINTR) continue;
-            return -1;
-        }
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) return -1;
         p += w; n -= (size_t)w;
     }
     return 0;
@@ -31,11 +33,14 @@ static int write_all(int fd, const void *buf, size_t n) {
 static int read_all(int fd, void *buf, size_t n) {
     char *p = buf;
     while (n > 0) {
+        /* errno 预清零：read 返回 0（EOF；TLS 侧为 SSL_read 的 0 返回
+         * 错误映射）不更新 errno，线程残留的 EINTR 会把重试门变成
+         * 死循环——服务端重启断连正是这条路径；只有本次调用真实
+         * 设置的 EINTR 才允许重试。 */
+        errno = 0;
         int r = ctc_tls_read(fd, p, (int)n);
-        if (r <= 0) {
-            if (errno == EINTR) continue;
-            return -1;
-        }
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) return -1;
         p += r; n -= (size_t)r;
     }
     return 0;
