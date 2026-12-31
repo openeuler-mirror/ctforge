@@ -43,3 +43,58 @@ func TestLoginPersistFailureIsLogged(t *testing.T) {
 		t.Fatalf("persist failure not logged, buf=%q", buf.String())
 	}
 }
+
+// TestRewriteLoginLogKeepsOldAuditWhenCloseFails 审计裁剪重写路径的
+// 落盘失败必须保留旧审计文件。RED on HEAD：rewriteLoginLog 丢掉
+// Close 错误后无条件 Rename，ENOSPC 时半成品 tmp 被改名就位，全部
+// 登录审计历史被静默替换成截断文件。注入方式：把 .tmp 临时名做成
+// 指向 /dev/full 的符号链接，首写即 ENOSPC（root 下也成立）。
+func TestRewriteLoginLogKeepsOldAuditWhenCloseFails(t *testing.T) {
+	dir := t.TempDir()
+	auditFile := filepath.Join(dir, "login_audit.jsonl")
+
+	// 现存审计历史：3 条合法 LoginEntry JSON 行
+	old := []byte(
+		`{"time":"2027-01-01T00:00:00Z","user":"alice","event":"login","ok":true,"ip":"127.0.0.1"}` + "\n" +
+			`{"time":"2027-01-01T00:01:00Z","user":"bob","event":"login","ok":false,"reason":"bad password","ip":"127.0.0.2"}` + "\n" +
+			`{"time":"2027-01-01T00:02:00Z","user":"carol","event":"logout","ok":true,"ip":"127.0.0.3"}` + "\n")
+	if err := os.WriteFile(auditFile, old, 0o600); err != nil {
+		t.Fatalf("seed audit file: %v", err)
+	}
+
+	mgr, err := NewManager(filepath.Join(dir, "accounts.json"))
+	if err != nil {
+		t.Fatalf("NewManager failed: %v", err)
+	}
+	if len(mgr.loginLog) != 3 {
+		t.Fatalf("expected 3 loaded entries, got %d", len(mgr.loginLog))
+	}
+
+	// 注入裁剪重写必败：tmp 临时名是指向 /dev/full 的符号链接
+	tmpName := auditFile + ".tmp"
+	if err := os.Symlink("/dev/full", tmpName); err != nil {
+		t.Fatalf("inject close failure: %v", err)
+	}
+
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+
+	mgr.rewriteLoginLog()
+
+	// 旧审计文件必须原样保留：不能被半成品（或符号链接）替换
+	fi, err := os.Lstat(auditFile)
+	if err != nil {
+		t.Fatalf("audit file missing after failed rewrite: %v", err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		t.Fatal("audit file was replaced by the half-written tmp (symlink)")
+	}
+	got, err := os.ReadFile(auditFile)
+	if err != nil {
+		t.Fatalf("read audit file: %v", err)
+	}
+	if string(got) != string(old) {
+		t.Fatalf("audit file content replaced: got %q", got)
+	}
+}
