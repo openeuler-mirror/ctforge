@@ -212,7 +212,14 @@ void ctc_pf_close_all(void) {
         for (int j = 0; j < MAX_PF_CONN; j++) {
             if (g_pf[i].conns[j].active) {
                 g_pf[i].conns[j].active = 0;
-                if (g_pf[i].conns[j].fd >= 0) { close(g_pf[i].conns[j].fd); g_pf[i].conns[j].fd = -1; }
+                /* 同 ctc_pf_conn_close：close 唤不醒阻塞中的读线程，先
+                 * shutdown 让 read 立即返回 0；控制连接断开（每次重连）
+                 * 都走这条路，泄漏会随重连累积。 */
+                if (g_pf[i].conns[j].fd >= 0) {
+                    shutdown(g_pf[i].conns[j].fd, SHUT_RDWR);
+                    close(g_pf[i].conns[j].fd);
+                    g_pf[i].conns[j].fd = -1;
+                }
             }
         }
         g_pf[i].used = 0;
@@ -257,7 +264,16 @@ void ctc_pf_conn_close(const char *forward_id, const char *conn_id) {
         for (int j = 0; j < MAX_PF_CONN; j++) {
             if (g_pf[i].conns[j].active && strcmp(g_pf[i].conns[j].conn_id, conn_id) == 0) {
                 g_pf[i].conns[j].active = 0;
-                if (g_pf[i].conns[j].fd >= 0) { close(g_pf[i].conns[j].fd); g_pf[i].conns[j].fd = -1; }
+                /* close() 唤不醒阻塞在 read() 的读线程（阻塞中的系统调用
+                 * 持有文件引用，孤儿 socket 的 TCP 连接也不会发 FIN）：
+                 * 线程与 socket 永久泄漏，且槽位被新连接复用后旧读线程
+                 * 退出时会误关新连接的 fd。先 shutdown 让 read 立即返回
+                 * 0，与 ctc_pf_close 的既有做法一致。 */
+                if (g_pf[i].conns[j].fd >= 0) {
+                    shutdown(g_pf[i].conns[j].fd, SHUT_RDWR);
+                    close(g_pf[i].conns[j].fd);
+                    g_pf[i].conns[j].fd = -1;
+                }
                 break;
             }
         }
