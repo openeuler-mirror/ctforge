@@ -368,10 +368,11 @@ char *ctc_libvirt_list_json(void)
 }
 
 /*
- * parse_kv_rows - 解析 virsh dominfo 的 "Key:  value" 行。
+ * parse_dominfo_field - 解析 virsh dominfo 的 "Key:  value" 行。
  *
- * value 通过 out 返回（调用方给缓冲），找到返回 1。value 内部
- * 空白压缩为单空格（virsh 对齐用的多空格不是数据的一部分）。
+ * 找到返回 1，value 经 outbuf 返回（调用方给缓冲，outsz 为容量）。
+ * 只剥 value 前导空格与尾部空格/CR（virsh 对齐用），内部空白
+ * 原样保留——内部空白是数据的一部分（如含空格的域名）。
  */
 static int parse_dominfo_field(const char *out, const char *key,
 			       char *outbuf, size_t outsz)
