@@ -627,14 +627,23 @@ char *ctc_docker_list_json(void) {
         char *e_id = jesc(f[0]), *e_name = jesc(f[1]), *e_img = jesc(f[2]);
         char *e_st = jesc(f[3]), *e_state = jesc(nf > 4 ? f[4] : ""), *e_ports = jesc(nf > 5 ? f[5] : "");
         char *e_created = jesc(nf > 6 ? f[6] : "");
-        char item[2048];
-        snprintf(item, sizeof(item),
-            "%s{\"id\":\"%.12s\",\"name\":\"%s\",\"image\":\"%s\",\"status\":\"%s\","
-            "\"state\":\"%s\",\"ports\":\"%s\",\"created\":\"%s\"}",
-            first ? "" : ",", e_id, e_name, e_img, e_st, e_state, e_ports, e_created);
-        sb_put(&b, item);
+        /* Ports 列逐条枚举发布映射——一次范围发布（-p 7000-7100:80）
+         * 就能打印数 KB，定长 item 截断会把整帧变成非法 JSON——按各
+         * 字段实际长度分配条目（与服务条目同口径）。 */
+        size_t need = strlen(e_name) + strlen(e_img) + strlen(e_st)
+                    + strlen(e_state) + strlen(e_ports) + strlen(e_created)
+                    + 12 + 96;
+        char *item = malloc(need);
+        if (item) {
+            snprintf(item, need,
+                "%s{\"id\":\"%.12s\",\"name\":\"%s\",\"image\":\"%s\",\"status\":\"%s\","
+                "\"state\":\"%s\",\"ports\":\"%s\",\"created\":\"%s\"}",
+                first ? "" : ",", e_id, e_name, e_img, e_st, e_state, e_ports, e_created);
+            sb_put(&b, item);
+            free(item);
+            first = 0;
+        } /* 深度 OOM：跳过该条，不推进 first */
         free(e_id); free(e_name); free(e_img); free(e_st); free(e_state); free(e_ports); free(e_created);
-        first = 0;
     }
     free(out);
     sb_put(&b, "]}");
