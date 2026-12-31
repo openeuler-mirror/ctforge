@@ -262,9 +262,19 @@ static int parse_control_uids(json_object *root, struct ctforge_config *cfg)
 		const struct passwd *pw;
 
 		if (json_object_is_type(ent, json_type_int)) {
-			long val = (long)json_object_get_int(ent);
-			if (val < 0) {
-				pr_err("Config error: negative uid in 'control_uids'\n");
+			int64_t val = json_object_get_int64(ent);
+
+			/* Validate the full uid_t range: the entry must
+			 * name a peer uid exactly as SO_PEERCRED reports
+			 * it. Parsing through json_object_get_int would
+			 * instead fold a literal outside int range into
+			 * an int (clamped or wrapped, depending on the
+			 * json-c build), silently whitelisting a uid the
+			 * operator never wrote.
+			 */
+			if (val < 0 || val > (int64_t)(uid_t)-1) {
+				pr_err("Config error: uid %lld in 'control_uids' is out of range\n",
+				       (long long)val);
 				return -1;
 			}
 			cfg->control_uids[cfg->control_uid_count++] =
