@@ -65,7 +65,6 @@ static char *jesc(const char *s) {
             case '"': rep = "\\\""; break;
             case '\\': rep = "\\\\"; break;
             case '\n': rep = " "; break;
-            case '\r': break;
             case '\t': rep = " "; break;
             default:
                 if ((unsigned char)*p < 0x20) { snprintf(tmp, sizeof(tmp), " "); rep = tmp; }
