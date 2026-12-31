@@ -480,12 +480,18 @@ static void crPutFrames(crBuf *b, const char *text) {
         }
         char *ef = crEsc(func), *er = crEsc(raw), *em = crEsc(module);
         if (n) crbPut(&f, ",");
+        /* crEsc 每字节最多膨胀 2 倍（引号/反斜杠/换行/制表转义），
+         * 帧缓冲必须按转义后的最坏和预留：2*(511+255+127)+JSON 开销，
+         * 与 crPutEvents 的 CR_MAX_LINE*2+64 同一形式。按原始字段上限
+         * (512+256+128) 预留时，对抗性内核日志行（超长符号 + 引号
+         * 模块名）会把帧截断成无收尾引号的残缺片段，整份 frames
+         * 数组变非法 JSON，崩溃报告整份被丢弃。 */
         if (module[0]) {
-            char one[512 + 256 + 128];
+            char one[(512 + 256 + 128) * 2 + 64];
             snprintf(one, sizeof(one), "{\"func\":\"%s\",\"raw\":\"%s\",\"module\":\"%s\"}", ef, er, em);
             crbPut(&f, one);
         } else {
-            char one[512 + 256];
+            char one[(512 + 256) * 2 + 64];
             snprintf(one, sizeof(one), "{\"func\":\"%s\",\"raw\":\"%s\"}", ef, er);
             crbPut(&f, one);
         }
