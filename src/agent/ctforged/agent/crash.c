@@ -117,10 +117,25 @@ static void crbPut(crBuf *b, const char *s) {
     b->n += l;
 }
 
-/* 整读一个文本文件（上限截断），返回 malloc 的 NUL 结尾缓冲；空文件/不可读返回 NULL */
+/* 整读一个文本文件（超上限保尾截断），返回 malloc 的 NUL 结尾缓冲；
+ * 空文件/不可读返回 NULL */
 static char *crReadFile(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
+    /* 崩溃现场（panic 行/Call Trace/寄存器上下文）集中在日志尾部：
+     * 超过上限时保尾不保头——保头恰好把真正的崩溃痕迹截在保留窗之外 */
+    if (fseeko(f, 0, SEEK_END) == 0) {
+        off_t sz = ftello(f);
+        if (sz > (off_t)CR_FILE_CAP) {
+            fseeko(f, sz - (off_t)CR_FILE_CAP, SEEK_SET);
+            int ch;
+            while ((ch = fgetc(f)) != EOF && ch != '\n') {} /* 丢弃被截半的首行 */
+        } else {
+            rewind(f);
+        }
+    } else {
+        rewind(f);
+    }
     size_t cap = 65536, n = 0;
     char *buf = malloc(cap);
     if (!buf) { fclose(f); return NULL; }
@@ -184,16 +199,24 @@ static char *crJournalKernel(int which) {
     size_t cap = 65536, n = 0;
     char *buf = malloc(cap);
     if (!buf) { pclose(f); return NULL; }
-    size_t r;
-    while ((r = fread(buf + n, 1, cap - n - 1, f)) > 0) {
-        n += r;
-        if (n >= CR_FILE_CAP) break;
+    /* 与 crReadFile 同一保尾策略：管道不可 seek，缓冲写满后丢弃最旧的
+     * 一半、保留最近的一半，最终留下的是日志尾部（崩溃现场所在） */
+    for (;;) {
         if (n + 1 >= cap) {
-            cap *= 2;
-            char *nb = realloc(buf, cap);
-            if (!nb) break;
-            buf = nb;
+            if (cap < CR_FILE_CAP) {
+                cap *= 2;
+                char *nb = realloc(buf, cap);
+                if (!nb) break; /* 保留已读内容，与整读失败语义一致 */
+                buf = nb;
+            } else {
+                size_t keep = cap / 2;
+                memmove(buf, buf + n - keep, keep);
+                n = keep;
+            }
         }
+        size_t r = fread(buf + n, 1, cap - n - 1, f);
+        if (!r) break;
+        n += r;
     }
     pclose(f);
     if (!n) { free(buf); return NULL; }
