@@ -282,7 +282,19 @@ char *ctc_sys_user_lock_json(const char *username, int lock) {
         return strdup("{\"error\":\"refusing to lock root account\"}");
 
     char cmd[256];
-    snprintf(cmd, sizeof(cmd), "/usr/sbin/usermod -%c '%s' 2>&1", lock ? 'L' : 'U', username);
+    /* usermod 的位置随发行版不同：RHEL 系在 /usr/sbin，usr 合并后的
+     * Debian/Arch 系在 /usr/bin。硬编码 sbin 时，仅装 bin 的主机上
+     * 锁定/解锁会运行不存在的路径：bash 的报错走 stderr，被外层
+     * 2>/dev/null 吞掉，函数仍返回 ok 而账户没动过。双路径探测与
+     * 下方 journalctl 的形式一致；都没有时明说而不是谎报成功。 */
+    const char *usermod = "/usr/sbin/usermod";
+    if (access(usermod, X_OK) != 0) {
+        if (access("/usr/bin/usermod", X_OK) == 0)
+            usermod = "/usr/bin/usermod";
+        else
+            return strdup("{\"ok\":false,\"message\":\"usermod not found\"}");
+    }
+    snprintf(cmd, sizeof(cmd), "%s -%c '%s' 2>&1", usermod, lock ? 'L' : 'U', username);
     char *out = xrun_cmd(cmd, 15);
     int ok = (out && !*out);
     char *e_out = xesc(out ? out : "");
