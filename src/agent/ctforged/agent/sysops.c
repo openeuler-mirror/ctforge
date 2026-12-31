@@ -506,7 +506,8 @@ char *ctc_net_traffic_json(void) {
 char *ctc_net_conn_json(void) {
     /* 用 ss 拿连接状态，解析 ESTABLISHED/TIME_WAIT 等 */
     char *out = xrun_cmd("ss -tan 2>/dev/null | tail -n +2", 15);
-    if (!out || !*out) {
+    int src_ss = (out && *out); /* ss 形状：状态在首列；netstat：状态在尾列 */
+    if (!src_ss) {
         free(out);
         out = xrun_cmd("netstat -tan 2>/dev/null | tail -n +3", 15);
     }
@@ -538,8 +539,11 @@ char *ctc_net_conn_json(void) {
     char *save = NULL;
     for (char *line = strtok_r(out, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
         char state[32] = {0}, local[128] = {0}, peer[128] = {0};
-        /* ss 输出列序: State Recv-Q Send-Q Local:Port Peer:Port */
-        int nf = sscanf(line, "%31s %*s %*s %127s %127s", state, local, peer);
+        /* ss 输出列序: State Recv-Q Send-Q Local:Port Peer:Port
+         * netstat 输出列序: Proto Recv-Q Send-Q Local Foreign State */
+        int nf = src_ss
+            ? sscanf(line, "%31s %*s %*s %127s %127s", state, local, peer)
+            : sscanf(line, "%*s %*s %*s %127s %127s %31s", local, peer, state);
         if (nf < 3) continue;
         if (!strcmp(state, "State") || !strcmp(state, "Netid")) continue;
         total_tcp++;
@@ -716,7 +720,8 @@ char *ctc_net_rates_json(void) {
  * 供时序库按状态出堆叠曲线。ss 不可用时回退 netstat。 */
 char *ctc_tcp_states_json(void) {
     char *out = xrun_cmd("ss -tan 2>/dev/null | tail -n +2", 15);
-    if (!out || !*out) {
+    int src_ss = (out && *out); /* ss 形状：状态在首列；netstat：状态在尾列 */
+    if (!src_ss) {
         free(out);
         out = xrun_cmd("netstat -tan 2>/dev/null | tail -n +3", 15);
     }
@@ -729,7 +734,12 @@ char *ctc_tcp_states_json(void) {
     char *save = NULL;
     for (char *ln = strtok_r(out, "\n", &save); ln; ln = strtok_r(NULL, "\n", &save)) {
         char state[32] = {0};
-        if (sscanf(ln, "%31s", state) < 1) continue;
+        if (src_ss) {
+            if (sscanf(ln, "%31s", state) < 1) continue;
+        } else {
+            /* netstat: Proto Recv-Q Send-Q Local Foreign State */
+            if (sscanf(ln, "%*s %*s %*s %*s %*s %31s", state) < 1) continue;
+        }
         if (!strcmp(state, "State") || !strcmp(state, "Netid")) continue;
         total++;
         if (!strcmp(state, "ESTAB") || !strcmp(state, "ESTABLISHED")) est++;
