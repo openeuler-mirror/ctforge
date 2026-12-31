@@ -77,10 +77,10 @@ static char *llReadPlain(const char *path, size_t *len) {
     char *buf = malloc(cap);
     if (!buf) { fclose(f); return NULL; }
     size_t r;
-    while ((r = fread(buf + n, 1, cap - n, f)) > 0) {
+    while ((r = fread(buf + n, 1, cap - n - 1, f)) > 0) {
         n += r;
-        if (n >= LL_FILE_CAP) break;
         if (n + 1 >= cap) {
+            if (cap >= LL_FILE_CAP) break;
             cap *= 2;
             char *nb = realloc(buf, cap);
             if (!nb) break;
@@ -131,9 +131,10 @@ static char *llReadUtmpSet(const char *base, size_t *len) {
         size_t l = 0;
         char *d = llReadGz(p, &l);
         if (!d) continue;
-        char *na = realloc(acc, acc_len + l);
+        char *na = realloc(acc, acc_len + l + 1); /* +1 终止符：拼接结果同样按 C 字符串契约消费 */
         if (!na) { free(d); break; } /* 拼不动即止：不静音丢段 */
         memcpy(na + acc_len, d, l); acc = na; acc_len += l;
+        acc[acc_len] = 0;
         free(d);
     }
     snprintf(p, sizeof(p), "%s.1", base);
@@ -141,9 +142,10 @@ static char *llReadUtmpSet(const char *base, size_t *len) {
         size_t l = 0;
         char *d = pass == 0 ? llReadPlain(p, &l) : llReadPlain(base, &l);
         if (!d) continue;
-        char *na = realloc(acc, acc_len + l);
+        char *na = realloc(acc, acc_len + l + 1); /* 同上：+1 终止符 */
         if (!na) { free(d); break; } /* 同上：拼接失败即止 */
         memcpy(na + acc_len, d, l); acc = na; acc_len += l;
+        acc[acc_len] = 0;
         free(d);
     }
     *len = acc_len;
