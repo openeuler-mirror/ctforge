@@ -418,11 +418,14 @@ func (m *Manager) loadLoginLog() {
 	}
 }
 
-// rewriteLoginLog 用内存缓冲重写登录审计文件（须已持有锁或初始化阶段调用）
+// rewriteLoginLog 用内存缓冲重写登录审计文件（须已持有锁或初始化阶段调用）。
+// 任一落盘步骤失败都不得改名就位：半成品一旦顶替旧文件，全部登录审计
+// 历史被静默截断——保留旧文件并留日志，等下次裁剪再试。
 func (m *Manager) rewriteLoginLog() {
 	tmp := m.loginLogPath + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
+		log.Printf("登录审计重写失败（创建临时文件）: %v", err)
 		return
 	}
 	for _, e := range m.loginLog {
@@ -430,10 +433,23 @@ func (m *Manager) rewriteLoginLog() {
 		if err != nil {
 			continue
 		}
-		_, _ = f.Write(append(data, '\n'))
+		if _, err := f.Write(append(data, '\n')); err != nil {
+			f.Close()
+			_ = os.Remove(tmp)
+			log.Printf("登录审计重写失败（写临时文件）: %v", err)
+			return
+		}
 	}
-	f.Close()
-	_ = os.Rename(tmp, m.loginLogPath)
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		log.Printf("登录审计重写失败（关闭临时文件）: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, m.loginLogPath); err != nil {
+		_ = os.Remove(tmp)
+		log.Printf("登录审计重写失败（改名就位）: %v", err)
+		return
+	}
 }
 
 // LoginAudit 查询登录审计，最新在前。user 非空时仅返回该用户的记录
