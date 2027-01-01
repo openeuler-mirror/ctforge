@@ -155,13 +155,21 @@ char *ctc_service_list_json(const char *filter) {
             char *en = jesc("");
             free(en);
             char *e_name = jesc(name), *e_desc = jesc(desc);
-            char item[1280];
-            snprintf(item, sizeof(item),
-                "%s{\"name\":\"%s\",\"load\":\"%s\",\"active\":\"%s\",\"sub\":\"%s\",\"description\":\"%s\",\"enabled\":\"\"}",
-                first ? "" : ",", e_name, load, active, sub, e_desc);
-            sb_put(&b, item);
+            /* description 出自单元文件任意文本（可塞满引号/反斜杠，转义后
+             * 翻倍），定长 item 截断会把整帧变成非法 JSON——按实际转义
+             * 长度分配条目（与 sysops.c 条目同口径）。 */
+            size_t need = strlen(e_name) + strlen(e_desc)
+                        + strlen(load) + strlen(active) + strlen(sub) + 96;
+            char *item = malloc(need);
+            if (item) {
+                snprintf(item, need,
+                    "%s{\"name\":\"%s\",\"load\":\"%s\",\"active\":\"%s\",\"sub\":\"%s\",\"description\":\"%s\",\"enabled\":\"\"}",
+                    first ? "" : ",", e_name, load, active, sub, e_desc);
+                sb_put(&b, item);
+                free(item);
+                first = 0;
+            } /* 深度 OOM：跳过该条，不推进 first */
             free(e_name); free(e_desc);
-            first = 0;
         }
         line = strtok(NULL, "\n");
     }
