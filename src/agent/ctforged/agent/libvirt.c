@@ -91,7 +91,11 @@ static char *virsh_run(const char *cmd, int *rc)
 
 	wn += (size_t)snprintf(wrapped + wn, wcap - wn,
 			       "timeout %d sh -c '", LIBVIRT_CMD_TIMEOUT);
-	for (const char *q = cmd; *q && wn + 8 < wcap; q++) {
+	/* 循环内单字符最多写 4 字节（引号转义 '\''），收尾 "' 2>&1"
+	 * 连 NUL 共 7 字节：进入下一轮前必须同时预留 4+7=11 字节。
+	 * 此前只留 8，命令在边界处退出循环时收尾会被截成残缺
+	 * 重定向，sh 整条拒绝，virsh 调用直接失败。 */
+	for (const char *q = cmd; *q && wn + 11 <= wcap; q++) {
 		if (*q == '\'') {
 			wrapped[wn++] = '\'';
 			wrapped[wn++] = '\\';
