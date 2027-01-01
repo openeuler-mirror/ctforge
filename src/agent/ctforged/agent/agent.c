@@ -136,14 +136,23 @@ static void send_metrics_fast(int fd, const ctc_metrics *m) {
     free(payload);
 }
 
-/* temp 级（默认 5s）：hwmon 温度数组（采集器上限 4KB） */
+/* temp 级（默认 5s）：hwmon 温度数组。帧缓冲按实际长度组装（同
+ * send_metrics 的 malloc 形式）——此前用固定 payload[4352]，只靠
+ * 注释里「采集器上限 4KB」撑住：超长温度表（>4300 字节）会把
+ * 帧尾截掉，payload 失去收尾花括号变非法 JSON，服务端整帧丢弃。 */
 static void send_metrics_temp(int fd) {
     char *temps = ctc_temps_json();
-    char payload[4352];
-    snprintf(payload, sizeof(payload),
+    size_t cap = strlen(temps) + 64; /* 帧头/时间戳/帧尾+NUL 冗余 */
+    char *payload = malloc(cap);
+    if (!payload) {
+        free(temps);
+        return;
+    }
+    snprintf(payload, cap,
              "{\"timestamp\":%lld,\"class\":\"temp\",\"temps\":%s}",
              now_ms(), temps);
     ctc_send_simple(fd, MSG_METRICS, payload);
+    free(payload);
     free(temps);
 }
 
