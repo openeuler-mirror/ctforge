@@ -79,6 +79,7 @@ type Manager struct {
 	audit    []AuditEntry
 	auditMax int
 
+	auditPath    string       // 操作审计 JSONL 落盘路径（accounts.json 同目录）
 	loginLogPath string       // 登录审计 JSONL 落盘路径（accounts.json 同目录）
 	loginLog     []LoginEntry // 登录审计环形缓冲（最新在后）
 	loginLogMax  int
@@ -94,6 +95,7 @@ func NewManager(path string) (*Manager, error) {
 		accounts:     make(map[string]*Account),
 		sessions:     make(map[string]*Session),
 		auditMax:     2000,
+		auditPath:    filepath.Join(filepath.Dir(path), "ops_audit.jsonl"),
 		loginLogPath: filepath.Join(filepath.Dir(path), "login_audit.jsonl"),
 		loginLogMax:  2000,
 	}
@@ -108,6 +110,7 @@ func NewManager(path string) (*Manager, error) {
 		}
 	}
 	m.loadLoginLog()
+	m.loadAuditLog()
 	go m.gcSessions()
 	return m, nil
 }
@@ -352,9 +355,95 @@ func (m *Manager) Login(username, password, ip, ua string) (*Session, error) {
 }
 
 func (m *Manager) auditLocked(user, action, target, ip string, ok bool, detail string) {
-	m.audit = append(m.audit, AuditEntry{Time: time.Now(), User: user, Action: action, Target: target, IP: ip, OK: ok, Detail: detail})
+	e := AuditEntry{Time: time.Now(), User: user, Action: action, Target: target, IP: ip, OK: ok, Detail: detail}
+	m.audit = append(m.audit, e)
 	if len(m.audit) > m.auditMax {
 		m.audit = m.audit[len(m.audit)-m.auditMax:]
+	}
+	m.appendAuditLine(e)
+}
+
+// appendAuditLine 单行 JSON 追加落盘（操作审计与登录审计同款双轨：
+// 内存环形缓冲供面板查询，JSONL 追加供重启回放；写失败只影响持久性，
+// 不影响本次操作已生效的事实，静默返回）。
+func (m *Manager) appendAuditLine(e AuditEntry) {
+	if m.auditPath == "" {
+		return
+	}
+	data, err := json.Marshal(e)
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(m.auditPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(data, '\n'))
+}
+
+// loadAuditLog 启动时回放操作审计（取尾部 auditMax 条）；
+// 文件超过 2×上限时就地重写裁剪（与登录审计同一自然轮转语义）。
+func (m *Manager) loadAuditLog() {
+	if m.auditPath == "" {
+		return
+	}
+	data, err := os.ReadFile(m.auditPath)
+	if err != nil {
+		return // 无历史文件属正常（旧版本只留内存）
+	}
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	total := 0
+	for _, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var e AuditEntry
+		if json.Unmarshal([]byte(line), &e) != nil {
+			continue // 跳过坏行（可能写入中断）
+		}
+		m.audit = append(m.audit, e)
+		total++
+	}
+	if n := len(m.audit); n > m.auditMax {
+		m.audit = m.audit[n-m.auditMax:]
+	}
+	// 超量裁剪：重写文件只留尾部
+	if total > m.auditMax*2 {
+		m.rewriteAuditLog()
+	}
+}
+
+// rewriteAuditLog 用内存缓冲重写操作审计文件（须已持锁或初始化阶段调用）。
+// 任一落盘步骤失败都不得改名就位：半成品一旦顶替旧文件，全部操作审计
+// 历史被静默截断——保留旧文件并留日志，等下次裁剪再试。
+func (m *Manager) rewriteAuditLog() {
+	tmp := m.auditPath + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		log.Printf("操作审计重写失败（创建临时文件）: %v", err)
+		return
+	}
+	for _, e := range m.audit {
+		data, err := json.Marshal(e)
+		if err != nil {
+			continue
+		}
+		if _, err := f.Write(append(data, '\n')); err != nil {
+			f.Close()
+			_ = os.Remove(tmp)
+			log.Printf("操作审计重写失败（写临时文件）: %v", err)
+			return
+		}
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		log.Printf("操作审计重写失败（关闭临时文件）: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, m.auditPath); err != nil {
+		_ = os.Remove(tmp)
+		log.Printf("操作审计重写失败（改名就位）: %v", err)
 	}
 }
 
